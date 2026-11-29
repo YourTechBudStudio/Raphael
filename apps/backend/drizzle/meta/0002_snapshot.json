@@ -1,0 +1,493 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "e340f7e4-3fb3-4839-965e-d84eef1c79b1",
+  "prevId": "46c6ee4f-83ac-479a-994d-cc0e6ac11b44",
+  "tables": {
+    "archive_causes": {
+      "name": "archive_causes",
+      "columns": {
+        "node_id": {
+          "name": "node_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "owner": {
+          "name": "owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "archive_causes_node_id_nodes_id_fk": {
+          "name": "archive_causes_node_id_nodes_id_fk",
+          "tableFrom": "archive_causes",
+          "tableTo": "nodes",
+          "columnsFrom": [
+            "node_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "archive_causes_pk": {
+          "columns": [
+            "node_id",
+            "owner",
+            "reason"
+          ],
+          "name": "archive_causes_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "archive_causes_owner_present": {
+          "name": "archive_causes_owner_present",
+          "value": "length(owner) BETWEEN 1 AND 64"
+        },
+        "archive_causes_reason_present": {
+          "name": "archive_causes_reason_present",
+          "value": "length(reason) BETWEEN 1 AND 64"
+        },
+        "archive_causes_created_at_safe": {
+          "name": "archive_causes_created_at_safe",
+          "value": "typeof(created_at) = 'integer' AND created_at >= 0 AND created_at <= 9007199254740991"
+        }
+      }
+    },
+    "favorites": {
+      "name": "favorites",
+      "columns": {
+        "node_id": {
+          "name": "node_id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "favorites_node_id_nodes_id_fk": {
+          "name": "favorites_node_id_nodes_id_fk",
+          "tableFrom": "favorites",
+          "tableTo": "nodes",
+          "columnsFrom": [
+            "node_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "files": {
+      "name": "files",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "node_id": {
+          "name": "node_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "storage_key": {
+          "name": "storage_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "file_name": {
+          "name": "file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "media_type": {
+          "name": "media_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "size_bytes": {
+          "name": "size_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "marked_at": {
+          "name": "marked_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "files_unlinked_age": {
+          "name": "files_unlinked_age",
+          "columns": [
+            "created_at"
+          ],
+          "isUnique": false,
+          "where": "node_id IS NULL"
+        },
+        "files_node_unique": {
+          "name": "files_node_unique",
+          "columns": [
+            "node_id"
+          ],
+          "isUnique": true
+        },
+        "files_storage_key_unique": {
+          "name": "files_storage_key_unique",
+          "columns": [
+            "storage_key"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "files_node_id_nodes_id_fk": {
+          "name": "files_node_id_nodes_id_fk",
+          "tableFrom": "files",
+          "tableTo": "nodes",
+          "columnsFrom": [
+            "node_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "files_id_safe": {
+          "name": "files_id_safe",
+          "value": "typeof(id) = 'integer' AND id > 0 AND id <= 9007199254740991"
+        },
+        "files_storage_key_shape": {
+          "name": "files_storage_key_shape",
+          "value": "length(storage_key) = 32 AND storage_key NOT GLOB '*[^0-9a-f]*'"
+        },
+        "files_file_name_present": {
+          "name": "files_file_name_present",
+          "value": "length(file_name) > 0"
+        },
+        "files_media_type_present": {
+          "name": "files_media_type_present",
+          "value": "length(media_type) > 0"
+        },
+        "files_size_safe": {
+          "name": "files_size_safe",
+          "value": "typeof(size_bytes) = 'integer' AND size_bytes >= 0 AND size_bytes <= 9007199254740991"
+        },
+        "files_created_at_safe": {
+          "name": "files_created_at_safe",
+          "value": "typeof(created_at) = 'integer' AND created_at >= 0 AND created_at <= 9007199254740991"
+        },
+        "files_marked_at_safe": {
+          "name": "files_marked_at_safe",
+          "value": "marked_at IS NULL OR (typeof(marked_at) = 'integer' AND marked_at >= 0 AND marked_at <= 9007199254740991)"
+        },
+        "files_link_or_mark": {
+          "name": "files_link_or_mark",
+          "value": "node_id IS NULL OR marked_at IS NULL"
+        }
+      }
+    },
+    "nodes": {
+      "name": "nodes",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "parent_id": {
+          "name": "parent_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "parent_type": {
+          "name": "parent_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tags": {
+          "name": "tags",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "active": {
+          "name": "active",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "metadata": {
+          "name": "metadata",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'{}'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "body_text": {
+          "name": "body_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "nodes_sibling_slug": {
+          "name": "nodes_sibling_slug",
+          "columns": [
+            "parent_id",
+            "slug"
+          ],
+          "isUnique": true,
+          "where": "parent_id IS NOT NULL"
+        },
+        "nodes_root_slug": {
+          "name": "nodes_root_slug",
+          "columns": [
+            "slug"
+          ],
+          "isUnique": true,
+          "where": "parent_id IS NULL"
+        },
+        "nodes_id_type": {
+          "name": "nodes_id_type",
+          "columns": [
+            "id",
+            "type"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "nodes_parent_fk": {
+          "name": "nodes_parent_fk",
+          "tableFrom": "nodes",
+          "tableTo": "nodes",
+          "columnsFrom": [
+            "parent_id",
+            "parent_type"
+          ],
+          "columnsTo": [
+            "id",
+            "type"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "nodes_type_supported": {
+          "name": "nodes_type_supported",
+          "value": "type IN ('area', 'project', 'resource')"
+        },
+        "nodes_kind_valid": {
+          "name": "nodes_kind_valid",
+          "value": "(type = 'resource') = (kind IS NOT NULL) AND (kind IS NULL OR kind IN ('note', 'file'))"
+        },
+        "nodes_active_valid": {
+          "name": "nodes_active_valid",
+          "value": "active IN (0, 1) AND (active = 0 OR type = 'project')"
+        },
+        "nodes_title_present": {
+          "name": "nodes_title_present",
+          "value": "length(title) > 0"
+        },
+        "nodes_slug_present": {
+          "name": "nodes_slug_present",
+          "value": "length(slug) > 0"
+        },
+        "nodes_id_safe": {
+          "name": "nodes_id_safe",
+          "value": "typeof(id) = 'integer' AND id > 0 AND id <= 9007199254740991"
+        },
+        "nodes_revision_safe": {
+          "name": "nodes_revision_safe",
+          "value": "typeof(revision) = 'integer' AND revision > 0 AND revision <= 9007199254740991"
+        },
+        "nodes_created_at_safe": {
+          "name": "nodes_created_at_safe",
+          "value": "typeof(created_at) = 'integer' AND created_at >= 0 AND created_at <= 9007199254740991"
+        },
+        "nodes_updated_at_safe": {
+          "name": "nodes_updated_at_safe",
+          "value": "typeof(updated_at) = 'integer' AND updated_at >= 0 AND updated_at <= 9007199254740991"
+        },
+        "nodes_parent_pair": {
+          "name": "nodes_parent_pair",
+          "value": "(parent_id IS NULL) = (parent_type IS NULL)"
+        },
+        "nodes_root_is_area": {
+          "name": "nodes_root_is_area",
+          "value": "parent_type IS NOT NULL OR type = 'area'"
+        },
+        "nodes_allowed_parentage": {
+          "name": "nodes_allowed_parentage",
+          "value": "parent_type IS NULL\n        OR (parent_type = 'area' AND type IN ('area', 'project', 'resource'))\n        OR (parent_type = 'project' AND type = 'resource')\n        OR (parent_type = 'resource' AND type = 'resource' AND kind = 'file')"
+        },
+        "nodes_not_self_parent": {
+          "name": "nodes_not_self_parent",
+          "value": "parent_id IS NULL OR parent_id <> id"
+        },
+        "nodes_body_json": {
+          "name": "nodes_body_json",
+          "value": "json_valid(body) AND json_type(body) = 'object'"
+        },
+        "nodes_tags_json": {
+          "name": "nodes_tags_json",
+          "value": "json_valid(tags) AND json_type(tags) = 'array'"
+        },
+        "nodes_metadata_json": {
+          "name": "nodes_metadata_json",
+          "value": "json_valid(metadata) AND json_type(metadata) = 'object'"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

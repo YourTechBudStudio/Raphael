@@ -29,7 +29,8 @@ import {
   loadSummary,
   lookupScope,
   resolveScope,
-  validateParentage,
+  placeableOf,
+  validatePlacement,
   withSlugHolder,
   type Selector,
 } from './resolve.ts';
@@ -104,8 +105,9 @@ const prepareMove = (request: MoveRequest): PreparedMove => {
 /**
  * A parent selector names the parent and optionally a new slug. A path that names the target itself
  * keeps it where it is; one that names a container (or the root) is the parent, and the target keeps
- * its slug; one that names a note is taken; any other path is an address whose last segment is the new
- * slug.
+ * its slug; one that names a note is the parent of a file being moved, and a taken address for
+ * anything else; any other path is an address whose last segment is the new slug. Placement then
+ * judges every parent, so an area moved to a project's path is still `invalid_parent`.
  */
 const resolveDestination = (
   handle: Orm,
@@ -132,7 +134,11 @@ const resolveDestination = (
         slug: target.slug,
       };
     }
-    if (found.kind === 'root' || found.node.type !== 'resource') {
+    if (
+      found.kind === 'root' ||
+      found.node.type !== 'resource' ||
+      (found.node.kind === 'note' && target.kind === 'file')
+    ) {
       return { parentScope: found, slug: target.slug };
     }
     // A note inside the target is a move into itself before it is a taken address: the cycle is the
@@ -143,7 +149,9 @@ const resolveDestination = (
           field: 'destination',
           reason: 'cycle',
           parentType: found.node.type,
+          parentKind: found.node.kind,
           childType: target.type,
+          childKind: placeableOf(target).kind,
         }),
       );
     }
@@ -152,7 +160,7 @@ const resolveDestination = (
         field: 'destination',
         slug: found.node.slug,
         scope: found.node.parentId === null ? 'root' : 'sibling',
-        holder: { id: found.node.id, type: found.node.type },
+        holder: { id: found.node.id, type: found.node.type, kind: found.node.kind },
       }),
     );
   }
@@ -203,6 +211,7 @@ const commit = (
   const { parentScope, slug } = resolveDestination(handle, prepared.destination, target);
 
   const nextParent = parentScope.kind === 'root' ? null : parentScope.node;
+  const placed = placeableOf(target);
   if (
     nextParent !== null &&
     ancestorChain(handle, nextParent, OPERATION).some((step) => step.id === target.id)
@@ -212,12 +221,14 @@ const commit = (
         field: 'destination',
         reason: 'cycle',
         parentType: nextParent.type,
+        parentKind: nextParent.kind,
         childType: target.type,
+        childKind: placed.kind,
       }),
     );
   }
-  validateParentage(parentScope, target.type, 'destination');
-  requireMovable(handle, target, OPERATION);
+  validatePlacement(parentScope, placed, 'destination');
+  requireMovable(handle, { ...target, kind: placed.kind }, OPERATION);
   requireActive(handle, nextParent, 'destination', OPERATION);
 
   const nextParentId = nextParent?.id ?? null;

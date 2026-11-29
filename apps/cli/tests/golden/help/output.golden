@@ -69,7 +69,8 @@ config_too_large, config_malformed, config_unsafe, config_invalid,
 env_unreadable, env_too_large; `raphael help exit-codes` gives each one's exit
 codes and meaning. For a server's answer, details carries what the server
 reported, each field optional: field, index, reason, limit, currentRevision,
-blocking, parentType, childType, location, element; blocking is {id, type}. For
+blocking, parentType, childType, parentKind, childKind, location, element;
+blocking is {id, type, kind}, with kind only on a resource. For
 incompatible_protocol, details is
 {serverProtocol, serverVersion, cliProtocol, cliVersion}, with null for what the
 server did not say, and serverCode when its answer carried a code of its own.

@@ -67,6 +67,7 @@ export {
   RevisionConflict,
   SlugConflict,
   UnsupportedContent,
+  UploadUnavailable,
   addFavorite,
   archiveNode,
   createNode,

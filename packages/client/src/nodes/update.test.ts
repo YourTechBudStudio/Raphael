@@ -55,6 +55,7 @@ const entity = {
   body: { format: 'markdown', value: '# Contracts\n' },
   metadata: {},
   archiveCauses: [],
+  attachments: [],
 };
 
 describe('update', () => {

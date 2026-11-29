@@ -21,6 +21,8 @@ import {
   runNodes,
   withMigrated,
   withDerivedSlug,
+  makeFile,
+  makeNote,
 } from './support.ts';
 
 const createNode = (request: unknown) => createNodeRaw(withDerivedSlug(request));
@@ -211,7 +213,7 @@ test('a destination path naming another resource is a taken address', () => {
       field: 'destination',
       slug: 'theirs',
       scope: 'sibling',
-      holder: { id: other.id, type: 'resource' },
+      holder: { id: other.id, type: 'resource', kind: 'note' },
     });
     assert.equal(stored(connection, other.id).revision, other.revision);
   });
@@ -251,7 +253,9 @@ test('a container named as its own parent is a cycle, not a type mismatch', () =
         field: 'destination',
         reason: 'cycle',
         parentType: 'project',
+        parentKind: null,
         childType: 'project',
+        childKind: null,
       });
     }
   });
@@ -274,7 +278,9 @@ test('an area cannot move under its own descendant', () => {
       field: 'destination',
       reason: 'cycle',
       parentType: 'area',
+      parentKind: null,
       childType: 'area',
+      childKind: null,
     });
     assert.equal(stored(connection, grandchild.id).parentId, child.id);
   });
@@ -286,19 +292,15 @@ test('a parent that cannot hold the target is refused by the parentage rule', ()
     const gemini = project(connection, { path: '/work' }, 'Gemini');
     const holder = note(connection, { path: '/work' }, 'Holder');
 
-    const cases: readonly [unknown, string, string][] = [
-      [{ path: '/' }, 'root', 'Only areas can exist at the root.'],
-      [{ parent: { path: '/' } }, 'root', 'Only areas can exist at the root.'],
-      [{ path: '/work/gemini' }, 'project', 'A project cannot contain a project.'],
-      [
-        { parent: { id: holder.id } },
-        'resource',
-        'A note holds nothing, so it cannot be a parent.',
-      ],
+    const cases: readonly [unknown, string, string | null, string][] = [
+      [{ path: '/' }, 'root', null, 'Only areas can exist at the root.'],
+      [{ parent: { path: '/' } }, 'root', null, 'Only areas can exist at the root.'],
+      [{ path: '/work/gemini' }, 'project', null, 'A project cannot contain a project.'],
+      [{ parent: { id: holder.id } }, 'resource', 'note', 'A note can contain only files.'],
       // A path through a resource resolves its parent to that resource.
-      [{ path: '/work/holder/x' }, 'resource', 'A note holds nothing, so it cannot be a parent.'],
+      [{ path: '/work/holder/x' }, 'resource', 'note', 'A note can contain only files.'],
     ];
-    for (const [destination, parentType, message] of cases) {
+    for (const [destination, parentType, parentKind, message] of cases) {
       const failure = refusedUnchanged(connection, apollo.id, {
         target: { id: apollo.id },
         revision: apollo.revision,
@@ -310,7 +312,9 @@ test('a parent that cannot hold the target is refused by the parentage rule', ()
         field: 'destination',
         reason: 'parentage',
         parentType,
+        parentKind,
         childType: 'project',
+        childKind: null,
       });
     }
     assert.equal(stored(connection, gemini.id).revision, gemini.revision);
@@ -338,7 +342,7 @@ test('an address already taken in the destination is a slug conflict on the writ
       slug: 'shared',
       scope: 'sibling',
       parentId: beta.id,
-      holder: { id: shared.id, type: 'area' },
+      holder: { id: shared.id, type: 'area', kind: null },
     });
 
     const renamed = refusedUnchanged(connection, target.id, {
@@ -351,7 +355,7 @@ test('an address already taken in the destination is a slug conflict on the writ
       slug: 'taken',
       scope: 'sibling',
       parentId: beta.id,
-      holder: { id: taken.id, type: 'resource' },
+      holder: { id: taken.id, type: 'resource', kind: 'note' },
     });
 
     // The root has its own namespace.
@@ -585,7 +589,7 @@ test('something archived by a cause of its own is restored before it moves', () 
     assert.deepEqual(failure.fields, {
       field: 'target',
       standing: 'direct',
-      blocking: { id: apollo.id, type: 'project' },
+      blocking: { id: apollo.id, type: 'project', kind: null },
     });
   });
 });
@@ -651,7 +655,7 @@ test('an archived destination is refused, directly or through a container above 
       assert.deepEqual(failure.fields, {
         field: 'destination',
         standing: reason,
-        blocking: { id: shelf.id, type: 'area' },
+        blocking: { id: shelf.id, type: 'area', kind: null },
       });
     }
     assert.equal(inner.archived, false);
@@ -673,7 +677,7 @@ test('an inherited-only target "moved" to its current archived parent is refused
     assert.deepEqual(failure.fields, {
       field: 'destination',
       standing: 'direct',
-      blocking: { id: shelf.id, type: 'area' },
+      blocking: { id: shelf.id, type: 'area', kind: null },
     });
   });
 });
@@ -706,7 +710,66 @@ test('lifecycle is decided after revision, destination, cycle and parentage, tar
     assert.deepEqual(at({ parent: { id: shelf.id } }).fields, {
       field: 'target',
       standing: 'direct',
-      blocking: { id: apollo.id, type: 'project' },
+      blocking: { id: apollo.id, type: 'project', kind: null },
     });
+  });
+});
+
+test('a file moves into a note by its path, and a note does not', () => {
+  withMigrated('move-file-into-note', (connection) => {
+    const holder = makeNote(connection, { path: '/work' }, 'Holder');
+    const file = makeFile(connection, { path: '/work' }, 'spec.pdf');
+    const moved = expectRight(
+      move(connection, {
+        target: { id: file.id },
+        revision: file.revision,
+        destination: { path: '/work/holder' },
+        includePaths: true,
+      }),
+    );
+    assert.equal(moved.node.parentId, holder.id);
+    assert.equal(moved.node.path, '/work/holder/spec.pdf');
+    assert.equal(stored(connection, file.id).parentType, 'resource');
+
+    // A note named by path is a taken address for anything but a file.
+    const other = note(connection, { path: '/work' }, 'Other');
+    const refusal = refusedUnchanged(connection, other.id, {
+      target: { id: other.id },
+      revision: other.revision,
+      destination: { path: '/work/holder' },
+    });
+    assert.equal(refusal.code, 'slug_conflict');
+
+    // Naming the note as the parent is a placement refusal.
+    const asParent = refusedUnchanged(connection, other.id, {
+      target: { id: other.id },
+      revision: other.revision,
+      destination: { parent: { id: holder.id } },
+    });
+    assert.equal(asParent.code, 'invalid_parent');
+    assert.equal(asParent.message, 'A note can contain only files.');
+
+    // A file holds nothing.
+    const into = makeFile(connection, { path: '/work' }, 'other.pdf');
+    const underFile = refusedUnchanged(connection, into.id, {
+      target: { id: into.id },
+      revision: into.revision,
+      destination: { parent: { path: '/work/holder/spec.pdf' } },
+    });
+    assert.equal(underFile.code, 'invalid_parent');
+    assert.equal(underFile.message, 'A file holds nothing, so it cannot be a parent.');
+  });
+});
+
+test('an area moved to a project path is still a placement refusal', () => {
+  withMigrated('move-area-to-project-path', (connection) => {
+    const target = area(connection, { path: '/work' }, 'Shelf');
+    project(connection, { path: '/work' }, 'Apollo');
+    const failure = refusedUnchanged(connection, target.id, {
+      target: { id: target.id },
+      revision: target.revision,
+      destination: { path: '/work/apollo' },
+    });
+    assert.equal(failure.code, 'invalid_parent');
   });
 });

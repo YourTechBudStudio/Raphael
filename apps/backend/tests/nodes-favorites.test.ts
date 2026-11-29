@@ -24,6 +24,7 @@ import {
   runNodes,
   withMigrated,
   withDerivedSlug,
+  makeFile,
 } from './support.ts';
 
 const createNode = (request: unknown) => createNodeRaw(withDerivedSlug(request));
@@ -467,5 +468,14 @@ test('the list says when archived favorites were left out, and includes them on 
     );
     assert.equal(all.archivedLeftOut, false);
     assert.equal('path' in (list(connection).items[0] ?? {}), false);
+  });
+});
+
+test('a file is refused as a favorite like any resource', () => {
+  withMigrated('favorites-file', (connection) => {
+    const file = makeFile(connection, { path: '/work' }, 'a.pdf');
+    const error = toPublicError(expectLeft(add(connection, { target: { id: file.id } })));
+    assert.equal(error.code, 'invalid_input');
+    assert.deepEqual(favoriteRows(connection), []);
   });
 });

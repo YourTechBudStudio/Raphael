@@ -30,6 +30,7 @@ export {
 export { announce, useNotice, type Notice } from './state/notice.ts';
 export {
   createProblem,
+  outboxWrites,
   parentIdOf,
   titleFor,
   type CreateProblem,

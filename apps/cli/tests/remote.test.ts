@@ -1914,7 +1914,7 @@ describe('search', () => {
       ['/work//deep', /A path must not contain an empty segment at segment 2/],
       [
         '/Work',
-        /A path segment must follow the slug grammar at segment 1: NFC lowercase Unicode letter or number tokens joined by single hyphens;/,
+        /A path segment must follow the slug grammar at segment 1: NFC lowercase Unicode letter or number tokens joined by single hyphens or periods;/,
       ],
     ] as const) {
       const ran = await run(['search', path, '-q', 'x']);

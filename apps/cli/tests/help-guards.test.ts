@@ -313,8 +313,7 @@ describe('phase 03 help and copy guards', () => {
     for (const constant of [
       'NODE_TYPES',
       'RESOURCE_KINDS',
-      'CONTAINER_TYPES',
-      'PARENTAGE',
+      'PLACEMENT',
       'SLUG_GRAMMAR_DESCRIPTION',
       'SLUG_MAX_CODE_POINTS',
       'TITLE_MAX_CODE_POINTS',

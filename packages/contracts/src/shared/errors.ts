@@ -11,6 +11,11 @@ import { responseDecoder } from './decode.ts';
  * projected from its own tagged failure. `unauthorized`, `route_not_found`, `method_not_allowed`,
  * `payload_too_large`, and `unsupported_media_type` are *transport* outcomes: the HTTP host produces
  * them from its own fields before any operation runs, and no capability failure ever projects to one.
+ *
+ * `file_storage_unavailable` has two owners: the file operations, and the host when an upload's
+ * finalization outlasts its window. Its meaning follows the operation. For an upload, nothing was
+ * stored and no item changed; for a download, the stored bytes could not be read now and nothing
+ * changed. In both cases a retry is the recovery.
  */
 export const API_ERROR_CODES = [
   'invalid_input',
@@ -26,6 +31,9 @@ export const API_ERROR_CODES = [
   'invalid_parent',
   'unsupported_content',
   'storage_busy',
+  'upload_unavailable',
+  'file_missing',
+  'file_storage_unavailable',
   'internal_error',
 ] as const;
 
@@ -46,6 +54,9 @@ export const API_ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_parent: 422,
   unsupported_content: 422,
   storage_busy: 503,
+  upload_unavailable: 409,
+  file_missing: 404,
+  file_storage_unavailable: 503,
   internal_error: 500,
 };
 
@@ -54,8 +65,10 @@ export const ApiErrorCodeSchema = Schema.Literal(...API_ERROR_CODES);
 
 /**
  * Why an `invalid_input` failure happened. The operation reasons come from a capability's own checks;
- * `malformed_json`, `invalid_utf8`, and `incomplete_body` come from the HTTP host before any operation
- * runs. A client words each one itself, so the server's sentence never has to echo what was sent.
+ * `malformed_json`, `invalid_utf8` and `content_length_required` come from the HTTP host before any
+ * operation runs. `incomplete_body` has one owner per body path: the host for a buffered JSON body,
+ * and the upload operation for a streamed one. A client words each one itself, so the server's
+ * sentence never has to echo what was sent.
  */
 export const INVALID_INPUT_REASONS = [
   'invalid',
@@ -68,9 +81,18 @@ export const INVALID_INPUT_REASONS = [
   'query_too_long',
   'query_too_many_terms',
   'filter_unsupported',
+  'file_name_required',
+  'file_name_too_long',
+  'file_name_unusable',
+  'media_type_invalid',
+  'attachments_require_note',
+  'not_attachment',
+  'file_has_no_body',
+  'not_file',
   'malformed_json',
   'invalid_utf8',
   'incomplete_body',
+  'content_length_required',
 ] as const;
 
 export type InvalidInputReason = (typeof INVALID_INPUT_REASONS)[number];
@@ -111,13 +133,16 @@ export type UnsupportedMediaReason = (typeof UNSUPPORTED_MEDIA_REASONS)[number];
  * Every member is optional and each code fills only the ones it has. Values are our own vocabulary
  * or numbers and identifiers the server already holds; nothing here is text the caller submitted.
  *
- * - `field` names the request field concerned, and `index` the entry within a list field (`scopes`).
+ * - `field` names the request field concerned, and `index` the entry within a list field (`scopes`,
+ *   `attach`, `removeAttachments`).
  * - `reason` is the code-specific reason: one of `INVALID_INPUT_REASONS`, a content failure reason,
  *   `INVALID_PARENT_REASONS`, `SLUG_CONFLICT_REASONS` or `NODE_ARCHIVED_REASONS`.
  * - `limit` is the bound that was exceeded.
  * - `currentRevision` is the revision the target holds now.
- * - `blocking` is the item in the way: the archived container, or the holder of a slug.
- * - `parentType` and `childType` are the two sides of a containment refusal.
+ * - `blocking` is the item in the way: the archived container or note, or the holder of a slug. Its
+ *   `kind` is present exactly when its `type` is `resource`, and omitted for a container.
+ * - `parentType` and `childType` are the two sides of a containment refusal, and `parentKind` and
+ *   `childKind` their resource kinds. A side with no kind (a container, or the root) omits its key.
  * - `location` is the child-index path inside a submitted document, and `element` names one of our own
  *   supported document elements.
  *
@@ -130,9 +155,17 @@ export const ApiErrorDetails = Schema.Struct({
   reason: Schema.optional(Schema.String),
   limit: Schema.optional(Schema.Number),
   currentRevision: Schema.optional(Schema.Number),
-  blocking: Schema.optional(Schema.Struct({ id: Schema.Number, type: Schema.String })),
+  blocking: Schema.optional(
+    Schema.Struct({
+      id: Schema.Number,
+      type: Schema.String,
+      kind: Schema.optional(Schema.String),
+    }),
+  ),
   parentType: Schema.optional(Schema.String),
   childType: Schema.optional(Schema.String),
+  parentKind: Schema.optional(Schema.String),
+  childKind: Schema.optional(Schema.String),
   location: Schema.optional(Schema.Array(Schema.Number)),
   element: Schema.optional(Schema.String),
 });

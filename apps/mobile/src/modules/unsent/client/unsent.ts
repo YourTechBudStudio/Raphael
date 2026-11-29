@@ -21,6 +21,7 @@ import {
   createProblem,
   hasWriting,
   isUnfinished,
+  outboxWrites,
   sameContent,
   sameWriting,
   slugFor,
@@ -331,6 +332,8 @@ export const writeEdit = async (
       const base = queryClient.getQueryData<NodeEntity>(nodeKey(activation, nodeId));
 
       if (base === undefined) return undefined;
+      // A file opened through an old link: nothing the outbox could send is a valid write to it.
+      if (!outboxWrites(base)) return undefined;
 
       const next: UnsentRow = {
         id: randomUUID(),

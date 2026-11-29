@@ -18,6 +18,8 @@ import {
   runNodes,
   withMigrated,
   withDerivedSlug,
+  makeFile,
+  makeNote,
 } from './support.ts';
 
 const createNode = (request: unknown) => createNodeRaw(withDerivedSlug(request));
@@ -919,5 +921,38 @@ test('paging and hasMore hold under exclusion', () => {
     );
     assert.deepEqual(slugsOf(included), ['a5', 'a6']);
     assert.equal(included.hasMore, false);
+  });
+});
+
+test("an area or project view lists its direct children, never a note's files (AC4)", () => {
+  withMigrated('list-note-files', (connection) => {
+    const project = expectRight(
+      runNodes(
+        connection,
+        createNode({ type: 'project', parent: { path: '/work' }, title: 'Apollo' }),
+      ),
+    ).entity;
+    const note = makeNote(connection, { id: project.id }, 'Spec', ['inside.pdf']);
+    const loose = makeFile(connection, { id: project.id }, 'loose.pdf');
+
+    const direct = expectRight(list(connection, { scopes: [{ id: project.id }] }));
+    assert.deepEqual(slugsOf(direct), ['loose.pdf', 'spec']);
+    assert.deepEqual(direct.items.find((item) => item.id === loose.id)?.file, {
+      fileName: 'loose.pdf',
+      mediaType: 'application/octet-stream',
+      sizeBytes: 0,
+    });
+    assert.equal('file' in direct.items.find((item) => item.id === note.id)!, false);
+
+    // A recursive listing is a tree, so it reaches the note's files, each naming its note.
+    const tree = expectRight(list(connection, { scopes: [{ id: project.id }], recursive: true }));
+    const inside = tree.items.find((item) => item.slug === 'inside.pdf');
+    assert.equal(inside?.parentId, note.id);
+    assert.equal(inside?.file?.fileName, 'inside.pdf');
+
+    // Listing the note pages through its files.
+    assert.deepEqual(slugsOf(expectRight(list(connection, { scopes: [{ id: note.id }] }))), [
+      'inside.pdf',
+    ]);
   });
 });

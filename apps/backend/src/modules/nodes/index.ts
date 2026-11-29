@@ -22,6 +22,7 @@ export {
   RevisionConflict,
   SlugConflict,
   UnsupportedContent,
+  UploadUnavailable,
   toPublicError,
   type InvalidInputReason,
   type NodeError,

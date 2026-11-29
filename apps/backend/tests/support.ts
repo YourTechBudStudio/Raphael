@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +12,9 @@ import {
 } from '../src/infrastructure/database/connection.ts';
 import { Db } from '../src/infrastructure/database/layer.ts';
 import { migrateToLatest } from '../src/infrastructure/database/migrate.ts';
+import { recordUpload } from '../src/modules/nodes/file-store.ts';
+import { createNode } from '../src/modules/nodes/index.ts';
+import { orm as nodeOrm } from '../src/modules/nodes/store.ts';
 
 /** The canonical empty body, as the seed migration writes it. */
 export const EMPTY_BODY = '{"type":"doc","content":[{"type":"paragraph"}]}';
@@ -262,3 +266,88 @@ export const withDerivedSlug = (request: unknown): unknown => {
   if (typeof title !== 'string') return request;
   return { ...request, slug: Either.getOrElse(deriveSlug(title), () => 'unnamed') };
 };
+
+/**
+ * Records an unlinked upload through `file-store.ts`, as the upload operation will, and returns its
+ * upload ID. There is no upload route yet, so this is how tests make uploads to attach.
+ *
+ * `skip` first records and claims nothing for that many filler rows, so a test can make the upload IDs
+ * it uses differ from every node ID: a descriptor that bound to the wrong row could not then pass.
+ */
+export const seedUpload = (
+  db: import('better-sqlite3').Database,
+  values: {
+    fileName: string;
+    mediaType?: string;
+    sizeBytes?: number;
+    createdAt?: number;
+  },
+  skip = 0,
+): number => {
+  const handle = nodeOrm(db);
+  for (let filler = 0; filler < skip; filler += 1) {
+    recordUpload(handle, {
+      storageKey: randomBytes(16).toString('hex'),
+      fileName: 'filler.bin',
+      mediaType: 'application/octet-stream',
+      sizeBytes: 0,
+      createdAt: 1_700_000_000_000,
+    });
+  }
+  return recordUpload(handle, {
+    storageKey: randomBytes(16).toString('hex'),
+    fileName: values.fileName,
+    mediaType: values.mediaType ?? 'application/octet-stream',
+    sizeBytes: values.sizeBytes ?? 0,
+    createdAt: values.createdAt ?? 1_700_000_000_000,
+  });
+};
+
+/** Uploads whose IDs start well above any node ID a test makes, so the two never coincide. */
+export const seedUploads = (
+  db: import('better-sqlite3').Database,
+  ...names: readonly string[]
+): number[] => {
+  const highestNode = one<{ id: number | null }>(db, 'SELECT max(id) AS id FROM nodes').id ?? 0;
+  const highestUpload = one<{ id: number | null }>(db, 'SELECT max(id) AS id FROM files').id ?? 0;
+  const skip = Math.max(0, highestNode + 1000 - highestUpload);
+  return names.map((fileName, index) => seedUpload(db, { fileName }, index === 0 ? skip : 0));
+};
+
+/** A note under `parent`, holding one file per name, created through the real operation. */
+export const makeNote = (
+  connection: DatabaseConnection,
+  parent: object,
+  title: string,
+  fileNames: readonly string[] = [],
+  extra: Record<string, unknown> = {},
+) =>
+  expectRight(
+    runNodes(
+      connection,
+      createNode(
+        withDerivedSlug({
+          type: 'resource',
+          kind: 'note',
+          parent,
+          title,
+          attach: seedUploads(connection.db, ...fileNames),
+          ...extra,
+        }),
+      ),
+    ),
+  ).entity;
+
+/** A file under `parent`, from a fresh upload of `fileName`, created through the real operation. */
+export const makeFile = (connection: DatabaseConnection, parent: object, fileName: string) =>
+  expectRight(
+    runNodes(
+      connection,
+      createNode({
+        type: 'resource',
+        kind: 'file',
+        parent,
+        upload: seedUploads(connection.db, fileName)[0],
+      }),
+    ),
+  ).entity;

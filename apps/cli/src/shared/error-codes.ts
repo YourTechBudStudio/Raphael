@@ -355,6 +355,11 @@ export const SERVER_CODE_MEANINGS: Readonly<Record<ApiErrorCode, string>> = {
   unsupported_content:
     'The body has an element, style, attribute or link that the server does not store.',
   storage_busy: "The server's database was busy and nothing was applied; trying again may work.",
+  upload_unavailable:
+    'An upload named in the request does not exist, is already attached, or has expired.',
+  file_missing: "The file exists, but its bytes are not in the server's current storage.",
+  file_storage_unavailable:
+    "The server's file storage failed and nothing was changed; trying again may work.",
   internal_error:
     'The server failed for a reason of its own; after a write, the change may or may not have been applied.',
 };

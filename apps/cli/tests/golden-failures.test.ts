@@ -133,6 +133,9 @@ const TYPICAL_DETAILS: Readonly<Record<ApiErrorCode, ApiErrorDetails | undefined
   invalid_parent: { field: 'destination', reason: 'cycle', parentType: 'area', childType: 'area' },
   unsupported_content: { field: 'body', reason: 'unsupported_node', location: [0] },
   storage_busy: undefined,
+  upload_unavailable: { field: 'attach', index: 0 },
+  file_missing: undefined,
+  file_storage_unavailable: undefined,
   internal_error: undefined,
 };
 
@@ -199,9 +202,22 @@ describe('every invalid-input reason', () => {
     query_too_long: [['search', '/work', '-q', 'a'], { field: 'queries', limit: 1000 }],
     query_too_many_terms: [['search', '/work', '-q', 'a'], { field: 'queries', limit: 32 }],
     filter_unsupported: [['list', '/work', '--filter', '{}'], { field: 'filter' }],
+    // The file reasons are worded generically until the file commands exist to name their flags.
+    file_name_required: [['get', '/work'], {}],
+    file_name_too_long: [['get', '/work'], { limit: 200 }],
+    file_name_unusable: [['get', '/work'], {}],
+    media_type_invalid: [['get', '/work'], {}],
+    attachments_require_note: [['update', '/work', '--title', 'x', '--revision', '1'], {}],
+    not_attachment: [['update', '/work/note', '--title', 'x', '--revision', '1'], { index: 0 }],
+    file_has_no_body: [
+      ['update', '/work/file.pdf', '--body', 'x', '--revision', '1'],
+      { field: 'body' },
+    ],
+    not_file: [['get', '/work'], {}],
     malformed_json: [['get', '/work'], {}],
     invalid_utf8: [['get', '/work'], {}],
     incomplete_body: [['get', '/work'], {}],
+    content_length_required: [['get', '/work'], {}],
   };
   for (const reason of INVALID_INPUT_REASONS) {
     it(`renders ${reason}`, async () => {
@@ -354,6 +370,17 @@ describe('a taken slug, named as typed', () => {
       [
         'create-path',
         ['create', 'resource.note', '/work/n2', '--title', 'N2'],
+        { field: 'slug', reason: 'sibling', blocking: { id: 12, type: 'resource', kind: 'note' } },
+      ],
+      [
+        'create-path-file-holder',
+        ['create', 'resource.note', '/work/n2.pdf', '--title', 'N2'],
+        { field: 'slug', reason: 'sibling', blocking: { id: 12, type: 'resource', kind: 'file' } },
+      ],
+      [
+        // An older server names a resource holder without its kind.
+        'create-path-no-kind',
+        ['create', 'resource.note', '/work/n2', '--title', 'N2'],
         { field: 'slug', reason: 'sibling', blocking: { id: 12, type: 'resource' } },
       ],
       [
@@ -374,7 +401,11 @@ describe('a taken slug, named as typed', () => {
       [
         'move-onto-note',
         ['move', '/work/p4', '/work/n9', '--revision', '1'],
-        { field: 'destination', reason: 'sibling', blocking: { id: 9, type: 'resource' } },
+        {
+          field: 'destination',
+          reason: 'sibling',
+          blocking: { id: 9, type: 'resource', kind: 'note' },
+        },
       ],
       [
         'move-into-container',
@@ -418,14 +449,40 @@ describe('containment, stated from the rule', () => {
         { field: 'destination', reason: 'parentage', parentType: 'project', childType: 'project' },
       ],
       [
-        'note-holds-anything',
+        'note-holds-only-files',
         ['create', 'resource.note', '/work/n1/inner', '--title', 'Inner'],
-        { field: 'parent', reason: 'parentage', parentType: 'resource', childType: 'resource' },
+        {
+          field: 'parent',
+          reason: 'parentage',
+          parentType: 'resource',
+          parentKind: 'note',
+          childType: 'resource',
+          childKind: 'note',
+        },
       ],
       [
-        'note-holds-anything-parent-id',
+        'note-holds-only-files-parent-id',
         ['create', 'resource.note', '--parent-id', '10', '--slug', 'x', '--body', 'hi'],
-        { field: 'parent', reason: 'parentage', parentType: 'resource', childType: 'resource' },
+        {
+          field: 'parent',
+          reason: 'parentage',
+          parentType: 'resource',
+          parentKind: 'note',
+          childType: 'resource',
+          childKind: 'note',
+        },
+      ],
+      [
+        'file-holds-nothing',
+        ['create', 'resource.note', '--parent-id', '10', '--slug', 'x', '--body', 'hi'],
+        {
+          field: 'parent',
+          reason: 'parentage',
+          parentType: 'resource',
+          parentKind: 'file',
+          childType: 'resource',
+          childKind: 'note',
+        },
       ],
     ],
     cycle: [

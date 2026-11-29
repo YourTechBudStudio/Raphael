@@ -126,3 +126,30 @@ test('binary comparison follows code point order, which UTF-16 comparison does n
   assert.equal(astral < privateUse, true);
   assert.equal(compareSlugBinary(astral, privateUse), 1);
 });
+
+test('a separator run holding a period derives a period, any other run a hyphen', () => {
+  const cases: readonly [string, string][] = [
+    ['spec.docx', 'spec.docx'],
+    ['v1.2 plan', 'v1.2-plan'],
+    ['Spec (final).docx', 'spec-final.docx'],
+    ['x - .y', 'x.y'],
+    ['Hello.', 'hello'],
+    ['.hidden', 'hidden'],
+    ['a.-b', 'a.b'],
+    ['a..b', 'a.b'],
+    ['a . ́ - b', 'a.b'],
+  ];
+  for (const [title, slug] of cases) {
+    assert.equal(derived(title), slug, title);
+  }
+  const dots = deriveSlug('...');
+  assert.equal(Either.isLeft(dots) && dots.left.reason, 'slug_underivable');
+});
+
+test('periods join tokens but never stand alone, lead, trail or double', () => {
+  assert.equal(isCanonicalSlug('spec.docx'), true);
+  assert.equal(isCanonicalSlug('v1.2-plan'), true);
+  for (const value of ['.', '..', '.hidden', 'a.', 'a..b', 'a.-b']) {
+    assert.equal(isCanonicalSlug(value), false, value);
+  }
+});

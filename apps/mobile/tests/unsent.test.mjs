@@ -309,6 +309,18 @@ describe('the runner', () => {
     assert.equal(offline.requests.length, 0);
   });
 
+  it('sends a draft create as a note, whatever kind its row records', async () => {
+    // An outbox row is a text draft with a body and no upload, so it can only ever be a note.
+    for (const kind of ['note', null]) {
+      const h = await harness();
+      await insert(h.store, createRow({ status: 'pending', kind }));
+      h.runner.kick();
+      await h.settle();
+      assert.equal(h.requests[0].body.type, 'resource', String(kind));
+      assert.equal(h.requests[0].body.kind, 'note', String(kind));
+    }
+  });
+
   it('looks up a create’s clash at its parent’s path, and adopts its own lost reply', async () => {
     const h = await harness();
 
@@ -336,5 +348,76 @@ describe('the runner', () => {
     await h.settle();
 
     assert.equal(h.store.rows().length, 0, 'no duplicate: it was ours');
+  });
+
+  it('adopts its own lost reply when the row stored no kind', async () => {
+    // The request went as a note, so recovery compares against a note, not the stored null.
+    const h = await harness();
+
+    await insert(
+      h.store,
+      createRow({
+        status: 'pending',
+        kind: null,
+        title: 'Field notes',
+        slug: 'field-notes',
+        destination: { type: 'area', id: 1 },
+      }),
+    );
+    h.runner.kick();
+    await h.settle();
+    h.answerNext(fail({ kind: 'http', status: 409, code: 'slug_conflict', message: 'taken' }));
+    await h.settle();
+    h.answerNext({ ok: true, value: '/work' });
+    await h.settle();
+    h.answerNext(ok(entity({ title: 'Field notes' })));
+    await h.settle();
+
+    assert.equal(h.store.rows().length, 0, 'no duplicate: it was ours');
+    assert.equal(
+      h.requests.filter((request) => request.kind === 'create').length,
+      1,
+      'no second create',
+    );
+  });
+
+  it('takes the next slug when a file holds the address, whatever kind the row stored', async () => {
+    for (const kind of ['note', null]) {
+      const h = await harness();
+
+      await insert(
+        h.store,
+        createRow({
+          status: 'pending',
+          kind,
+          title: 'report.pdf',
+          slug: 'report.pdf',
+          destination: { type: 'area', id: 1 },
+        }),
+      );
+      h.runner.kick();
+      await h.settle();
+      h.answerNext(fail({ kind: 'http', status: 409, code: 'slug_conflict', message: 'taken' }));
+      await h.settle();
+      h.answerNext({ ok: true, value: '/work' });
+      await h.settle();
+      h.answerNext(
+        ok(
+          entity({
+            kind: 'file',
+            title: 'report.pdf',
+            slug: 'report.pdf',
+            file: { fileName: 'report.pdf', mediaType: 'application/pdf', sizeBytes: 3 },
+          }),
+        ),
+      );
+      await h.settle();
+
+      const retry = h.requests.at(-1);
+      assert.equal(retry.kind, 'create', String(kind));
+      assert.equal(retry.body.slug, 'report.pdf-2', String(kind));
+      assert.equal(retry.body.kind, 'note', String(kind));
+      assert.equal(h.store.rows().length, 1, `the draft is kept (${String(kind)})`);
+    }
   });
 });

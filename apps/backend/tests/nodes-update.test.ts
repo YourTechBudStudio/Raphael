@@ -3,8 +3,11 @@ import test from 'node:test';
 
 import {
   RevisionConflict,
+  archiveNode,
   createNode as createNodeRaw,
   getNode,
+  moveNode,
+  restoreNode,
   toPublicError,
   updateNode,
 } from '../src/modules/nodes/index.ts';
@@ -16,6 +19,7 @@ import {
   fieldsOf,
   one,
   runNodes,
+  seedUploads,
   withDerivedSlug,
   withMigrated,
 } from './support.ts';
@@ -262,13 +266,13 @@ test('a combined update is one fact: a colliding slug leaves the title unchanged
     assert.deepEqual(published.details, {
       field: 'slug',
       reason: 'sibling',
-      blocking: { id: alpha.id, type: 'resource' },
+      blocking: { id: alpha.id, type: 'resource', kind: 'note' },
     });
     assert.deepEqual(stored(connection, beta.id), before);
   });
 });
 
-test('unacceptable content is refused before the revision is compared', () => {
+test('a stale revision is reported before the body content is judged', () => {
   withMigrated('update-stale', (connection) => {
     const created = note(connection, 'Draft');
     expectRight(
@@ -276,7 +280,8 @@ test('unacceptable content is refused before the revision is compared', () => {
     );
     const before = stored(connection, created.id);
 
-    // The body is converted before the write transaction opens, so it is judged first.
+    // The body is converted before the write transaction opens, but its refusal waits for the
+    // revision check, so a resend after a committed update still meets `revision_conflict`.
     const error = expectLeft(
       update(connection, {
         target: { id: created.id },
@@ -286,7 +291,7 @@ test('unacceptable content is refused before the revision is compared', () => {
       }),
     );
 
-    assert.equal(error._tag, 'UnsupportedContent');
+    assert.equal(error._tag, 'RevisionConflict');
     assert.deepEqual(stored(connection, created.id), before);
   });
 });
@@ -633,8 +638,13 @@ test('something archived directly or through a container is not updated, selecti
     causeOn(connection, container.id);
 
     for (const [target, revision, reason, blocking] of [
-      [direct.id, direct.revision, 'direct', { id: direct.id, type: 'project' }],
-      [inherited.id, selected.revision, 'inherited', { id: container.id, type: 'area' }],
+      [direct.id, direct.revision, 'direct', { id: direct.id, type: 'project', kind: null }],
+      [
+        inherited.id,
+        selected.revision,
+        'inherited',
+        { id: container.id, type: 'area', kind: null },
+      ],
     ] as const) {
       for (const change of [{ title: 'Renamed' }, { active: false }, { active: true }]) {
         const before = stored(connection, target);
@@ -805,5 +815,305 @@ test('an update answers the path only when asked, whether or not it changed anyt
     );
     assert.equal(same.changed, false);
     assert.equal(same.entity.path, '/work/renamed');
+  });
+});
+
+const refusal = (connection: Connection, request: unknown) =>
+  toPublicError(expectLeft(update(connection, request)));
+
+const ownCauses = (connection: Connection, id: number): number =>
+  one<{ c: number }>(
+    connection.db,
+    'SELECT count(*) AS c FROM archive_causes WHERE node_id = ?',
+    id,
+  ).c;
+
+const read = (connection: Connection, id: number) =>
+  expectRight(runNodes(connection, getNode({ target: { id } }))).entity;
+
+test('an ordinary update of a note answers its attachments too', () => {
+  withMigrated('update-note-attachments-ordinary', (connection) => {
+    const [upload] = seedUploads(connection.db, 'a.pdf');
+    const created = note(connection, 'Draft', { attach: [upload] });
+    const answer = expectRight(
+      update(connection, {
+        target: { id: created.id },
+        revision: created.revision,
+        title: 'Final',
+      }),
+    );
+    assert.equal(answer.changed, true);
+    assert.deepEqual(
+      answer.entity.attachments?.map((file) => file.slug),
+      ['a.pdf'],
+    );
+  });
+});
+
+test('explicit empty lists on a note change nothing, and on anything else are refused', () => {
+  withMigrated('update-empty-lists', (connection) => {
+    const created = note(connection, 'Draft');
+    const answer = expectRight(
+      update(connection, {
+        target: { id: created.id },
+        revision: created.revision,
+        attach: [],
+        removeAttachments: [],
+      }),
+    );
+    assert.equal(answer.changed, false);
+    assert.equal(answer.entity.revision, created.revision);
+    assert.deepEqual(answer.entity.attachments, []);
+
+    const container = create(connection, {
+      type: 'project',
+      parent: { path: '/work' },
+      title: 'P',
+    });
+    const attach = refusal(connection, { target: { id: container.id }, revision: 1, attach: [] });
+    assert.equal(attach.code, 'invalid_input');
+    assert.deepEqual(attach.details, { field: 'attach', reason: 'attachments_require_note' });
+    const remove = refusal(connection, {
+      target: { id: container.id },
+      revision: 1,
+      removeAttachments: [],
+    });
+    assert.deepEqual(remove.details, {
+      field: 'removeAttachments',
+      reason: 'attachments_require_note',
+    });
+  });
+});
+
+test('attaching advances the note once and places each file inside it', () => {
+  withMigrated('update-attach', (connection) => {
+    const created = note(connection, 'Draft');
+    const [a, b] = seedUploads(connection.db, 'a.pdf', 'b.png');
+    const answer = expectRight(
+      update(connection, {
+        target: { id: created.id },
+        revision: created.revision,
+        attach: [a, b],
+        includePaths: true,
+      }),
+    );
+    assert.equal(answer.changed, true);
+    assert.equal(answer.entity.revision, created.revision + 1);
+    assert.deepEqual(
+      answer.entity.attachments?.map((file) => [file.slug, file.path, file.file?.fileName]),
+      [
+        ['a.pdf', '/work/draft/a.pdf', 'a.pdf'],
+        ['b.png', '/work/draft/b.png', 'b.png'],
+      ],
+    );
+  });
+});
+
+test('removing archives each file, advances the note once, and drops it from the attachments', () => {
+  withMigrated('update-remove', (connection) => {
+    const [a, b] = seedUploads(connection.db, 'a.pdf', 'b.pdf');
+    const created = note(connection, 'Draft', { attach: [a, b] });
+    const [first, second] = created.attachments ?? [];
+    const answer = expectRight(
+      update(connection, {
+        target: { id: created.id },
+        revision: created.revision,
+        removeAttachments: [second!.id, first!.id],
+      }),
+    );
+    assert.equal(answer.changed, true);
+    assert.equal(answer.entity.revision, created.revision + 1);
+    assert.deepEqual(answer.entity.attachments, []);
+    // Both were archived, each with its own revision advanced: the second entry was not skipped.
+    for (const file of [first!, second!]) {
+      assert.equal(ownCauses(connection, file.id), 1);
+      assert.equal(read(connection, file.id).revision, file.revision + 1);
+    }
+
+    // Removing what already has its own cause is no change: the revision is kept.
+    const again = expectRight(
+      update(connection, {
+        target: { id: created.id },
+        revision: answer.entity.revision,
+        removeAttachments: [first!.id],
+      }),
+    );
+    assert.equal(again.changed, false);
+    assert.equal(again.entity.revision, answer.entity.revision);
+  });
+});
+
+test('only a file inside this note can be removed from it, named by its entry', () => {
+  withMigrated('update-remove-refused', (connection) => {
+    const [a, b] = seedUploads(connection.db, 'a.pdf', 'b.pdf');
+    const mine = note(connection, 'Mine', { attach: [a] });
+    const theirs = note(connection, 'Theirs', { attach: [b] });
+    for (const stranger of [theirs.attachments![0]!.id, theirs.id, 999_999]) {
+      const refused = refusal(connection, {
+        target: { id: mine.id },
+        revision: mine.revision,
+        removeAttachments: [mine.attachments![0]!.id, stranger],
+      });
+      assert.equal(refused.code, 'invalid_input', String(stranger));
+      assert.deepEqual(refused.details, {
+        field: 'removeAttachments',
+        index: 1,
+        reason: 'not_attachment',
+      });
+      // Nothing was archived: the whole update rolled back.
+      assert.equal(ownCauses(connection, mine.attachments![0]!.id), 0);
+    }
+  });
+});
+
+test('a file takes ordinary field updates, but its body is fixed', () => {
+  withMigrated('update-file-body', (connection) => {
+    const [a] = seedUploads(connection.db, 'a.pdf');
+    const file = note(connection, 'Holder', { attach: [a] }).attachments![0]!;
+    const refused = refusal(connection, {
+      target: { id: file.id },
+      revision: file.revision,
+      body: { value: 'text' },
+    });
+    assert.deepEqual(refused.details, { field: 'body', reason: 'file_has_no_body' });
+    // Content the converter refuses is still a body on a file, so the file guard answers first.
+    const unsupported = refusal(connection, {
+      target: { id: file.id },
+      revision: file.revision,
+      body: { format: 'tiptap', value: { type: 'doc', content: [{ type: 'unknown-block' }] } },
+    });
+    assert.deepEqual(unsupported.details, { field: 'body', reason: 'file_has_no_body' });
+    const stale = refusal(connection, {
+      target: { id: file.id },
+      revision: file.revision + 3,
+      body: { format: 'tiptap', value: { type: 'doc', content: [{ type: 'unknown-block' }] } },
+    });
+    assert.equal(stale.code, 'revision_conflict');
+    const renamed = expectRight(
+      update(connection, { target: { id: file.id }, revision: file.revision, title: 'Report' }),
+    );
+    assert.equal(renamed.entity.title, 'Report');
+    assert.equal(renamed.entity.file?.fileName, 'a.pdf');
+    assert.equal('attachments' in renamed.entity, false);
+  });
+});
+
+test('refusals come in order: revision, archive, guards, removals, attachments, then the slug', () => {
+  withMigrated('update-precedence', (connection) => {
+    note(connection, 'Taken');
+    const [kept, clash] = seedUploads(connection.db, 'a.pdf', 'a.pdf');
+    const created = note(connection, 'Draft', { attach: [kept] });
+    const missing = clash! + 50;
+
+    // A stale revision is reported before anything about the lists.
+    const stale = refusal(connection, {
+      target: { id: created.id },
+      revision: created.revision + 5,
+      attach: [missing],
+    });
+    assert.equal(stale.code, 'revision_conflict');
+
+    // A rename into a sibling's slug and an unavailable upload: the upload is reported, because the
+    // note's own field write comes last.
+    const both = refusal(connection, {
+      target: { id: created.id },
+      revision: created.revision,
+      slug: 'taken',
+      attach: [missing],
+    });
+    assert.equal(both.code, 'upload_unavailable');
+    assert.deepEqual(both.details, { field: 'attach', index: 0 });
+
+    // A removal is checked before an attachment.
+    const removalFirst = refusal(connection, {
+      target: { id: created.id },
+      revision: created.revision,
+      removeAttachments: [999_999],
+      attach: [missing],
+    });
+    assert.equal(removalFirst.details?.reason, 'not_attachment');
+
+    // With the lists fine, the slug clash is what remains.
+    const slug = refusal(connection, {
+      target: { id: created.id },
+      revision: created.revision,
+      slug: 'taken',
+    });
+    assert.equal(slug.code, 'slug_conflict');
+
+    // Removing a.pdf and attaching another a.pdf clashes: the archived file keeps its slug.
+    const reserved = refusal(connection, {
+      target: { id: created.id },
+      revision: created.revision,
+      removeAttachments: [created.attachments![0]!.id],
+      attach: [clash],
+    });
+    assert.equal(reserved.code, 'slug_conflict');
+    assert.deepEqual(reserved.details?.field, 'attach');
+    assert.equal(ownCauses(connection, created.attachments![0]!.id), 0, 'the removal rolled back');
+
+    // An archived note refuses attachments as it refuses any change.
+    expectRight(
+      runNodes(connection, archiveNode({ target: { id: created.id }, revision: created.revision })),
+    );
+    const archived = refusal(connection, {
+      target: { id: created.id },
+      revision: created.revision + 1,
+      attach: [clash],
+    });
+    assert.equal(archived.code, 'node_archived');
+  });
+});
+
+test("a direct change to a note's file leaves the note's revision, and shows on the next read", () => {
+  withMigrated('update-file-direct', (connection) => {
+    const [a, b] = seedUploads(connection.db, 'a.pdf', 'b.pdf');
+    const created = note(connection, 'Draft', { attach: [a, b] });
+    const [first, second] = created.attachments!;
+    expectRight(
+      update(connection, {
+        target: { id: first!.id },
+        revision: first!.revision,
+        title: 'Renamed',
+      }),
+    );
+    expectRight(
+      runNodes(connection, archiveNode({ target: { id: second!.id }, revision: second!.revision })),
+    );
+    let current = read(connection, created.id);
+    assert.equal(current.revision, created.revision);
+    assert.deepEqual(
+      current.attachments?.map((file) => file.title),
+      ['Renamed'],
+    );
+
+    expectRight(
+      runNodes(
+        connection,
+        restoreNode({ target: { id: second!.id }, revision: second!.revision + 1 }),
+      ),
+    );
+    current = read(connection, created.id);
+    assert.equal(current.revision, created.revision);
+    assert.deepEqual(
+      current.attachments?.map((file) => file.id),
+      [first!.id, second!.id],
+    );
+
+    // A file moved out of the note leaves its attachments too.
+    expectRight(
+      runNodes(
+        connection,
+        moveNode({
+          target: { id: first!.id },
+          revision: first!.revision + 1,
+          destination: { path: '/work/moved.pdf' },
+        }),
+      ),
+    );
+    assert.deepEqual(
+      read(connection, created.id).attachments?.map((file) => file.id),
+      [second!.id],
+    );
   });
 });

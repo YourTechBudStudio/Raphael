@@ -20,3 +20,16 @@ export const JSON_SAFETY_MAX_VALUES = 200_000;
  * the server and clients share one number.
  */
 export const REQUEST_MAX_BYTES = 1_048_576;
+
+/**
+ * How long the server waits, once an upload's body has fully arrived, for its storage to finish
+ * before refusing it as `file_storage_unavailable`. Shared so a client's own wait for the answer is
+ * derived from the same number.
+ */
+export const UPLOAD_FINALIZE_WINDOW_MS = 600_000;
+
+/**
+ * How long an upload that no item claims is kept before collection deletes it. Shared so a client
+ * reporting reusable uploads renders the period instead of restating it.
+ */
+export const UNLINKED_UPLOAD_RETENTION_MS = 86_400_000;

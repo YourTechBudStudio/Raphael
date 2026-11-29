@@ -1,0 +1,7 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+Only a file can be downloaded.
+hint: Run "raphael get --help" for usage.
+code: invalid_input (400)

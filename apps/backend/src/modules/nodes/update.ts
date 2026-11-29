@@ -1,8 +1,10 @@
+import type { CanonicalDocument } from '@raphael/content';
 import { deriveText } from '@raphael/content/schema';
 import type { JsonObject } from '@raphael/contracts';
 import {
   decodeUpdateRequest,
   type BodyFormat,
+  type NodeSummary,
   type UpdateRequest,
   type UpdateResponse,
 } from '@raphael/contracts/nodes';
@@ -11,29 +13,39 @@ import { eq } from 'drizzle-orm';
 import { Effect, Either, type Clock } from 'effect';
 
 import { Db } from '../../infrastructure/database/index.ts';
+import { embedded, loadAttachments } from './attachments.ts';
 import { convertBody, type PreparedBody } from './content.ts';
 import { invalidInputFrom } from './diagnostics.ts';
 import { InvalidInput, RevisionConflict, type NodeError } from './errors.ts';
-import { requireActive } from './lifecycle.ts';
+import { createFileNode } from './file-nodes.ts';
+import { archiveDirectly, requireActive } from './lifecycle.ts';
 import { pathOf } from './paths.ts';
 import { bodyProjection, entityProjection, storedBody } from './projection.ts';
-import { loadEntity, withSlugHolder, type Selector } from './resolve.ts';
+import { loadEntity, lookupScope, placeableOf, withSlugHolder, type Selector } from './resolve.ts';
 import { nodes } from './schema.ts';
 import { classifyFailure, raise, unwrapFailure } from './storage-failures.ts';
 import { orm, sampleNow, writeTransaction } from './store.ts';
-import type { StoredEntity } from './types.ts';
+import type { StoredEntity, StoredNode } from './types.ts';
 
 const OPERATION = 'nodes.update';
 
 /**
- * Changes one entity against the revision the caller last read. The body is converted first; then one
- * write transaction checks the revision and lifecycle, writes, and reads the row back for the answer.
+ * Changes one entity against the revision the caller last read. One write transaction checks the
+ * revision and lifecycle, writes, and reads the row back for the answer.
+ *
+ * The body is converted before the transaction opens, and a content refusal is raised inside it
+ * after the target guards.
  *
  * An update whose every submitted value equals the stored one writes nothing: the revision and update
  * time stay, and the answer says `changed: false`. The body is compared in its stored canonical form,
  * after conversion, so Markdown that converts to the stored document is no change. The revision is
  * still checked first, and an archived target is still refused, so a no-op is never an answer about a
  * state the caller did not read. A title change never re-derives the slug (ADR 0004).
+ *
+ * A note may also gain files (`attach`) and lose them (`removeAttachments`, which archives each). The
+ * refusal order is: revision, then the `active` and archived checks, then the attachment and body
+ * guards (the body's content after the file guard), then removals in order, then attachments in order, then the note's own slug clash, because
+ * the note's own field write comes last and happens once.
  */
 export const updateNode = (input: unknown): Effect.Effect<UpdateResponse, NodeError, Db> =>
   Effect.clockWith((clock) =>
@@ -52,16 +64,26 @@ export const updateNode = (input: unknown): Effect.Effect<UpdateResponse, NodeEr
           unwrapFailure({ operation: OPERATION, stage: 'request preparation' }, cause),
       });
 
-      const converted =
-        prepared.body === undefined ? undefined : yield* convertBody(prepared.body, OPERATION);
+      // Converted outside the transaction, but a refusal waits for the target guards, so a stale
+      // revision or a file target is reported before anything about the body's content.
       const content =
-        converted === undefined
+        prepared.body === undefined
           ? undefined
-          : yield* Effect.try({
-              try: () => ({ stored: JSON.stringify(converted), text: deriveText(converted) }),
-              catch: (cause) =>
-                unwrapFailure({ operation: OPERATION, stage: 'body projection' }, cause),
-            });
+          : yield* Effect.either(
+              convertBody(prepared.body, OPERATION).pipe(
+                Effect.flatMap((converted) =>
+                  Effect.try({
+                    try: () => ({
+                      converted,
+                      stored: JSON.stringify(converted),
+                      text: deriveText(converted),
+                    }),
+                    catch: (cause) =>
+                      unwrapFailure({ operation: OPERATION, stage: 'body projection' }, cause),
+                  }),
+                ),
+              ),
+            );
 
       const written = yield* Effect.try({
         try: () => writeTransaction(db, () => commit(db, prepared, content, clock)),
@@ -74,9 +96,10 @@ export const updateNode = (input: unknown): Effect.Effect<UpdateResponse, NodeEr
           // Not archived: the write required an active target.
           entity: entityProjection(
             written.entity,
-            bodyProjection(converted ?? storedBody(written.entity.body), prepared.format),
+            bodyProjection(written.converted ?? storedBody(written.entity.body), prepared.format),
             [],
             written.path,
+            written.attachments,
           ),
           changed: written.changed,
           ...(written.previousPath === undefined ? {} : { previousPath: written.previousPath }),
@@ -86,6 +109,12 @@ export const updateNode = (input: unknown): Effect.Effect<UpdateResponse, NodeEr
       });
     }),
   );
+
+interface ConvertedBody {
+  readonly converted: CanonicalDocument;
+  readonly stored: string;
+  readonly text: string;
+}
 
 /** Each optional is `undefined` exactly when the caller omitted it, so `description: ''` clears. */
 interface PreparedUpdate {
@@ -100,6 +129,9 @@ interface PreparedUpdate {
   readonly active: boolean | undefined;
   readonly format: BodyFormat;
   readonly includePaths: boolean;
+  /** Present exactly when the request carried it: an explicit empty list counts as sent. */
+  readonly attach?: readonly number[];
+  readonly removeAttachments?: readonly number[];
 }
 
 const prepareUpdate = (request: UpdateRequest): PreparedUpdate => ({
@@ -118,18 +150,24 @@ const prepareUpdate = (request: UpdateRequest): PreparedUpdate => ({
   active: request.active,
   format: request.format,
   includePaths: request.includePaths,
+  ...(request.attach === undefined ? {} : { attach: request.attach }),
+  ...(request.removeAttachments === undefined
+    ? {}
+    : { removeAttachments: request.removeAttachments }),
 });
 
 const commit = (
   db: Database.Database,
   prepared: PreparedUpdate,
-  content: { readonly stored: string; readonly text: string } | undefined,
+  body: Either.Either<ConvertedBody, NodeError> | undefined,
   clock: Clock.Clock,
 ): {
   readonly entity: StoredEntity;
+  readonly converted?: CanonicalDocument;
   readonly changed: boolean;
   readonly path?: string;
   readonly previousPath?: string;
+  readonly attachments?: readonly NodeSummary[];
 } => {
   const handle = orm(db);
   const now = sampleNow(clock, OPERATION);
@@ -144,12 +182,65 @@ const commit = (
   }
   requireActive(handle, row, 'target', OPERATION);
 
+  const node = placeableOf(row);
+  const isNote = node.type === 'resource' && node.kind === 'note';
+  const { attach, removeAttachments } = prepared;
+  if ((attach !== undefined || removeAttachments !== undefined) && !isNote) {
+    return raise(
+      new InvalidInput({
+        field: attach !== undefined ? 'attach' : 'removeAttachments',
+        reason: 'attachments_require_note',
+      }),
+    );
+  }
+  if (prepared.body !== undefined && node.kind === 'file') {
+    return raise(new InvalidInput({ field: 'body', reason: 'file_has_no_body' }));
+  }
+  if (body !== undefined && Either.isLeft(body)) {
+    return raise(body.left);
+  }
+  const content = body?.right;
+  const converted = content === undefined ? {} : { converted: content.converted };
+
   // Computed before the write, as a move does, so a slug change can say where the item was.
   const previousPath = prepared.includePaths ? pathOf(handle, row, OPERATION) : undefined;
   const paths = (path: string | undefined) =>
     previousPath === undefined || path === undefined ? {} : { path, previousPath };
-  if (!differsFromStored(prepared, content, row)) {
-    return { entity: row, changed: false, ...paths(previousPath) };
+  // Loaded inside this transaction for either answer; the note is active, so they are too.
+  const attachments = (path: string | undefined) =>
+    embedded(loadAttachments(handle, row, false, path, OPERATION));
+
+  let removed = false;
+  for (const [index, id] of (removeAttachments ?? []).entries()) {
+    const found = lookupScope(handle, { id }, 'target', OPERATION);
+    const file = found?.kind === 'node' ? found.node : undefined;
+    if (
+      file === undefined ||
+      file.type !== 'resource' ||
+      file.kind !== 'file' ||
+      file.parentId !== row.id
+    ) {
+      return raise(
+        new InvalidInput({ field: 'removeAttachments', index, reason: 'not_attachment' }),
+      );
+    }
+    // Every entry is archived; `removed ||= archiveDirectly(...)` would skip the rest.
+    if (archiveDirectly(handle, file, now)) removed = true;
+  }
+
+  const parent = { ...node, id: row.id, parentId: row.parentId, slug: row.slug } as StoredNode;
+  for (const [index, uploadId] of (attach ?? []).entries()) {
+    createFileNode(handle, { parent, uploadId, now, field: 'attach', index }, OPERATION);
+  }
+
+  if (!differsFromStored(prepared, content, row) && !removed && (attach?.length ?? 0) === 0) {
+    return {
+      entity: row,
+      changed: false,
+      ...converted,
+      ...paths(previousPath),
+      ...attachments(previousPath),
+    };
   }
 
   try {
@@ -182,11 +273,8 @@ const commit = (
   }
 
   const written = loadEntity(handle, { id: row.id }, 'target', OPERATION);
-  return {
-    entity: written,
-    changed: true,
-    ...paths(prepared.includePaths ? pathOf(handle, written, OPERATION) : undefined),
-  };
+  const path = prepared.includePaths ? pathOf(handle, written, OPERATION) : undefined;
+  return { entity: written, changed: true, ...converted, ...paths(path), ...attachments(path) };
 };
 
 /** Whether any submitted value differs from the stored one. Tags compare as their stored JSON. */

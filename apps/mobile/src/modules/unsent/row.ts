@@ -85,13 +85,35 @@ export const sameWriting = (a: UnsentContent, b: UnsentContent): boolean =>
   jsonEqual(a.body, b.body);
 
 /**
+ * The kind a row's request carries. An outbox row is always a text draft with a body and no upload,
+ * so a resource is only ever a note, whatever the stored `kind` says (older drafts stored none).
+ * The runner sends this and recovery compares against it, so the two cannot disagree.
+ */
+export const sentKind = (row: Pick<UnsentRow, 'nodeType'>): 'note' | null =>
+  row.nodeType === 'resource' ? 'note' : null;
+
+/**
+ * Whether the outbox can hold writing for `node`: what it would send is the same type and kind. A file
+ * is not, because every outbox send carries a body and a file's body is fixed.
+ */
+export const outboxWrites = (node: {
+  readonly type: NodeType;
+  readonly kind: ResourceKind | null;
+}) => sentKind({ nodeType: node.type }) === node.kind;
+
+/**
  * Whether the server's entity holds exactly this writing, normalized the way the server normalizes
  * it. This is how a lost reply is told from someone else's change.
+ *
+ * The entity must also be the kind of thing the row writes: a file named `report.pdf` holds an empty
+ * body under that title and slug, and must never be taken for an empty note saved there.
  */
 export const sameContent = (
-  row: UnsentContent & Pick<UnsentRow, 'op' | 'destination'>,
+  row: UnsentContent & Pick<UnsentRow, 'op' | 'destination' | 'nodeType'>,
   entity: NodeEntity,
 ): boolean =>
+  row.nodeType === entity.type &&
+  sentKind(row) === entity.kind &&
   row.title.trim() === entity.title &&
   row.description === entity.description &&
   row.slug === entity.slug &&

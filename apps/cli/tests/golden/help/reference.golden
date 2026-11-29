@@ -45,12 +45,13 @@ Setup:
 What things are:
   An area holds ongoing work. A project holds work with an outcome. A note holds
     content.
-  Types: area, project, resource.note. Items that can hold children: area,
-    project.
+  Types: area, project, resource.note, resource.file. Items that can hold
+    children: area, project, resource.note.
   The root (/) can directly hold: area.
-  An area can directly hold: area, project, resource.note.
-  A project can directly hold: resource.note.
-  A resource.note cannot hold children.
+  An area can directly hold: area, project, resource.note, resource.file.
+  A project can directly hold: resource.note, resource.file.
+  A resource.note can directly hold: resource.file.
+  A resource.file cannot hold children.
   Address an item by absolute path or stable id; a revision protects a write
     from concurrent edits.
 
@@ -246,8 +247,9 @@ Usage: raphael move <path> <destination> [options]
 
 Move an item while keeping its id.
 
-An existing destination area or project receives the item with its current slug.
-Otherwise the last path segment supplies a new slug and its parent must exist.
+An existing destination area or project receives the item with its current slug,
+and so does an existing destination note when the item is a file. Otherwise the
+last path segment supplies a new slug and its parent must exist.
 
 Everything inside moves with it. Nothing is overwritten. A directly archived
 item must be restored first; an item archived only through a parent can move to
@@ -543,10 +545,10 @@ Rules:
   --order-by accepts slug, updatedAt, id with asc or desc; for example
     `--order-by updatedAt:desc`.
   --filter accepts a JSON object with keys type, kind, tags. Allowed type
-    values: area, project, resource. Allowed kind values: note. Each value is a
-    scalar or {"$in":[...]}; sibling keys are ANDed. Tags match at least one
-    supplied tag, with exact case after trimming and NFC normalization. A kind
-    does not imply a type.
+    values: area, project, resource. Allowed kind values: note, file. Each value
+    is a scalar or {"$in":[...]}; sibling keys are ANDed. Tags match at least
+    one supplied tag, with exact case after trimming and NFC normalization. A
+    kind does not imply a type.
 
 Options:
       --id <id>
@@ -609,10 +611,10 @@ Rules:
     skips results. At most 10 paths or ids may be searched or listed in one
     request.
   --filter accepts a JSON object with keys type, kind, tags. Allowed type
-    values: area, project, resource. Allowed kind values: note. Each value is a
-    scalar or {"$in":[...]}; sibling keys are ANDed. Tags match at least one
-    supplied tag, with exact case after trimming and NFC normalization. A kind
-    does not imply a type.
+    values: area, project, resource. Allowed kind values: note, file. Each value
+    is a scalar or {"$in":[...]}; sibling keys are ANDed. Tags match at least
+    one supplied tag, with exact case after trimming and NFC normalization. A
+    kind does not imply a type.
   A value that starts with -, such as a query, must be joined to its flag with
     =, as in `--query=-draft`; otherwise it is read as another option and
     refused.
@@ -940,17 +942,18 @@ changed as an item. A path changes when an item or an ancestor moves or changes
 slug; its positive integer id stays the same. --id is repeatable only on list
 and search.
 
-Types: area, project, resource.note. Items that can hold children: area,
-project.
+Types: area, project, resource.note, resource.file. Items that can hold
+children: area, project, resource.note.
 
 The root (/) can directly hold: area.
-An area can directly hold: area, project, resource.note.
-A project can directly hold: resource.note.
-A resource.note cannot hold children.
+An area can directly hold: area, project, resource.note, resource.file.
+A project can directly hold: resource.note, resource.file.
+A resource.note can directly hold: resource.file.
+A resource.file cannot hold children.
 
-NFC lowercase Unicode letter or number tokens joined by single hyphens;
-combining marks may follow the first letter or number in each token. A slug may
-contain at most 100 Unicode characters.
+NFC lowercase Unicode letter or number tokens joined by single hyphens or
+periods; combining marks may follow the first letter or number in each token. A
+slug may contain at most 100 Unicode characters.
 
 Create with a full path, or with --parent-id and --slug. The final path segment
 is the new slug. Parent items must already exist. Renaming a title does not
@@ -972,8 +975,8 @@ For list: --order-by accepts slug, updatedAt, id with asc or desc; for example
 --order-by.
 
 --filter accepts a JSON object with keys type, kind, tags. Allowed type values:
-area, project, resource. Allowed kind values: note. Each value is a scalar or
-{"$in":[...]}; sibling keys are ANDed. Tags match at least one supplied tag,
+area, project, resource. Allowed kind values: note, file. Each value is a scalar
+or {"$in":[...]}; sibling keys are ANDed. Tags match at least one supplied tag,
 with exact case after trimming and NFC normalization. A kind does not imply a
 type.
 
@@ -1155,7 +1158,8 @@ config_too_large, config_malformed, config_unsafe, config_invalid,
 env_unreadable, env_too_large; `raphael help exit-codes` gives each one's exit
 codes and meaning. For a server's answer, details carries what the server
 reported, each field optional: field, index, reason, limit, currentRevision,
-blocking, parentType, childType, location, element; blocking is {id, type}. For
+blocking, parentType, childType, parentKind, childKind, location, element;
+blocking is {id, type, kind}, with kind only on a resource. For
 incompatible_protocol, details is
 {serverProtocol, serverVersion, cliProtocol, cliVersion}, with null for what the
 server did not say, and serverCode when its answer carried a code of its own.
@@ -1303,6 +1307,12 @@ Server codes:
                             link that the server does not store.
   storage_busy              Exit 6. The server's database was busy and nothing
                             was applied; trying again may work.
+  upload_unavailable        Exit 4. An upload named in the request does not
+                            exist, is already attached, or has expired.
+  file_missing              Exit 3. The file exists, but its bytes are not in
+                            the server's current storage.
+  file_storage_unavailable  Exit 6. The server's file storage failed and nothing
+                            was changed; trying again may work.
   internal_error            Exit 1, or 7 when a write may have been applied. The
                             server failed for a reason of its own; after a
                             write, the change may or may not have been applied.

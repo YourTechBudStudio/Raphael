@@ -41,6 +41,7 @@ const ERROR_CONTRACT = [
   'RevisionConflict',
   'SlugConflict',
   'UnsupportedContent',
+  'UploadUnavailable',
   'toPublicError',
 ] as const;
 

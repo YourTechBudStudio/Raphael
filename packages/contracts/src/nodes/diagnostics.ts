@@ -13,6 +13,11 @@ import {
   inspectTitleInput,
   normalizeTag,
 } from './fields.ts';
+import {
+  describeAttachmentListRejection,
+  describeFileNameRejection,
+  inspectAttachmentList,
+} from './files.ts';
 import { FILTER_KEYS, describeFilterRejection, inspectFilterInput } from './filter.ts';
 import { describePathRejection, parsePath } from './path.ts';
 import { describeQueryRejection, inspectQueryInput } from './search-query.ts';
@@ -41,6 +46,9 @@ export const REQUEST_FIELDS = [
   'limit',
   'orderBy',
   'includeArchived',
+  'attach',
+  'removeAttachments',
+  'upload',
 ] as const;
 export type RequestField = (typeof REQUEST_FIELDS)[number];
 export const isRequestField = (value: unknown): value is RequestField =>
@@ -49,8 +57,10 @@ export interface InvalidRequestIssue {
   readonly field?: RequestField;
   readonly reason: Exclude<
     InvalidInputReason,
-    'malformed_json' | 'invalid_utf8' | 'incomplete_body'
+    'malformed_json' | 'invalid_utf8' | 'incomplete_body' | 'content_length_required'
   >;
+  /** The entry within a list field (`attach`, `removeAttachments`) the issue concerns. */
+  readonly index?: number;
   readonly limit?: number;
   /**
    * The contract's own sentence for the rule that was broken, when the inspection names one: a
@@ -61,7 +71,12 @@ export interface InvalidRequestIssue {
 }
 
 /** Fields named in the plural, so a sentence about them agrees. */
-const PLURAL_FIELDS: ReadonlySet<RequestField> = new Set(['tags', 'scopes', 'queries']);
+const PLURAL_FIELDS: ReadonlySet<RequestField> = new Set([
+  'tags',
+  'scopes',
+  'queries',
+  'removeAttachments',
+]);
 
 /**
  * The one generic sentence for an invalid-input issue, as a lowercase clause like every describer's.
@@ -95,6 +110,23 @@ export const describeInvalidInput = (issue: InvalidRequestIssue): string => {
       return describeQueryRejection({ reason: 'too_many_terms', ...bound });
     case 'filter_unsupported':
       return `a filter may only use ${FILTER_KEYS.join(', ')}, each with a value or $in`;
+    case 'file_name_required':
+    case 'file_name_unusable':
+      return describeFileNameRejection({ reason });
+    case 'file_name_too_long':
+      return limit === undefined
+        ? 'a file name is too long'
+        : describeFileNameRejection({ reason, limit });
+    case 'media_type_invalid':
+      return 'a media type must have the form type/subtype';
+    case 'attachments_require_note':
+      return 'only a note can have attachments';
+    case 'not_attachment':
+      return 'only a file inside this note can be removed from it';
+    case 'file_has_no_body':
+      return 'a file has no body to change';
+    case 'not_file':
+      return 'only a file can be downloaded';
   }
 };
 
@@ -245,8 +277,15 @@ export const invalidRequestIssueFrom = (
     : { field, reason: 'invalid', rule: path };
 };
 
-/** The contract's sentence for a refused tag list, description or metadata value. */
+/** The contract's sentence for a refused tag list, description, metadata value or attachment list. */
 const valueRule = (field: RequestField, value: unknown): string | undefined => {
+  if ((field === 'attach' || field === 'removeAttachments') && Array.isArray(value)) {
+    const entries = [...value.keys()].map(
+      (index) => inspectable(ownDataProperty(value, String(index)))?.value,
+    );
+    const rejection = inspectAttachmentList(entries);
+    return rejection === undefined ? undefined : describeAttachmentListRejection(field, rejection);
+  }
   if (field === 'tags' && Array.isArray(value)) {
     const tags = [...value.keys()].map((index) =>
       inspectable(ownDataProperty(value, String(index))),

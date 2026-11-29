@@ -1,0 +1,7 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+A media type must have the form type/subtype.
+hint: Run "raphael get --help" for usage.
+code: invalid_input (400)

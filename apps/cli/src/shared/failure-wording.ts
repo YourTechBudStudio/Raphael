@@ -5,7 +5,7 @@
  * echoes what it was sent. This CLI does know, so it words each failure itself, naming the path, the
  * id, or the flag the caller used, and the server's sentence is kept only in JSON as `serverMessage`.
  *
- * Rules are described from the contract's constants - containment from `PARENTAGE`, type names from
+ * Rules are described from the contract's constants - containment from `PLACEMENT`, type names from
  * the type and kind lists, content limits from the content package - so a rule change is a data
  * change here, not a copy edit.
  */
@@ -33,14 +33,12 @@ import {
 } from '@raphael/contracts';
 import {
   CONTAINER_TYPES,
-  NODE_TYPES,
-  PARENTAGE,
-  RESOURCE_KINDS,
+  PLACEMENT,
   ROOT_PATH,
   asSentence,
   describeInvalidInput,
   type InvalidRequestIssue,
-  type NodeType,
+  type PlacementClass,
 } from '@raphael/contracts/nodes';
 
 import { version } from '../distribution.ts';
@@ -79,10 +77,18 @@ export interface WordingInput {
 
 // ---- Words -------------------------------------------------------------------------------------
 
-/** A type as people say it. A resource is named by its kinds. */
-const noun = (type: string, plural = false): string => {
-  const words = type === 'resource' ? [...RESOURCE_KINDS] : [type];
-  return words.map((word) => (plural ? `${word}s` : word)).join(' or ');
+/** A container type as people say it. */
+const noun = (type: string, plural = false): string => (plural ? `${type}s` : type);
+
+/**
+ * The item in the way (`blocking`) as people say it, by its placement class: `area`, `project`,
+ * `note`, `file`. A resource whose kind is absent, as from an older server, or one this CLI does not
+ * know, is an item.
+ */
+const blockerNoun = (blocking: NonNullable<ApiErrorDetails['blocking']>): string => {
+  const placement = placementClassFrom(blocking.type, blocking.kind);
+  if (placement !== undefined) return classNoun(placement);
+  return blocking.type === 'resource' ? 'item' : blocking.type;
 };
 
 const withArticle = (word: string): string => `${/^[aeiou]/.test(word) ? 'an' : 'a'} ${word}`;
@@ -94,43 +100,69 @@ const listWith = (conjunction: 'and' | 'or', items: readonly string[]): string =
     ? (items[0] ?? '')
     : `${items.slice(0, -1).join(', ')} ${conjunction} ${items.at(-1) ?? ''}`;
 
-const isNodeType = (value: string | undefined): value is NodeType =>
-  (NODE_TYPES as readonly (string | undefined)[]).includes(value);
+/** A placement class as people say it: `area`, `project`, `note`, `file`. */
+const classNoun = (placement: PlacementClass, plural = false): string => {
+  const word = placement.startsWith('resource.') ? placement.slice('resource.'.length) : placement;
+  return plural ? `${word}s` : word;
+};
 
-/** Where a type may live, from `PARENTAGE`: "at the top level or inside an area". */
-const placesFor = (child: NodeType): string => {
-  const parents = (Object.keys(PARENTAGE) as ('root' | NodeType)[]).filter((parent) =>
-    PARENTAGE[parent].includes(child),
+const isPlacementClass = (value: string): value is PlacementClass =>
+  value !== 'root' && Object.hasOwn(PLACEMENT, value);
+
+/**
+ * The placement class a refusal names, from its type and, for a resource, its kind. A resource whose
+ * kind is missing or unknown has no class this CLI can describe.
+ */
+const placementClassFrom = (
+  type: string | undefined,
+  kind: string | undefined,
+): PlacementClass | undefined => {
+  if (type === undefined) return undefined;
+  const candidate =
+    type === 'resource' ? (kind === undefined ? undefined : `resource.${kind}`) : type;
+  return candidate !== undefined && isPlacementClass(candidate) ? candidate : undefined;
+};
+
+/** Where a class may live, from `PLACEMENT`: "at the top level or inside an area". */
+const placesFor = (child: PlacementClass): string => {
+  const parents = (Object.keys(PLACEMENT) as ('root' | PlacementClass)[]).filter((parent) =>
+    PLACEMENT[parent].includes(child),
   );
   const places: string[] = [];
   if (parents.includes('root')) places.push('at the top level');
-  const containers = parents.filter((parent): parent is NodeType => parent !== 'root');
-  if (containers.length > 0) {
+  const holders = parents.filter((parent): parent is PlacementClass => parent !== 'root');
+  if (holders.length > 0) {
     places.push(
       `inside ${listWith(
         'or',
-        containers.map((type) => withArticle(noun(type))),
+        holders.map((holder) => withArticle(classNoun(holder))),
       )}`,
     );
   }
   return listWith('or', places);
 };
 
-/** The containment rule that refused a parent, from `PARENTAGE`. */
-const containmentRule = (parent: string | undefined, child: string | undefined): string => {
-  if (!isNodeType(child)) return 'That is not a place this item can go.';
-  const where = `${capitalized(withArticle(noun(child)))} can go ${placesFor(child)}.`;
-  if (parent === 'root') {
+/** The containment rule that refused a parent, from `PLACEMENT`. */
+const containmentRule = (details: ApiErrorDetails): string => {
+  const child = placementClassFrom(details.childType, details.childKind);
+  if (child === undefined) return 'That is not a place this item can go.';
+  const where = `${capitalized(withArticle(classNoun(child)))} can go ${placesFor(child)}.`;
+  if (details.parentType === 'root') {
     return `Only ${listWith(
       'and',
-      PARENTAGE.root.map((type) => noun(type, true)),
+      PLACEMENT.root.map((holder) => classNoun(holder, true)),
     )} can be at the top level. ${where}`;
   }
-  if (!isNodeType(parent)) return where;
+  const parent = placementClassFrom(details.parentType, details.parentKind);
+  if (parent === undefined) return where;
+  const allowed = PLACEMENT[parent];
+  const named = capitalized(withArticle(classNoun(parent)));
   const holds =
-    PARENTAGE[parent].length === 0
-      ? `${capitalized(withArticle(noun(parent)))} cannot contain anything.`
-      : `${capitalized(withArticle(noun(parent)))} cannot contain ${withArticle(noun(child))}.`;
+    allowed.length === 0
+      ? `${named} cannot contain anything.`
+      : allowed.length === 1
+        ? `${named} can contain only ${classNoun(allowed[0]!, true)}.`
+        : `${named} cannot contain ${withArticle(classNoun(child))}.`;
   return `${holds} ${where}`;
 };
 
@@ -638,7 +670,7 @@ const placement = (details: ApiErrorDetails, context: RequestContext): string =>
 /** One sentence per containment reason. Keyed by the contract's list. */
 const PARENT_WORDING: Readonly<Record<InvalidParentReason, CodeWording>> = {
   parentage: (details, { context }) => {
-    const rule = containmentRule(details.parentType, details.childType);
+    const rule = containmentRule(details);
     return {
       code: 'invalid_parent',
       message: `${placement(details, context)}: ${rule.charAt(0).toLowerCase()}${rule.slice(1)}`,
@@ -672,7 +704,7 @@ const archivedSubject = (
       : 'path' in parent
         ? `The parent ${label(parent)}`
         : // Archived directly, the parent is the blocking item, so its type is known.
-          `The parent ${direct && blocking !== undefined ? noun(blocking.type) : 'item'} ${parent.id}`
+          `The parent ${direct && blocking !== undefined ? blockerNoun(blocking) : 'item'} ${parent.id}`
     : details.field === 'destination'
       ? context.destination === undefined
         ? 'The destination'
@@ -692,13 +724,13 @@ const archived = (details: ApiErrorDetails, { context }: WordingInput, direct: b
   const inside =
     blocking === undefined
       ? 'inside something archived'
-      : `inside archived ${noun(blocking.type)} ${blocking.id}`;
+      : `inside archived ${blockerNoun(blocking)} ${blocking.id}`;
   // A destination is either an existing container or a new path inside one, and the answer does
   // not say which, so the archived container is named by what the server gave: its type and id. A
   // new path does not exist, so calling it archived would name the wrong thing.
   const message =
     details.field === 'destination' && blocking !== undefined
-      ? `${capitalized(noun(blocking.type))} ${blocking.id} is archived, so nothing can move to ${context.destination === undefined ? 'that destination' : forTerminal(context.destination)}.`
+      ? `${capitalized(blockerNoun(blocking))} ${blocking.id} is archived, so nothing can move to ${context.destination === undefined ? 'that destination' : forTerminal(context.destination)}.`
       : `${named} is ${direct ? 'archived' : inside}, so ${details.field === 'target' ? 'it cannot be changed' : 'nothing can go there'}.`;
   const restore =
     blocking !== undefined
@@ -725,7 +757,10 @@ const SERVER_CODES: Readonly<Record<ApiErrorCode, CodeWording>> = {
       ? INVALID_INPUT_SENTENCES[reason as InvalidInputReason](typed, details, context)
       : `The server refused the request${typed === undefined ? '' : ` (${typed})`}.`;
     const transport =
-      reason === 'malformed_json' || reason === 'invalid_utf8' || reason === 'incomplete_body';
+      reason === 'malformed_json' ||
+      reason === 'invalid_utf8' ||
+      reason === 'incomplete_body' ||
+      reason === 'content_length_required';
     return {
       code: 'invalid_input',
       message,
@@ -905,6 +940,25 @@ const SERVER_CODES: Readonly<Record<ApiErrorCode, CodeWording>> = {
     hint: 'Run the command again in a moment.',
   }),
 
+  upload_unavailable: () => ({
+    code: 'upload_unavailable',
+    message:
+      'An upload named in the request is not available: it does not exist, is already attached, or has expired.',
+    hint: 'Upload the file again, then run the command again.',
+  }),
+
+  file_missing: () => ({
+    code: 'file_missing',
+    message: "The file exists, but its bytes are not in the server's current storage.",
+    hint: "Check the server's storage configuration.",
+  }),
+
+  file_storage_unavailable: () => ({
+    code: 'file_storage_unavailable',
+    message: "The server's file storage could not complete the request, and nothing was changed.",
+    hint: 'Run the command again in a moment.',
+  }),
+
   internal_error: (_details, { endpoint, connection, context, state }) => ({
     code: 'internal_error',
     message: `${capitalized(where(endpoint, connection))} could not complete the request.`,
@@ -929,12 +983,20 @@ const escapedDetails = (details: ApiErrorDetails): ApiErrorDetails => {
       field: text(details.field),
       reason: text(details.reason),
       parentType: text(details.parentType),
+      parentKind: text(details.parentKind),
       childType: text(details.childType),
+      childKind: text(details.childKind),
       element: text(details.element),
       blocking:
         details.blocking === undefined
           ? undefined
-          : { id: details.blocking.id, type: forTerminal(details.blocking.type) },
+          : {
+              id: details.blocking.id,
+              type: forTerminal(details.blocking.type),
+              ...(details.blocking.kind === undefined
+                ? {}
+                : { kind: forTerminal(details.blocking.kind) }),
+            },
     }).filter(([, value]) => value !== undefined),
   ) as ApiErrorDetails;
 };
@@ -962,7 +1024,7 @@ const notRaphael = ({ endpoint, connection }: WordingInput): Worded => ({
 const holderOf = (details: ApiErrorDetails): string | undefined =>
   details.blocking === undefined
     ? undefined
-    : `${noun(details.blocking.type)} ${details.blocking.id}`;
+    : `${blockerNoun(details.blocking)} ${details.blocking.id}`;
 
 /** The address a slug conflict is about, as precisely as what was typed allows. */
 const takenAddress = (details: ApiErrorDetails, context: RequestContext): string => {
@@ -1004,6 +1066,21 @@ const ruleSentence = (
     }),
   )}`;
 
+/** The contract's own sentence for a reason, after the flag when one is known. */
+const contractSentence = (
+  flag: string | undefined,
+  reason: InvalidRequestIssue['reason'],
+  details: ApiErrorDetails & { readonly rule?: string },
+): string =>
+  flag === undefined
+    ? asSentence(
+        describeInvalidInput({
+          reason,
+          ...(details.limit === undefined ? {} : { limit: details.limit }),
+        }),
+      )
+    : ruleSentence(flag, reason, details);
+
 /** One sentence per invalid-input reason. Keyed by the contract's list, so none is missing. */
 const INVALID_INPUT_SENTENCES: Readonly<
   Record<
@@ -1028,9 +1105,20 @@ const INVALID_INPUT_SENTENCES: Readonly<
     ruleSentence(flag ?? '-q', 'query_too_many_terms', details),
   filter_unsupported: (flag, details) =>
     ruleSentence(flag ?? '--filter', 'filter_unsupported', details),
+  file_name_required: (flag, details) => contractSentence(flag, 'file_name_required', details),
+  file_name_too_long: (flag, details) => contractSentence(flag, 'file_name_too_long', details),
+  file_name_unusable: (flag, details) => contractSentence(flag, 'file_name_unusable', details),
+  media_type_invalid: (flag, details) => contractSentence(flag, 'media_type_invalid', details),
+  attachments_require_note: (flag, details) =>
+    contractSentence(flag, 'attachments_require_note', details),
+  not_attachment: (flag, details) => contractSentence(flag, 'not_attachment', details),
+  file_has_no_body: (flag, details) => contractSentence(flag, 'file_has_no_body', details),
+  not_file: (flag, details) => contractSentence(flag, 'not_file', details),
   malformed_json: () => 'The server could not read the request: it was not a JSON document.',
   invalid_utf8: () => 'The server could not read the request: it was not valid UTF-8.',
   incomplete_body: () => 'The server could not read the request: it did not finish arriving.',
+  content_length_required: () =>
+    'The server could not read the request: it did not state its length in bytes.',
 };
 
 /** Where the elements, styles and limits a body may use are listed, for any refused body. */

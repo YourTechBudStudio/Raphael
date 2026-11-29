@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createNode as createNodeRaw, getNode, listNodes } from '../src/modules/nodes/index.ts';
-import { clockAt, expectRight, many, runNodes, withMigrated, withDerivedSlug } from './support.ts';
+import {
+  clockAt,
+  expectRight,
+  many,
+  runNodes,
+  seedUpload,
+  withMigrated,
+  withDerivedSlug,
+} from './support.ts';
 
 const createNode = (request: unknown) => createNodeRaw(withDerivedSlug(request));
 
@@ -41,6 +49,7 @@ const generator = (seed: number) => {
 interface Built {
   readonly id: number;
   readonly type: 'area' | 'project' | 'resource';
+  readonly kind: 'note' | 'file' | null;
 }
 
 const build = (connection: Connection, random: () => number): Built[] => {
@@ -50,7 +59,7 @@ const build = (connection: Connection, random: () => number): Built[] => {
   const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
   const make = (request: Record<string, unknown>): Built => {
     const entity = expectRight(runNodes(connection, createNode(request), clockAt(T0))).entity;
-    const built = { id: entity.id, type: entity.type };
+    const built = { id: entity.id, type: entity.type, kind: entity.kind };
     created.push(built);
     return built;
   };
@@ -77,6 +86,17 @@ const build = (connection: Connection, random: () => number): Built[] => {
       kind: 'note',
       parent: { id: pick(containersOf(['area', 'project'])).id },
       title: `Note ${index}`,
+    });
+  }
+  // Files, mostly inside notes, so a note's cause and its ancestors' causes both reach them.
+  for (let index = 0; index < 20; index += 1) {
+    const notes = created.filter((node) => node.kind === 'note');
+    const parent = random() < 0.8 ? pick(notes) : pick(containersOf(['area', 'project']));
+    make({
+      type: 'resource',
+      kind: 'file',
+      parent: { id: parent.id },
+      upload: seedUpload(connection.db, { fileName: `File ${index}.pdf` }),
     });
   }
   return created;
@@ -140,3 +160,36 @@ for (const seed of [1, 7, 42, 2026]) {
     });
   });
 }
+
+test("a file inside a note is archived through the note and through the note's area, by both rules", () => {
+  withMigrated('lifecycle-parity-note-files', (connection) => {
+    const make = (request: Record<string, unknown>) =>
+      expectRight(runNodes(connection, createNode(request), clockAt(T0))).entity.id;
+    const area = make({ type: 'area', parent: { path: '/work' }, title: 'Shelf' });
+    const note = make({ type: 'resource', kind: 'note', parent: { id: area }, title: 'Spec' });
+    const file = make({
+      type: 'resource',
+      kind: 'file',
+      parent: { id: note },
+      upload: seedUpload(connection.db, { fileName: 'spec.pdf' }),
+    });
+    const insert = connection.db.prepare(
+      `INSERT INTO archive_causes (node_id, owner, reason, created_at) VALUES (?, 'user', 'direct', ?)`,
+    );
+    const clear = connection.db.prepare('DELETE FROM archive_causes');
+
+    for (const origin of [area, note]) {
+      clear.run();
+      insert.run(origin, T0);
+      const walk = expectRight(runNodes(connection, getNode({ target: { id: file } }))).entity;
+      assert.equal(walk.archived, true, `walk, cause on ${origin}`);
+      const page = listed(connection, true).items.find((item) => item.id === file);
+      assert.equal(page?.archived, true, `page, cause on ${origin}`);
+      assert.equal(
+        listed(connection, false).items.some((item) => item.id === file),
+        false,
+        `default exclusion, cause on ${origin}`,
+      );
+    }
+  });
+});

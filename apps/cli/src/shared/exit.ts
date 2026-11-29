@@ -109,5 +109,8 @@ export const SERVER_CODE_EXIT: Readonly<Record<ApiErrorCode, ExitCode | 'server_
   route_not_found: EXIT_NOT_CONFIGURED,
   method_not_allowed: EXIT_NOT_CONFIGURED,
   storage_busy: EXIT_RETRYABLE,
+  upload_unavailable: EXIT_CONFLICT,
+  file_missing: EXIT_NOT_FOUND,
+  file_storage_unavailable: EXIT_RETRYABLE,
   internal_error: 'server_fault',
 };

@@ -75,30 +75,14 @@ export type NodeType = (typeof NODE_TYPES)[number];
 export const NodeTypeSchema = Schema.Literal(...NODE_TYPES);
 
 /**
- * What may hold what. `root` is the virtual top level, which is not a node.
- *
- * The one statement of the containment rule: the server enforces it from this table and clients
- * describe it from this table, so the rule and every sentence about it change together.
- */
-export const PARENTAGE: Readonly<Record<'root' | NodeType, readonly NodeType[]>> = {
-  root: ['area'],
-  area: ['area', 'project', 'resource'],
-  project: ['resource'],
-  resource: [],
-};
-
-/** Whether `parent` may directly hold a child of type `child`. */
-export const canContain = (parent: 'root' | NodeType, child: NodeType): boolean =>
-  PARENTAGE[parent].includes(child);
-
-/**
- * The resource kinds core admits. One built-in kind; this is deliberately not an extension registry.
+ * The resource kinds core admits: notes, and files whose bytes core stores. This is deliberately not
+ * an extension registry.
  *
  * A kind is not a node type. It says what a resource *is*, and it exists as its own closed vocabulary
  * so that widening one never silently widens the other: adding a kind is a content decision, while
  * adding a node type changes what may contain what.
  */
-export const RESOURCE_KINDS = ['note'] as const;
+export const RESOURCE_KINDS = ['note', 'file'] as const;
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 export const ResourceKindSchema = Schema.Literal(...RESOURCE_KINDS);
 
@@ -112,6 +96,53 @@ export const ResourceKindSchema = Schema.Literal(...RESOURCE_KINDS);
 export const CONTAINER_TYPES = ['area', 'project'] as const;
 export type ContainerType = (typeof CONTAINER_TYPES)[number];
 export const ContainerTypeSchema = Schema.Literal(...CONTAINER_TYPES);
+
+/** A node as placement sees it. A container has no kind; a resource always has one. */
+export type Placeable =
+  | { readonly type: ContainerType; readonly kind: null }
+  | { readonly type: 'resource'; readonly kind: ResourceKind };
+
+/** What placement tells apart: a container by its type, a resource by its kind. */
+export type PlacementClass = ContainerType | `resource.${ResourceKind}`;
+
+/**
+ * What may hold what. `root` is the virtual top level, which is not a node.
+ *
+ * The one statement of the containment rule: the server enforces it from this table and clients
+ * describe it from this table, so the rule and every sentence about it change together. It is keyed
+ * by placement class rather than type, because a note holds files while no other resource holds
+ * anything.
+ */
+export const PLACEMENT: Readonly<Record<'root' | PlacementClass, readonly PlacementClass[]>> = {
+  root: ['area'],
+  area: ['area', 'project', 'resource.note', 'resource.file'],
+  project: ['resource.note', 'resource.file'],
+  'resource.note': ['resource.file'],
+  'resource.file': [],
+};
+
+export const placementClassOf = (node: Placeable): PlacementClass =>
+  node.type === 'resource' ? `resource.${node.kind}` : node.type;
+
+/** Whether `parent` may directly hold `child`. */
+export const canPlace = (parent: 'root' | Placeable, child: Placeable): boolean =>
+  PLACEMENT[parent === 'root' ? 'root' : placementClassOf(parent)].includes(
+    placementClassOf(child),
+  );
+
+/**
+ * Which children an entity of a placement class carries in `attachments`. Code, not data: it is
+ * protocol. Each entry is a subset of that class's `PLACEMENT` children.
+ */
+export const EMBEDDED_CHILDREN = {
+  'resource.note': ['resource.file'],
+} as const satisfies Partial<Record<PlacementClass, readonly PlacementClass[]>>;
+
+/** The children an entity of `node`'s class embeds, or `undefined` when it embeds none. */
+export const embeddedChildrenOf = (node: Placeable): readonly PlacementClass[] | undefined =>
+  (EMBEDDED_CHILDREN as Partial<Record<PlacementClass, readonly PlacementClass[]>>)[
+    placementClassOf(node)
+  ];
 
 /**
  * The fields a listing may be ordered by, and the directions available.

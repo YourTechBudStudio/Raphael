@@ -18,6 +18,7 @@ import {
   runNodes,
   withMigrated,
   withDerivedSlug,
+  makeNote,
 } from './support.ts';
 
 const createNode = (request: unknown) => createNodeRaw(withDerivedSlug(request));
@@ -293,5 +294,24 @@ test('the root path is refused at the decoder, and an unknown id is not found', 
       assert.equal(missing.message, 'Nothing exists at that address.');
     }
     assert.equal(count(connection.db, 'SELECT count(*) AS c FROM archive_causes'), 0);
+  });
+});
+
+test("archiving a note's file directly advances only the file, and the note's attachments follow", () => {
+  withMigrated('archive-note-file', (connection) => {
+    const holder = makeNote(connection, { path: '/work' }, 'Holder', ['a.pdf']);
+    const file = holder.attachments![0]!;
+    const answer = archived(connection, file.id);
+    assert.equal(answer.changed, true);
+    assert.equal(answer.node.revision, file.revision + 1);
+    assert.deepEqual(answer.node.file, file.file);
+    assert.equal(row(connection, holder.id).revision, holder.revision);
+    assert.deepEqual(get(connection, holder.id).attachments, []);
+
+    expectRight(restore(connection, { target: { id: file.id }, revision: file.revision + 1 }));
+    assert.deepEqual(
+      get(connection, holder.id).attachments?.map((child) => child.id),
+      [file.id],
+    );
   });
 });

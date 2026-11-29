@@ -45,6 +45,8 @@ const saved = (row: UnsentRow, sent: UnsentRow, entity: NodeEntity): Step => {
     row: {
       ...row,
       op: 'edit',
+      // The kind of what was created, so an older draft with no stored kind stops lacking one.
+      kind: entity.kind,
       nodeId: entity.id,
       baseRevision: entity.revision,
       destination: null,

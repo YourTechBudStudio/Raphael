@@ -302,7 +302,11 @@ describe('response reading', () => {
   });
 
   it('carries the structured details of an error envelope', async () => {
-    const details = { field: 'slug', reason: 'sibling', blocking: { id: 4, type: 'resource' } };
+    const details = {
+      field: 'slug',
+      reason: 'sibling',
+      blocking: { id: 4, type: 'resource', kind: 'note' },
+    };
     const endpoint = await listen((_request, response) =>
       json(response, 409, { error: { code: 'slug_conflict', message: 'x', details } }),
     );

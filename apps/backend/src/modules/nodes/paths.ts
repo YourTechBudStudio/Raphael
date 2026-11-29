@@ -5,7 +5,7 @@ import { InternalFailure } from './errors.ts';
 import { ancestorChain } from './resolve.ts';
 import { raise } from './storage-failures.ts';
 import type { Orm } from './store.ts';
-import type { StoredNode } from './types.ts';
+import type { NodeIdentity } from './types.ts';
 
 /**
  * Paths on request (ADR 0004). A path is computed from the current ancestors whenever an answer asks
@@ -18,7 +18,7 @@ import type { StoredNode } from './types.ts';
  */
 
 /** The path of one stored item, from `ancestorChain`, which refuses a cycle or a missing ancestor. */
-export const pathOf = (orm: Orm, node: StoredNode, operation: string): string =>
+export const pathOf = (orm: Orm, node: NodeIdentity, operation: string): string =>
   formatPath(
     ancestorChain(orm, node, operation)
       .map((step) => step.slug)

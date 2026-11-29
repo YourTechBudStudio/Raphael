@@ -359,6 +359,9 @@ const causeMessage = (cause: unknown): string => {
   return /[.!?]$/u.test(line) ? line : `${line}.`;
 };
 
+/** The mode the key's file should have: readable and writable by its owner only. */
+const OWNER_ONLY_MODE = 0o600;
+
 /** Whether a file's group or other users may read it. Unknown counts as no: this only warns. */
 const readableByOthers = (path: string): boolean => {
   try {
@@ -533,7 +536,7 @@ export const runServe = async (
         : []),
       ...(keySource.file !== undefined && readableByOthers(keySource.file)
         ? [
-            `warning: Other users of this machine can read ${forTerminal(keySource.file)}, which holds the key. Run "chmod 600 ${forTerminal(keySource.file)}".`,
+            `warning: Other users of this machine can read ${forTerminal(keySource.file)}, which holds the key. Run "chmod ${OWNER_ONLY_MODE.toString(8)} ${forTerminal(keySource.file)}".`,
           ]
         : []),
       ...(everywhere

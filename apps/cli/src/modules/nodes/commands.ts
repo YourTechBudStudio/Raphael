@@ -374,7 +374,7 @@ export const MOVE_DEFINITION: CommandDefinition = {
     'raphael move --id <id> <destination> [options]',
   ],
   behavior: [
-    'An existing destination area or project receives the item with its current slug. Otherwise the last path segment supplies a new slug and its parent must exist.',
+    'An existing destination area or project receives the item with its current slug, and so does an existing destination note when the item is a file. Otherwise the last path segment supplies a new slug and its parent must exist.',
     'Everything inside moves with it. Nothing is overwritten. A directly archived item must be restored first; an item archived only through a parent can move to an active parent.',
   ],
   options: [idOption, revisionOption, ...commonOptions],

@@ -31,7 +31,14 @@ import {
   type LifecycleVerb,
 } from '../../lifecycle';
 import { goBack, openHome } from '../../navigation';
-import { discardUnsent, keepMine, useNodeUnsent, writeEdit, type UnsentRow } from '../../unsent';
+import {
+  discardUnsent,
+  keepMine,
+  outboxWrites,
+  useNodeUnsent,
+  writeEdit,
+  type UnsentRow,
+} from '../../unsent';
 import { useMoveNode, useNode } from '../client/node.ts';
 import { useRowWriting } from '../client/writing.ts';
 import {
@@ -98,6 +105,10 @@ export function EditScreen({ id }: EditScreenProps) {
       />
     );
   }
+
+  // A file has no text to edit, and the editor's close would queue a body the server refuses. Files
+  // get their own screen with mobile file support (#24); until then an old link to one opens nothing.
+  if (!outboxWrites(entity)) return <EntityUnavailable onClose={openHome} reason="unopenable" />;
 
   // Wait for the fresh read unless the phone's own writing is what opens.
   if (!opened.current && row === undefined && !node.isFetchedAfterMount && !node.isError) {

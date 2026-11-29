@@ -25,10 +25,10 @@ Rules:
     skips results. At most 10 paths or ids may be searched or listed in one
     request.
   --filter accepts a JSON object with keys type, kind, tags. Allowed type
-    values: area, project, resource. Allowed kind values: note. Each value is a
-    scalar or {"$in":[...]}; sibling keys are ANDed. Tags match at least one
-    supplied tag, with exact case after trimming and NFC normalization. A kind
-    does not imply a type.
+    values: area, project, resource. Allowed kind values: note, file. Each value
+    is a scalar or {"$in":[...]}; sibling keys are ANDed. Tags match at least
+    one supplied tag, with exact case after trimming and NFC normalization. A
+    kind does not imply a type.
   A value that starts with -, such as a query, must be joined to its flag with
     =, as in `--query=-draft`; otherwise it is read as another option and
     refused.

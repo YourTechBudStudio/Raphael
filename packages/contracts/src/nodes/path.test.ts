@@ -55,3 +55,17 @@ test('formats segments back into the path they came from', () => {
     assert.equal(formatPath(segments(path) ?? []), path);
   }
 });
+
+test('a dotted segment is a canonical address, and a stray period is not', () => {
+  assert.deepEqual(segments('/work/spec.docx'), ['work', 'spec.docx']);
+  assert.deepEqual(segments('/work/v1.2-plan'), ['work', 'v1.2-plan']);
+  assert.equal(isEntityPath('/work/spec.docx'), true);
+  for (const path of ['/work/.hidden', '/work/a.', '/work/a..b', '/work/a.-b']) {
+    const result = parsePath(path);
+    assert.equal(Either.isLeft(result), true, path);
+    if (Either.isLeft(result)) {
+      assert.equal(result.left.reason, 'noncanonical_segment', path);
+      assert.equal(result.left.segment, 1, path);
+    }
+  }
+});

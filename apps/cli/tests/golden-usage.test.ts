@@ -131,6 +131,11 @@ const CASES: Readonly<Record<string, Case>> = {
   'help-unknown': { argv: ['help', 'xyzzy'] },
   // A correction the CLI knows is given as the whole command to run.
   'create-kind-as-type': { argv: ['create', 'note', '/work/x', '--body', 'hi'] },
+  // A file is not created from fields, so neither spelling is a create target nor a suggestion,
+  // while a bare resource still suggests the one kind create makes.
+  'create-file-kind': { argv: ['create', 'file', '/work/x.pdf'] },
+  'create-resource-file': { argv: ['create', 'resource.file', '/work/x.pdf'] },
+  'create-bare-resource': { argv: ['create', 'resource', '/work/x', '--body', 'hi'] },
   'unknown-option': { argv: ['create', 'area', '/work/x', '--titel', 'X'] },
   'unknown-option-joined': { argv: ['create', 'area', '/work/x', '--titel=X'] },
   'path-not-canonical': { argv: ['get', '/Work'] },

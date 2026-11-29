@@ -10,7 +10,7 @@ import { Effect, Either, type Clock } from 'effect';
 import { Db } from '../../infrastructure/database/index.ts';
 import { invalidInputFrom } from './diagnostics.ts';
 import { RevisionConflict, type NodeError } from './errors.ts';
-import { addDirectUserCause, effectiveCauses, removeDirectUserCause } from './lifecycle.ts';
+import { archiveDirectly, effectiveCauses, removeDirectUserCause } from './lifecycle.ts';
 import { pathOf } from './paths.ts';
 import { causeProjection, summaryProjection } from './projection.ts';
 import { loadSummary, type Selector } from './resolve.ts';
@@ -92,14 +92,15 @@ const commit = (
     return raise(new RevisionConflict({ current: target.revision }));
   }
 
+  // Archiving writes its own revision and time; restoring writes them here.
   const changed =
     direction === 'archive'
-      ? addDirectUserCause(handle, target.id, now)
+      ? archiveDirectly(handle, target, now)
       : removeDirectUserCause(handle, target.id);
   const revision = changed ? target.revision + 1 : target.revision;
 
   const updatedAt = changed ? now : target.updatedAt;
-  if (changed) {
+  if (changed && direction === 'restore') {
     handle
       .update(nodes)
       .set({ revision, updatedAt })

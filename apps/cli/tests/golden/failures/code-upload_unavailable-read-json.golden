@@ -1,0 +1,5 @@
+==== exit ====
+4
+==== stdout ====
+==== stderr ====
+{"ok":false,"command":"get","error":{"code":"upload_unavailable","category":"conflict","message":"An upload named in the request is not available: it does not exist, is already attached, or has expired.","hint":"Upload the file again, then run the command again.","exitCode":4,"status":409,"target":{"path":"/work"},"applied":false,"retryable":false,"serverMessage":"The server's sentence for upload_unavailable.","details":{"field":"attach","index":0},"connection":{"endpoint":"http://raphael.invalid","source":"saved_login","configFile":"/stub/raphael/config.json"}}}

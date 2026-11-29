@@ -15,6 +15,13 @@
       "when": 1790573901361,
       "tag": "0001_triggers_and_seed",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795858337615,
+      "tag": "0002_files",
+      "breakpoints": true
     }
   ]
 }

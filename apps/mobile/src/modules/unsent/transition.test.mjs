@@ -10,6 +10,7 @@ import { createEmptyDocument } from '@raphael/content';
 import {
   MAX_SUFFIX_TRIES,
   nextSlug,
+  outboxWrites,
   sameContent,
   sameWriting,
   slugFor,
@@ -228,6 +229,47 @@ describe('an edit', () => {
   });
 });
 
+describe('a create saved while typing continued', () => {
+  it('becomes an edit that carries the created kind, even from a row that stored none', () => {
+    const sent = createRow({ kind: null });
+    const row = { ...sent, version: sent.version + 1 };
+
+    const step = transition(row, sent, { kind: 'saved', entity: entity() });
+
+    assert.equal(step.row.op, 'edit');
+    assert.equal(step.row.kind, 'note');
+  });
+});
+
+describe('what the outbox can write', () => {
+  it('is notes and containers, never a file', () => {
+    assert.equal(outboxWrites({ type: 'resource', kind: 'note' }), true);
+    assert.equal(outboxWrites({ type: 'area', kind: null }), true);
+    assert.equal(outboxWrites({ type: 'project', kind: null }), true);
+    assert.equal(outboxWrites({ type: 'resource', kind: 'file' }), false);
+  });
+});
+
+describe('a create whose slug a file holds', () => {
+  it('takes the next suffix instead of adopting the file as the saved note', () => {
+    // An empty note titled like a standalone file: same title, slug, parent and empty body.
+    const row = createRow({ title: 'report.pdf', slug: 'report.pdf' });
+    const file = entity({
+      kind: 'file',
+      title: 'report.pdf',
+      slug: 'report.pdf',
+      file: { fileName: 'report.pdf', mediaType: 'application/pdf', sizeBytes: 3 },
+    });
+
+    const step = transition(row, row, { kind: 'found', entity: file });
+
+    assert.equal(step.outcome, null);
+    assert.equal(step.entity, null);
+    assert.equal(step.row.slug, 'report.pdf-2');
+    assert.equal(step.row.status, 'pending');
+  });
+});
+
 describe('the same-content check', () => {
   it('normalizes the way the server does', () => {
     const row = editRow({ title: ' Field notes  ', tags: [' work', 'e\u0301te\u0301'] });
@@ -242,6 +284,14 @@ describe('the same-content check', () => {
     assert.equal(sameContent(row, entity({ parentId: null })), true);
     assert.equal(sameContent(row, entity({ parentId: 1 })), false);
     assert.equal(sameContent(editRow(), entity({ parentId: 99 })), true);
+  });
+
+  it('requires the type and kind the row writes', () => {
+    assert.equal(sameContent(createRow(), entity({ kind: 'file' })), false);
+    // A row that stored no kind was sent as a note, and is compared as one.
+    assert.equal(sameContent(createRow({ kind: null }), entity()), true);
+    assert.equal(sameContent(createRow({ kind: null }), entity({ kind: 'file' })), false);
+    assert.equal(sameContent(createRow(), entity({ type: 'project', kind: null })), false);
   });
 
   it('compares the body structurally', () => {

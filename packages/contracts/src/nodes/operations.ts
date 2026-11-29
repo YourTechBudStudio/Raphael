@@ -1,6 +1,6 @@
 import { Schema } from 'effect';
 
-import { requestDecoder, responseDecoder } from '../shared/decode.ts';
+import { requestDecoder, responseDecoder, type DecodeResult } from '../shared/decode.ts';
 import { NonNegativeSafeInt, PositiveSafeInt } from '../shared/numbers.ts';
 import type { RouteDescriptor } from '../shared/route.ts';
 import { ArchiveCause } from './archive.ts';
@@ -24,6 +24,8 @@ import {
   OrderDirectionSchema,
   ResourceKindSchema,
   SCOPES_MAX_COUNT,
+  embeddedChildrenOf,
+  placementClassOf,
   type NodeType,
   type ResourceKind,
   SlugInput,
@@ -31,6 +33,13 @@ import {
   TitleInput,
   UpdatedAt,
 } from './fields.ts';
+import {
+  ATTACHMENTS_MAX_COUNT,
+  FileDescriptor,
+  UploadId,
+  describeAttachmentListRejection,
+  type AttachmentListField,
+} from './files.ts';
 import { NodeFilter } from './filter.ts';
 import { ROOT_PATH, isCanonicalPath, isEntityPath } from './path.ts';
 import { SearchQueries } from './search-query.ts';
@@ -135,17 +144,69 @@ export const ContainerCreateRequest = Schema.Struct({
   ...CreateCommon,
 });
 
-export const ResourceCreateRequest = Schema.Struct({
+/** One attachment list, bounded and repeat-free on its own, with the contract's sentences. */
+const attachmentList = <Entry extends Schema.Schema.Any>(
+  entry: Entry,
+  field: AttachmentListField,
+) =>
+  Schema.Array(entry).pipe(
+    Schema.filter(
+      (entries) =>
+        entries.length <= ATTACHMENTS_MAX_COUNT ||
+        describeAttachmentListRejection(field, {
+          reason: 'too_many',
+          limit: ATTACHMENTS_MAX_COUNT,
+        }),
+    ),
+    Schema.filter(
+      (entries) =>
+        new Set(entries).size === entries.length ||
+        describeAttachmentListRejection(field, { reason: 'repeat' }),
+    ),
+  );
+
+/** Uploads to place as files of the note, in order. */
+const AttachList = attachmentList(UploadId, 'attach');
+/** Files of the note to remove, which archives them. Bounded on its own, independent of `attach`. */
+const RemoveList = attachmentList(NodeId, 'removeAttachments');
+
+/**
+ * A note. `attach` places each named upload as a file inside the new note, in order, in the same
+ * step: either the note and every file exist afterwards, or nothing does and every upload stays
+ * unlinked and reusable.
+ */
+export const NoteCreateRequest = Schema.Struct({
   type: Schema.Literal('resource'),
-  kind: ResourceKindSchema,
+  kind: Schema.Literal('note'),
   ...CreateCommon,
+  attach: Schema.optionalWith(AttachList, { exact: true }),
+});
+
+/**
+ * A file, placed from an upload. No title, slug or body: both names come from the upload's file name,
+ * and the body is the canonical empty document. Strict decoding refuses the absent fields.
+ */
+export const FileCreateRequest = Schema.Struct({
+  type: Schema.Literal('resource'),
+  kind: Schema.Literal('file'),
+  parent: ScopeSelector,
+  upload: UploadId,
+  description: Schema.optional(DescriptionInput),
+  tags: Schema.optional(TagsInput),
+  metadata: Schema.optional(MetadataInput),
+  format: CreateCommon.format,
+  includePaths: IncludePathsField,
 });
 
 /**
  * Creation, as a discriminated union. Strict request decoding refuses excess properties, so a
  * container cannot carry a kind and a resource cannot omit one.
  */
-export const CreateRequest = Schema.Union(ContainerCreateRequest, ResourceCreateRequest);
+export const CreateRequest = Schema.Union(
+  ContainerCreateRequest,
+  NoteCreateRequest,
+  FileCreateRequest,
+);
 
 export const GetRequest = Schema.Struct({
   target: EntitySelector,
@@ -248,6 +309,8 @@ export const UPDATE_CHANGE_FIELDS = [
   'body',
   'tags',
   'active',
+  'attach',
+  'removeAttachments',
 ] as const;
 
 /**
@@ -284,6 +347,13 @@ export const UpdateRequestFields = Schema.Struct({
    * reads the target: core refuses it, and the response contract refuses to publish the pairing.
    */
   active: Schema.optionalWith(Schema.Boolean, { exact: true }),
+  /**
+   * Uploads to place as files of the note, in order. Only a note may be given either attachment list;
+   * an explicit empty list counts as given.
+   */
+  attach: Schema.optionalWith(AttachList, { exact: true }),
+  /** Files of the note to remove. Removing a file archives it, so it can still be restored. */
+  removeAttachments: Schema.optionalWith(RemoveList, { exact: true }),
   /** The format the returned body is rendered in. `body.format` describes the submitted body. */
   format: Schema.optionalWith(BodyFormatSchema, {
     default: () => 'markdown' as const,
@@ -341,7 +411,8 @@ export const LifecycleRequest = Schema.Struct({
 });
 
 export type ContainerCreateRequest = Schema.Schema.Type<typeof ContainerCreateRequest>;
-export type ResourceCreateRequest = Schema.Schema.Type<typeof ResourceCreateRequest>;
+export type NoteCreateRequest = Schema.Schema.Type<typeof NoteCreateRequest>;
+export type FileCreateRequest = Schema.Schema.Type<typeof FileCreateRequest>;
 export type CreateRequest = Schema.Schema.Type<typeof CreateRequest>;
 export type GetRequest = Schema.Schema.Type<typeof GetRequest>;
 export type ListRequest = Schema.Schema.Type<typeof ListRequest>;
@@ -415,6 +486,8 @@ const NodeSummaryFields = {
   updatedAt: UpdatedAt,
   /** The item's current path, computed on request (`includePaths`) and never stored (ADR 0004). */
   path: Schema.optionalWith(AnsweredPath, { exact: true }),
+  /** What a file holds: its original name, media type and size. Present exactly on a file. */
+  file: Schema.optionalWith(FileDescriptor, { exact: true }),
 };
 
 /**
@@ -462,6 +535,57 @@ const activeMatchesType = (value: {
  * causes for an active node, has contradicted itself, and that is refused at the boundary like the
  * other pairings above.
  */
+/**
+ * A file describes its stored content and nothing else does. The same boundary argument as
+ * `kindMatchesType`: a file without a descriptor cannot be offered for download, and a descriptor on
+ * a note would be a fact about bytes it does not have.
+ */
+const fileMatchesKind = (value: {
+  readonly kind: ResourceKind | null;
+  readonly file?: FileDescriptor | undefined;
+}): true | string =>
+  (value.kind === 'file') === (value.file !== undefined) ||
+  'a file must carry its file descriptor and nothing else may';
+
+/**
+ * An entity carries `attachments` exactly when its kind embeds children (`EMBEDDED_CHILDREN`), and
+ * every entry is one of those children, held by this entity.
+ */
+const attachmentsMatchKind = (value: {
+  readonly id: number;
+  readonly type: NodeType;
+  readonly kind: ResourceKind | null;
+  readonly attachments?:
+    | readonly {
+        readonly type: NodeType;
+        readonly kind: ResourceKind | null;
+        readonly parentId: number | null;
+      }[]
+    | undefined;
+}): true | string => {
+  const placeable =
+    value.type === 'resource'
+      ? value.kind === null
+        ? undefined
+        : ({ type: 'resource', kind: value.kind } as const)
+      : ({ type: value.type, kind: null } as const);
+  if (placeable === undefined) return true;
+  const embeds = embeddedChildrenOf(placeable);
+  if (embeds === undefined) {
+    return value.attachments === undefined || 'only a note carries attachments';
+  }
+  if (value.attachments === undefined) return 'a note must carry its attachments';
+  return (
+    value.attachments.every(
+      (child) =>
+        child.parentId === value.id &&
+        child.type === 'resource' &&
+        child.kind !== null &&
+        embeds.includes(placementClassOf({ type: 'resource', kind: child.kind })),
+    ) || 'every attachment must be a file held by this note'
+  );
+};
+
 const archivedMatchesCauses = (value: {
   readonly archived: boolean;
   readonly archiveCauses: readonly unknown[];
@@ -472,16 +596,30 @@ const archivedMatchesCauses = (value: {
 export const NodeSummary = Schema.Struct(NodeSummaryFields).pipe(
   Schema.filter(kindMatchesType),
   Schema.filter(activeMatchesType),
+  Schema.filter(fileMatchesKind),
 );
 
 export const NodeEntity = Schema.Struct({
   ...NodeSummaryFields,
+  /**
+   * The current revision. A note's revision covers its own fields and the attach and remove operations
+   * of a note update, not direct changes to its files: read the note again for its current files.
+   */
+  revision: NodeRevision,
   body: BodyOutput,
   metadata: MetadataOutput,
   archiveCauses: Schema.Array(ArchiveCause),
+  /**
+   * The files a note currently holds: those with no archive cause of their own, in id order, each
+   * with the note's archive status. Present exactly on a note (`EMBEDDED_CHILDREN`), `[]` when it
+   * holds none, and not capped.
+   */
+  attachments: Schema.optionalWith(Schema.Array(NodeSummary), { exact: true }),
 }).pipe(
   Schema.filter(kindMatchesType),
   Schema.filter(activeMatchesType),
+  Schema.filter(fileMatchesKind),
+  Schema.filter(attachmentsMatchKind),
   Schema.filter(archivedMatchesCauses),
 );
 
@@ -606,6 +744,8 @@ export type LifecycleResponse = Schema.Schema.Type<typeof LifecycleResponse>;
  * do not make the decode step optional, because a caller in plain JavaScript has no types at all.
  */
 export type CreateRequestInput = Schema.Schema.Encoded<typeof CreateRequest>;
+export type NoteCreateRequestInput = Schema.Schema.Encoded<typeof NoteCreateRequest>;
+export type FileCreateRequestInput = Schema.Schema.Encoded<typeof FileCreateRequest>;
 export type GetRequestInput = Schema.Schema.Encoded<typeof GetRequest>;
 export type ListRequestInput = Schema.Schema.Encoded<typeof ListRequest>;
 export type SearchRequestInput = Schema.Schema.Encoded<typeof SearchRequest>;
@@ -615,16 +755,36 @@ export type MoveRequestInput = Schema.Schema.Encoded<typeof MoveRequest>;
 export type LifecycleRequestInput = Schema.Schema.Encoded<typeof LifecycleRequest>;
 
 const decodeContainerCreateRequest = requestDecoder(ContainerCreateRequest);
-const decodeResourceCreateRequest = requestDecoder(ResourceCreateRequest);
-const decodeUnknownCreateRequest = requestDecoder(CreateRequest);
-/** Decode the matching member so other members cannot obscure its field diagnostics. */
-export const decodeCreateRequest = (input: unknown) => {
+const decodeNoteCreateRequest = requestDecoder(NoteCreateRequest);
+const decodeFileCreateRequest = requestDecoder(FileCreateRequest);
+/**
+ * An unknown type is reported against one member per type, so the type is what it names: with the
+ * whole union, the two resource members would also complain about a missing kind.
+ */
+const decodeUnknownCreateRequest = requestDecoder(
+  Schema.Union(ContainerCreateRequest, NoteCreateRequest),
+);
+/** An own data property, read without invoking a getter. */
+const ownValue = (input: unknown, key: string): unknown => {
   const descriptor =
     typeof input === 'object' && input !== null
-      ? Object.getOwnPropertyDescriptor(input, 'type')
+      ? Object.getOwnPropertyDescriptor(input, key)
       : undefined;
-  const type = descriptor !== undefined && 'value' in descriptor ? descriptor.value : undefined;
-  if (type === 'resource') return decodeResourceCreateRequest(input);
+  return descriptor !== undefined && 'value' in descriptor ? descriptor.value : undefined;
+};
+
+/**
+ * Decode the matching member so other members cannot obscure its field diagnostics. A resource
+ * dispatches on its kind: `file` decodes the file member, and anything else the note member, so the
+ * note's diagnostics are what an unknown kind reports.
+ */
+export const decodeCreateRequest = (input: unknown): DecodeResult<CreateRequest> => {
+  const type = ownValue(input, 'type');
+  if (type === 'resource') {
+    return ownValue(input, 'kind') === 'file'
+      ? decodeFileCreateRequest(input)
+      : decodeNoteCreateRequest(input);
+  }
   if (type === 'area' || type === 'project') return decodeContainerCreateRequest(input);
   return decodeUnknownCreateRequest(input);
 };
@@ -659,3 +819,28 @@ export const NODE_ROUTES = {
   removeFavorite: { method: 'POST', path: '/api/favorites/remove' },
   listFavorites: { method: 'POST', path: '/api/favorites/list' },
 } as const satisfies Record<string, RouteDescriptor>;
+
+/**
+ * The two byte-carrying routes. Their bodies are not JSON envelopes: an upload streams the file's
+ * bytes with its name and type in headers, and a download answers with the bytes.
+ */
+export const FILE_ROUTES = {
+  upload: { method: 'POST', path: '/api/files/upload' },
+  download: { method: 'POST', path: '/api/files/get' },
+} as const satisfies Record<string, RouteDescriptor>;
+
+/** Which file to download. */
+export const DownloadRequest = Schema.Struct({ target: EntitySelector });
+
+/** What an upload answers: the upload to attach, and what was stored. */
+export const UploadResponse = Schema.Struct({
+  upload: Schema.Struct({ id: UploadId, ...FileDescriptor.fields }),
+});
+
+export type DownloadRequest = Schema.Schema.Type<typeof DownloadRequest>;
+export type DownloadRequestInput = Schema.Schema.Encoded<typeof DownloadRequest>;
+export type UploadResponse = Schema.Schema.Type<typeof UploadResponse>;
+export type UploadResponseInput = Schema.Schema.Encoded<typeof UploadResponse>;
+
+export const decodeDownloadRequest = requestDecoder(DownloadRequest);
+export const decodeUploadResponse = responseDecoder(UploadResponse);

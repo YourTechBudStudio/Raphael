@@ -26,6 +26,8 @@ import {
   runNodes,
   withMigrated,
   withDerivedSlug,
+  makeFile,
+  makeNote,
 } from './support.ts';
 
 const createNode = (request: unknown) => createNodeRaw(withDerivedSlug(request));
@@ -965,5 +967,31 @@ test('archivedLeftOut is about the whole match set, within the same scope and fi
       search(connection, { scopes: [{ path: '/' }], recursive: true, queries: ['nebula'] }),
     );
     assert.equal(unfiltered.archivedLeftOut, true);
+  });
+});
+
+test("search finds files by name, a note's files among them, each with its descriptor", () => {
+  withMigrated('search-files', (connection) => {
+    const note = makeNote(connection, { path: '/work' }, 'Launch', ['Quarterly budget.xlsx']);
+    const loose = makeFile(connection, { path: '/work' }, 'Budget notes.pdf');
+    const found = expectRight(
+      search(connection, { scopes: [{ path: '/work' }], recursive: true, queries: ['budget'] }),
+    );
+    const files = found.items.map((hit) => hit.node).filter((node) => node.kind === 'file');
+    assert.deepEqual(
+      files.map((node) => [node.id, node.file?.fileName]).sort(),
+      [
+        [loose.id, 'Budget notes.pdf'],
+        [note.attachments![0]!.id, 'Quarterly budget.xlsx'],
+      ].sort(),
+    );
+    // A note's files are grandchildren of the area, so only recursion reaches them.
+    const shallow = expectRight(
+      search(connection, { scopes: [{ path: '/work' }], queries: ['budget'] }),
+    );
+    assert.deepEqual(
+      shallow.items.map((hit) => hit.node.id),
+      [loose.id],
+    );
   });
 });

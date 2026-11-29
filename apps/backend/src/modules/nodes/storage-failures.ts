@@ -19,6 +19,10 @@ export interface FailureContext {
   readonly slug?: string;
   /** Where that slug is written (`null` at the root), so the holder can be found after rollback. */
   readonly parentId?: number | null;
+  /** The request field the slug came from: `slug` by default, or the upload a file was named after. */
+  readonly field?: 'slug' | 'attach' | 'upload';
+  /** The entry of `attach` the slug came from. */
+  readonly index?: number;
 }
 
 /** Classifies an unexpected exception. Only a slug clash is the caller's; everything else is ours. */
@@ -35,7 +39,8 @@ export const classifyFailure = (context: FailureContext, cause: unknown): NodeEr
   const scope = typeof message === 'string' ? SLUG_CONFLICT_SCOPES.get(message) : undefined;
   if (scope !== undefined && code === 'SQLITE_CONSTRAINT_UNIQUE' && context.slug !== undefined) {
     return new SlugConflict({
-      field: 'slug',
+      field: context.field ?? 'slug',
+      ...(context.index === undefined ? {} : { index: context.index }),
       slug: context.slug,
       scope,
       ...(context.parentId === undefined ? {} : { parentId: context.parentId }),

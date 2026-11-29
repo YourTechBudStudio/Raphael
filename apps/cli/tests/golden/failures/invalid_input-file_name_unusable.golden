@@ -1,0 +1,7 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+A file name must contain a letter or number and no NUL character.
+hint: Run "raphael get --help" for usage.
+code: invalid_input (400)

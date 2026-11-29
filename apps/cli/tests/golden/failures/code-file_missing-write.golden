@@ -1,0 +1,8 @@
+==== exit ====
+3
+==== stdout ====
+==== stderr ====
+The file exists, but its bytes are not in the server's current storage.
+Nothing was changed.
+hint: Check the server's storage configuration.
+code: file_missing (404)
