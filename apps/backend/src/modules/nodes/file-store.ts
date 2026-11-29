@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, isNotNull, isNull, lte, sql, type SQL } from 'drizzle-orm';
 
 import { files } from './schema.ts';
 import type { Orm } from './store.ts';
@@ -25,8 +25,34 @@ export interface StoredContent {
 /** Claim eligibility: the one predicate note mutations and collection share. */
 const eligible = and(isNull(files.nodeId), isNull(files.markedAt));
 
-// The collection statements (`markExpired`, `markedPage`, `deleteCollected`) join this module beside
-// the predicate above when collection arrives.
+/** Marks every eligible row created at or before `cutoff`, in one statement. Returns the count. */
+export const markExpired = (orm: Orm, cutoff: number, now: number): number =>
+  orm
+    .update(files)
+    .set({ markedAt: now })
+    .where(and(eligible, lte(files.createdAt, cutoff)))
+    .run().changes;
+
+/** Marked, unlinked rows with `id > afterId`, ascending, at most `limit`. */
+export const markedPage = (
+  orm: Orm,
+  afterId: number,
+  limit: number,
+): readonly { readonly id: number; readonly storageKey: string }[] =>
+  orm
+    .select({ id: files.id, storageKey: files.storageKey })
+    .from(files)
+    .where(and(isNull(files.nodeId), isNotNull(files.markedAt), gt(files.id, afterId)))
+    .orderBy(asc(files.id))
+    .limit(limit)
+    .all();
+
+/** Deletes the row only while it is still unlinked and marked. `true` when it did. */
+export const deleteCollected = (orm: Orm, id: number): boolean =>
+  orm
+    .delete(files)
+    .where(and(eq(files.id, id), isNull(files.nodeId), isNotNull(files.markedAt)))
+    .run().changes === 1;
 
 const CONTENT_COLUMNS = {
   id: files.id,

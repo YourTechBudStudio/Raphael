@@ -33,6 +33,24 @@ export interface RecordedLicense {
 }
 
 export const RECORDED_LICENSES: Readonly<Record<string, RecordedLicense>> = {
+  '@aws-sdk/credential-provider-http@3.972.88': {
+    file: 'licenses/aws-sdk-js-v3-3.1179.0-LICENSE',
+    origin:
+      'https://github.com/aws/aws-sdk-js-v3/blob/v3.1179.0/LICENSE (tag v3.1179.0, commit 54a3d0dbe09dac8bfa05f6e0d2654bac2b85d3e1; packages-internal/credential-provider-http has no license file of its own)',
+    sha256: 'edea91454b811f127fbdea3d86f378f6719bd372ed440abf82b232f6fca06c3d',
+  },
+  '@aws-sdk/credential-provider-login@3.972.94': {
+    file: 'licenses/aws-sdk-js-v3-3.1179.0-LICENSE',
+    origin:
+      'https://github.com/aws/aws-sdk-js-v3/blob/v3.1179.0/LICENSE (tag v3.1179.0, commit 54a3d0dbe09dac8bfa05f6e0d2654bac2b85d3e1; packages-internal/credential-provider-login has no license file of its own)',
+    sha256: 'edea91454b811f127fbdea3d86f378f6719bd372ed440abf82b232f6fca06c3d',
+  },
+  '@aws-sdk/nested-clients@3.998.5': {
+    file: 'licenses/aws-sdk-js-v3-3.1179.0-LICENSE',
+    origin:
+      'https://github.com/aws/aws-sdk-js-v3/blob/v3.1179.0/LICENSE (tag v3.1179.0, commit 54a3d0dbe09dac8bfa05f6e0d2654bac2b85d3e1; packages-internal/nested-clients has no license file of its own)',
+    sha256: 'edea91454b811f127fbdea3d86f378f6719bd372ed440abf82b232f6fca06c3d',
+  },
   'drizzle-orm@0.45.2': {
     file: 'licenses/drizzle-orm-0.45.2-LICENSE',
     origin:

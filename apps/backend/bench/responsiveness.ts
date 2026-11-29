@@ -121,6 +121,7 @@ const main = async (): Promise<void> => {
           options: {
             server: { host: '127.0.0.1', port: 0 },
             database: { databasePath: file },
+            storage: { backend: 'disk' },
           },
           credential: ApiCredential.fromKey(key),
           release: '0.0.0-test',

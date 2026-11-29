@@ -70,6 +70,7 @@ before(async () => {
           database: {
             databasePath: join(data, 'raphael.sqlite'),
           },
+          storage: { backend: 'disk' },
         },
         credential: ApiCredential.fromKey(KEY),
         release: version(),

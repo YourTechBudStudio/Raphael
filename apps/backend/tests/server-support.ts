@@ -36,6 +36,7 @@ export const testOptions = (
 ): BackendOptions => ({
   server: { host: '127.0.0.1', port: overrides?.port ?? 0 },
   database: { databasePath },
+  storage: { backend: 'disk' },
 });
 
 export interface WithServerOptions {

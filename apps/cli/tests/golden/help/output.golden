@@ -64,14 +64,14 @@ api_key_missing, api_key_unsendable, timeout_out_of_range, unreachable,
 blocked_port, not_http, connection_lost, timeout, incompatible_protocol,
 not_raphael, bad_response, http_status, port_in_use, listen_denied,
 host_unavailable, listen_failed, database_in_use, database_newer,
-database_unusable, start_failed, option_invalid, config_unreadable,
-config_too_large, config_malformed, config_unsafe, config_invalid,
-env_unreadable, env_too_large; `raphael help exit-codes` gives each one's exit
-codes and meaning. For a server's answer, details carries what the server
-reported, each field optional: field, index, reason, limit, currentRevision,
-blocking, parentType, childType, parentKind, childKind, location, element;
-blocking is {id, type, kind}, with kind only on a resource. For
-incompatible_protocol, details is
+database_unusable, storage_unusable, storage_credentials_missing, start_failed,
+option_invalid, config_unreadable, config_too_large, config_malformed,
+config_unsafe, config_invalid, env_unreadable, env_too_large;
+`raphael help exit-codes` gives each one's exit codes and meaning. For a
+server's answer, details carries what the server reported, each field optional:
+field, index, reason, limit, currentRevision, blocking, parentType, childType,
+parentKind, childKind, location, element; blocking is {id, type, kind}, with
+kind only on a resource. For incompatible_protocol, details is
 {serverProtocol, serverVersion, cliProtocol, cliVersion}, with null for what the
 server did not say, and serverCode when its answer carried a code of its own.
 applied is false when no change was applied, true when known applied, and null

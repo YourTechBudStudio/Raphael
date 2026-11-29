@@ -1,4 +1,4 @@
-import { resolveCredential, type ApiCredential } from './credential.ts';
+import { S3Credentials, resolveCredential, type ApiCredential } from './credential.ts';
 import { API_KEY_VARIABLE, loadEnvironment } from './env.ts';
 import {
   baseDirectoryFor,
@@ -30,6 +30,8 @@ import { readConfigFile } from './yaml.ts';
 export interface LoadedConfiguration {
   readonly options: BackendOptions;
   readonly credential: ApiCredential;
+  /** The S3 store's credentials, resolved only when `storage.backend` is `s3`. Never inside `options`. */
+  readonly storageCredentials: S3Credentials | undefined;
   /** Where the key came from, for the startup summary. Never the key. */
   readonly keySource: {
     readonly variable: string;
@@ -75,9 +77,14 @@ export const loadConfiguration = (context: LoadConfigurationContext = {}): Loade
     overrideDirectory: cwd,
   });
 
+  // After the options, because only they say whether the store is S3.
+  const storageCredentials =
+    options.storage.backend === 's3' ? S3Credentials.resolve(environment) : undefined;
+
   return {
     options,
     credential,
+    storageCredentials,
     keySource: {
       variable: API_KEY_VARIABLE,
       file: environment.sourceOf(API_KEY_VARIABLE) === 'file' ? environment.envFile : undefined,
@@ -86,12 +93,14 @@ export const loadConfiguration = (context: LoadConfigurationContext = {}): Loade
   };
 };
 
-export { ApiCredential, resolveCredential } from './credential.ts';
+export { ApiCredential, S3Credentials, resolveCredential } from './credential.ts';
 export {
   API_KEY_VARIABLE,
   CLIENT_API_KEY_VARIABLE,
   ENV_FILE_NAME,
   ENV_MAX_BYTES,
+  S3_ACCESS_KEY_VARIABLE,
+  S3_SECRET_KEY_VARIABLE,
   loadEnvironment,
   type EnvironmentSnapshot,
 } from './env.ts';
@@ -105,6 +114,8 @@ export {
   validateOptions,
   type BackendOptions,
   type DatabaseSettings,
+  type S3Settings,
   type ServerOptions,
+  type StorageSettings,
 } from './options.ts';
 export { CONFIG_MAX_BYTES, readConfigFile } from './yaml.ts';

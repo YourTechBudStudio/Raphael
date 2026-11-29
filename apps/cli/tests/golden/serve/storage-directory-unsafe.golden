@@ -1,0 +1,6 @@
+==== exit ====
+5
+==== stdout ====
+==== stderr ====
+The files directory "<tmp>/open/files" is open to other users.
+hint: Run "chmod 700 <tmp>/open/files", or move the database with --database or database.path.

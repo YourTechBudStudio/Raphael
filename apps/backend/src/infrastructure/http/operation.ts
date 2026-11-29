@@ -2,6 +2,7 @@ import type { RouteDescriptor } from '@raphael/contracts';
 import type { Effect } from 'effect';
 
 import type { Db } from '../database/index.ts';
+import type { FileStorage } from '../file-storage/index.ts';
 import type { TransportError } from './errors.ts';
 
 /**
@@ -42,5 +43,5 @@ export interface OperationRoute {
    * Runs the operation against an undecoded body. The body is JSON that parsed; nothing has inspected
    * its shape, because the capability below owns the only decode.
    */
-  readonly run: (body: unknown) => Effect.Effect<unknown, OperationFailure, Db>;
+  readonly run: (body: unknown) => Effect.Effect<unknown, OperationFailure, Db | FileStorage>;
 }

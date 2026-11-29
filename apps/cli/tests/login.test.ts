@@ -76,6 +76,7 @@ before(async () => {
         options: {
           server: { host: '127.0.0.1', port: 0 },
           database: { databasePath: join(temporary(), 'raphael.sqlite') },
+          storage: { backend: 'disk' },
         },
         credential: ApiCredential.fromKey(KEY),
         release: version(),

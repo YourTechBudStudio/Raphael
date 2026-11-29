@@ -1,0 +1,6 @@
+==== exit ====
+1
+==== stdout ====
+==== stderr ====
+The file store could not be opened: the S3 client could not be built.
+hint: Reinstall raphael if this persists, or run it again with RAPHAEL_DEBUG=1 to see where it failed.

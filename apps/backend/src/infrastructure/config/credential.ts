@@ -1,8 +1,15 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { inspect } from 'node:util';
 
 import { SENDABLE_API_KEY_RULE, hasApiKey, isSendableApiKey } from '@raphael/contracts/connection';
 
-import { API_KEY_VARIABLE, CLIENT_API_KEY_VARIABLE, type EnvironmentSnapshot } from './env.ts';
+import {
+  API_KEY_VARIABLE,
+  CLIENT_API_KEY_VARIABLE,
+  S3_ACCESS_KEY_VARIABLE,
+  S3_SECRET_KEY_VARIABLE,
+  type EnvironmentSnapshot,
+} from './env.ts';
 import { configurationFailure } from './errors.ts';
 
 /**
@@ -138,3 +145,75 @@ export const resolveCredential = (environment: EnvironmentSnapshot): ApiCredenti
       : `${API_KEY_VARIABLE} in the environment`,
   );
 };
+
+/**
+ * The S3 store's credentials. Unlike the API key, the server needs the values themselves - it signs
+ * requests with them - so they are held privately and handed only to the S3 client. They live beside
+ * `options`, never inside it, and print as `[S3Credentials]` whether stringified or inspected.
+ */
+export class S3Credentials {
+  readonly #accessKeyId: string;
+  readonly #secretAccessKey: string;
+
+  private constructor(accessKeyId: string, secretAccessKey: string) {
+    this.#accessKeyId = accessKeyId;
+    this.#secretAccessKey = secretAccessKey;
+  }
+
+  /** Both variables, or a refusal naming the missing one and never a value. */
+  static resolve(environment: EnvironmentSnapshot): S3Credentials {
+    const read = (variable: string): string => {
+      const value = environment.get(variable);
+      if (value === undefined) {
+        configurationFailure(
+          'storage_credentials_missing',
+          `${variable} is not set in ${lookedIn(environment)}. storage.backend is s3, which needs it.`,
+          {
+            hint: `Set ${S3_ACCESS_KEY_VARIABLE} and ${S3_SECRET_KEY_VARIABLE} to the bucket's access key pair in ${lookedIn(environment)}.`,
+          },
+        );
+      }
+      if (value === '') {
+        // An empty process value wins over `.env` (see `env.ts`), so editing the file would not help.
+        const fromProcess = environment.sourceOf(variable) === 'process';
+        configurationFailure(
+          'storage_credentials_missing',
+          fromProcess
+            ? environment.envFile === undefined
+              ? `${variable} is set to an empty value in the environment. storage.backend is s3, which needs it.`
+              : `${variable} is set to an empty value in the environment, which overrides "${environment.envFile}". storage.backend is s3, which needs it.`
+            : `${variable} is set to an empty value in "${environment.envFile}". storage.backend is s3, which needs it.`,
+          {
+            hint: fromProcess
+              ? `Unset it with "unset ${variable}", or give it a value.`
+              : `Give ${variable} a value in "${environment.envFile}".`,
+          },
+        );
+      }
+      return value;
+    };
+    return new S3Credentials(read(S3_ACCESS_KEY_VARIABLE), read(S3_SECRET_KEY_VARIABLE));
+  }
+
+  /** For tests and programmatic callers that already hold the values. */
+  static of(accessKeyId: string, secretAccessKey: string): S3Credentials {
+    return new S3Credentials(accessKeyId, secretAccessKey);
+  }
+
+  /** The values, for the S3 client alone. */
+  forClient(): { readonly accessKeyId: string; readonly secretAccessKey: string } {
+    return { accessKeyId: this.#accessKeyId, secretAccessKey: this.#secretAccessKey };
+  }
+
+  toJSON(): string {
+    return '[S3Credentials]';
+  }
+
+  toString(): string {
+    return '[S3Credentials]';
+  }
+
+  [inspect.custom](): string {
+    return '[S3Credentials]';
+  }
+}

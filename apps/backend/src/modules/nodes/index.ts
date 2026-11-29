@@ -4,6 +4,14 @@
  */
 
 export { archiveNode, restoreNode } from './archive.ts';
+export {
+  COLLECTION_BATCH,
+  COLLECTION_INTERVAL,
+  collectUnlinkedFiles,
+  runCollection,
+  type CollectionReport,
+  type DeferredRow,
+} from './collection.ts';
 export { createNode } from './create.ts';
 export { addFavorite, listFavorites, removeFavorite } from './favorites.ts';
 export { getNode } from './get.ts';

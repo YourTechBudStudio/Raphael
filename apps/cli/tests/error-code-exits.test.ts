@@ -215,6 +215,26 @@ const collect = (): Seen => {
   ]) {
     record(seen, startupFailure({ ...at, stage: 'database', code }));
   }
+  // The storage stage: a disk directory that could not be created, and a failure with no system code.
+  record(
+    seen,
+    startupFailure({ ...at, stage: 'storage', code: 'EACCES', filesDirectory: '/srv/files' }),
+  );
+  record(
+    seen,
+    startupFailure({ ...at, stage: 'storage', code: undefined, filesDirectory: '/srv/files' }),
+  );
+  for (const reason of ['permissive_mode', 'symlink', 'foreign_owner', 'not_directory']) {
+    record(
+      seen,
+      startupFailure({
+        ...at,
+        stage: 'storage',
+        code: `files_directory_${reason}`,
+        filesDirectory: '/srv/files',
+      }),
+    );
+  }
   record(seen, START_FAILED);
   for (const reason of [
     'config_unreadable',
@@ -226,6 +246,7 @@ const collect = (): Seen => {
     'env_too_large',
     'api_key_missing',
     'api_key_unsendable',
+    'storage_credentials_missing',
     'option_invalid',
   ] as const) {
     record(seen, configurationFailure({ reason, message: 'm' }, []));

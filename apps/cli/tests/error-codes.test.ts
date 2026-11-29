@@ -76,6 +76,7 @@ const SERVE_CONFIGURATION_REASONS: Record<ConfigurationReason, true> = {
   env_too_large: true,
   api_key_missing: true,
   api_key_unsendable: true,
+  storage_credentials_missing: true,
   option_invalid: true,
 };
 
@@ -114,6 +115,15 @@ const SERVE_GOLDENS: Partial<Record<CliErrorCode, readonly string[]>> = {
     'serve/database-partly-migrated.golden',
     'serve/database-unexplained.golden',
   ],
+  storage_unusable: [
+    'serve/storage-directory-blocked.golden',
+    'serve/storage-directory-unsafe.golden',
+    'serve/storage-directory-link.golden',
+    'serve/storage-directory-foreign.golden',
+    'serve/storage-directory-not-directory.golden',
+    'serve/storage-unexplained.golden',
+  ],
+  storage_credentials_missing: ['serve/storage-credentials-missing.golden'],
   start_failed: ['serve/start-failed.golden'],
   option_invalid: ['serve/option-invalid-host.golden', 'serve/option-invalid-config.golden'],
   config_unreadable: ['serve/config-unreadable.golden'],

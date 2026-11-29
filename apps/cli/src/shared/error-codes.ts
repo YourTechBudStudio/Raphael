@@ -281,6 +281,18 @@ export const CLI_ERROR_CODES = {
     meaning:
       'The database could not be opened or created. Exit 1 when the cause is not a setting, such as a broken installation, otherwise 5.',
   },
+  storage_unusable: {
+    source: 'server serve',
+    exits: [EXIT_FAILURE, EXIT_NOT_CONFIGURED],
+    meaning:
+      'The file store could not be opened: for disk, its files directory beside the database could not be created or is not private to this user. Exit 1 when the cause is not a setting, otherwise 5.',
+  },
+  storage_credentials_missing: {
+    source: 'server serve',
+    exits: [EXIT_NOT_CONFIGURED],
+    meaning:
+      'storage.backend is s3 and RAPHAEL_S3_ACCESS_KEY_ID or RAPHAEL_S3_SECRET_ACCESS_KEY is missing or empty.',
+  },
   start_failed: {
     source: 'server serve',
     exits: [EXIT_FAILURE],

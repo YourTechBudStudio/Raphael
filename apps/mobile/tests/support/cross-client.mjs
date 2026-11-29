@@ -129,6 +129,7 @@ export const withServer = async (body, options = {}) => {
           options: {
             server: { host: '127.0.0.1', port: options.port ?? 0 },
             database: { databasePath },
+            storage: { backend: 'disk' },
           },
           credential: ApiCredential.fromKey(options.key ?? KEY),
           release: '0.0.0-test',

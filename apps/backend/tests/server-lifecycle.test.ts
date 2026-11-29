@@ -1,17 +1,24 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { connect, createServer as createNetServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
-import { Effect, Exit, Scope } from 'effect';
+import { Effect, Exit, Layer, Scope } from 'effect';
 
 import { ApiCredential } from '../src/infrastructure/config/credential.ts';
 import { openDatabase } from '../src/infrastructure/database/connection.ts';
+import {
+  FileStorage,
+  StorageFailure,
+  filesDirectoryFor,
+  joined,
+  type FileStorageService,
+} from '../src/infrastructure/file-storage/index.ts';
 import { recordingLogger, silentLogger } from '../src/infrastructure/http/log.ts';
 import { StartupFailure, serve } from '../src/server.ts';
 import { call, testKey, testOptions, withServer } from './server-support.ts';
-import { tempDatabase } from './support.ts';
+import { one, openMigrated, seedUpload, tempDatabase } from './support.ts';
 
 /**
  * Acquisition and release. Ownership is observable from outside: the database is held exclusively, so
@@ -136,7 +143,11 @@ describe('startup order', () => {
       const outcome = await Effect.runPromiseExit(
         Scope.extend(
           serve({
-            options: { server: { host: '127.0.0.1', port }, database: { databasePath } },
+            options: {
+              server: { host: '127.0.0.1', port },
+              database: { databasePath },
+              storage: { backend: 'disk' },
+            },
             credential: ApiCredential.fromKey(testKey()),
             release: '0.0.0-test',
             logger: silentLogger,
@@ -341,6 +352,195 @@ describe('release', () => {
       } finally {
         reopened.close();
       }
+    } finally {
+      temp.cleanup();
+    }
+  });
+});
+
+describe('file storage and collection', () => {
+  /** Seeds one upload old enough to collect, so the startup pass has work to do. */
+  const seedStale = (file: string): string => {
+    const connection = openMigrated(file);
+    try {
+      const id = seedUpload(connection.db, { fileName: 'stale.pdf', createdAt: 0 });
+      return one<{ key: string }>(
+        connection.db,
+        `SELECT storage_key AS key FROM files WHERE id = ${id}`,
+      ).key;
+    } finally {
+      connection.close();
+    }
+  };
+
+  const until = async (check: () => boolean): Promise<void> => {
+    for (let attempt = 0; attempt < 200 && !check(); attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(check(), 'the condition never held');
+  };
+
+  /**
+   * A storage double that records when it is acquired and released, whether the database was held at
+   * each point, and the life of each `remove` - which hangs until interrupted and then settles late,
+   * like an `unlink` that cannot be cancelled.
+   */
+  const recordingStorage = (
+    databaseFile: string,
+    events: string[],
+  ): Layer.Layer<FileStorage, Error> => {
+    const service: FileStorageService = {
+      put: () => Effect.die('unused'),
+      open: () => Effect.die('unused'),
+      remove: () =>
+        joined(
+          (signal) =>
+            new Promise<void>((resolve) => {
+              events.push('remove-started');
+              signal.addEventListener('abort', () =>
+                setTimeout(() => {
+                  events.push('remove-settled');
+                  resolve();
+                }, 30),
+              );
+            }),
+          (cause) =>
+            new StorageFailure({ operation: 'remove', source: 'store', detail: 'x', cause }),
+        ),
+    };
+    return Layer.scoped(
+      FileStorage,
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          events.push(`storage-acquired (database held: ${!isReleased(databaseFile)})`);
+          return service;
+        }),
+        () =>
+          Effect.sync(() =>
+            events.push(`storage-released (database held: ${!isReleased(databaseFile)})`),
+          ),
+      ),
+    );
+  };
+
+  test('storage opens after the database, and release interrupts collection, then storage, then the database', async () => {
+    const temp = tempDatabase('lifecycle-storage-order');
+    const events: string[] = [];
+    const scope = Effect.runSync(Scope.make());
+    try {
+      seedStale(temp.file);
+      await Effect.runPromise(
+        Scope.extend(
+          serve({
+            options: testOptions(temp.file),
+            credential: ApiCredential.fromKey(testKey()),
+            release: '0.0.0-test',
+            logger: silentLogger,
+            storageLayer: recordingStorage(temp.file, events),
+          }),
+          scope,
+        ),
+      );
+      // The startup pass is under way and its remove is hanging.
+      await until(() => events.includes('remove-started'));
+
+      await Effect.runPromise(Scope.close(scope, Exit.void));
+      assert.deepEqual(events, [
+        'storage-acquired (database held: true)',
+        'remove-started',
+        'remove-settled',
+        'storage-released (database held: true)',
+      ]);
+      assert.ok(isReleased(temp.file), 'the database is released last');
+    } finally {
+      temp.cleanup();
+    }
+  });
+
+  test('the startup pass collects a stale upload from the disk store and logs the pass', async () => {
+    let staleKey = '';
+    await withServer(
+      'lifecycle-collect',
+      async (server) => {
+        await until(() => server.logger.lines.some((line) => line.event === 'collection.pass'));
+        const line = server.logger.lines.find((entry) => entry.event === 'collection.pass');
+        assert.deepEqual(line, {
+          level: 'info',
+          event: 'collection.pass',
+          fields: { marked: 1, removed: 1, deferred: 0 },
+        });
+        assert.ok(existsSync(filesDirectoryFor(server.databasePath)));
+        assert.equal(JSON.stringify(server.logger.lines).includes(staleKey), false);
+      },
+      {
+        seed: (file) => {
+          staleKey = seedStale(file);
+        },
+      },
+    );
+  });
+
+  test('a deferred row is logged with its id and stage, never its key or file name', async () => {
+    const temp = tempDatabase('lifecycle-deferred');
+    const logger = recordingLogger();
+    const scope = Effect.runSync(Scope.make());
+    try {
+      const key = seedStale(temp.file);
+      await Effect.runPromise(
+        Scope.extend(
+          serve({
+            options: testOptions(temp.file),
+            credential: ApiCredential.fromKey(testKey()),
+            release: '0.0.0-test',
+            logger,
+            storageLayer: Layer.succeed(FileStorage, {
+              put: () => Effect.die('unused'),
+              open: () => Effect.die('unused'),
+              remove: () =>
+                Effect.fail(
+                  new StorageFailure({ operation: 'remove', source: 'store', detail: 'down' }),
+                ),
+            }),
+          }),
+          scope,
+        ),
+      );
+      await until(() => logger.lines.some((line) => line.event === 'collection.pass'));
+      const deferred = logger.lines.filter((line) => line.event === 'collection.deferred');
+      assert.deepEqual(deferred, [
+        { level: 'warn', event: 'collection.deferred', fields: { id: 1, stage: 'object' } },
+      ]);
+      const text = JSON.stringify(logger.lines);
+      assert.equal(text.includes(key), false);
+      assert.equal(text.includes('stale.pdf'), false);
+    } finally {
+      await Effect.runPromise(Scope.close(scope, Exit.void));
+      temp.cleanup();
+    }
+  });
+
+  test('a files directory that cannot be created fails startup at the storage stage', async () => {
+    const temp = tempDatabase('lifecycle-storage-fail');
+    try {
+      writeFileSync(filesDirectoryFor(temp.file), 'not a directory');
+      const outcome = await Effect.runPromiseExit(
+        Effect.scoped(
+          serve({
+            options: testOptions(temp.file),
+            credential: ApiCredential.fromKey(testKey()),
+            release: '0.0.0-test',
+            logger: silentLogger,
+          }),
+        ),
+      );
+      assert.ok(Exit.isFailure(outcome));
+      const failure = Exit.isFailure(outcome)
+        ? (outcome.cause as { error?: unknown }).error
+        : undefined;
+      assert.ok(failure instanceof StartupFailure);
+      assert.equal(failure.stage, 'storage');
+      assert.equal(failure.code, 'EEXIST');
+      assert.ok(isReleased(temp.file), 'the database opened first is released');
     } finally {
       temp.cleanup();
     }

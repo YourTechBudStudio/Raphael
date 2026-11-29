@@ -6,6 +6,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 
 import type { ApiCredential } from '../config/index.ts';
 import type { Db } from '../database/index.ts';
+import type { FileStorage } from '../file-storage/index.ts';
 import { authenticate, authorizationFields } from './auth.ts';
 import { readJsonBody } from './body.ts';
 import {
@@ -60,7 +61,9 @@ export interface AppDependencies {
    * object so this module cannot reach for anything else the runtime can do - it runs effects and
    * reads their exits, and has no way to build a layer, open a scope, or touch the database.
    */
-  readonly runOperation: <A>(effect: Effect.Effect<A, never, Db>) => Promise<Exit.Exit<A, never>>;
+  readonly runOperation: <A>(
+    effect: Effect.Effect<A, never, Db | FileStorage>,
+  ) => Promise<Exit.Exit<A, never>>;
   readonly logger: Logger;
   /** Called when an operation starts and finishes, so shutdown can wait for real work. */
   readonly track: <T>(work: Promise<T>) => Promise<T>;

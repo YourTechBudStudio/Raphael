@@ -1,0 +1,6 @@
+==== exit ====
+5
+==== stdout ====
+==== stderr ====
+The files directory "/srv/files" is not a directory.
+hint: Move it aside, or move the database with --database or database.path.

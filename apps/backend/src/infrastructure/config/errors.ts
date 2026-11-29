@@ -19,6 +19,8 @@ export type ConfigurationReason =
   | 'env_too_large'
   | 'api_key_missing'
   | 'api_key_unsendable'
+  /** `storage.backend` is `s3` and an S3 credential variable is missing or empty. */
+  | 'storage_credentials_missing'
   /** A value given as a `server serve` flag. A mistake in the command, not in the configuration. */
   | 'option_invalid';
 

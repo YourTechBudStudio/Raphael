@@ -633,6 +633,76 @@ describe('startup failure goldens', () => {
     }
   });
 
+  it('a files directory that cannot be created beside the database', async () => {
+    const directory = workspace();
+    mkdirSync(join(directory, 'data'));
+    writeFileSync(join(directory, 'data', 'files'), 'in the way');
+    const ran = await failToStart(
+      ['--port', String(await freePort()), '--database', join(directory, 'data', 'raphael.sqlite')],
+      directory,
+    );
+    assert.equal(ran.code, 5);
+    serveGoldens.expectRun('storage-directory-blocked', scrubbed(ran, directory));
+  });
+
+  it('a files directory beside the database that is open to others, or a link', async () => {
+    const directory = workspace();
+    mkdirSync(join(directory, 'open', 'files'), { recursive: true });
+    chmodSync(join(directory, 'open', 'files'), 0o775);
+    mkdirSync(join(directory, 'linked'));
+    mkdirSync(join(directory, 'elsewhere'), { mode: 0o700 });
+    symlinkSync(join(directory, 'elsewhere'), join(directory, 'linked', 'files'));
+    for (const [name, folder] of [
+      ['storage-directory-unsafe', 'open'],
+      ['storage-directory-link', 'linked'],
+    ] as const) {
+      const ran = await failToStart(
+        [
+          '--port',
+          String(await freePort()),
+          '--database',
+          join(directory, folder, 'raphael.sqlite'),
+        ],
+        directory,
+      );
+      assert.equal(ran.code, 5, name);
+      serveGoldens.expectRun(name, scrubbed(ran, directory));
+    }
+    assert.doesNotMatch(
+      readFileSync(
+        join(packageRoot, 'tests', 'golden', 'serve', 'storage-directory-link.golden'),
+        'utf8',
+      ),
+      /chmod/u,
+    );
+  });
+
+  it('files directory refusals that cannot be produced here', async () => {
+    const { startupFailure } = await import('../src/modules/server/serve.ts');
+    const { renderFailure } = await import('../src/shared/failure.ts');
+    const { newSession } = await import('../src/shared/command.ts');
+    for (const [name, code] of [
+      ['storage-directory-foreign', 'files_directory_foreign_owner'],
+      ['storage-directory-not-directory', 'files_directory_not_directory'],
+    ] as const) {
+      let stderr = '';
+      const exitCode = renderFailure(
+        { out: () => assert.fail('nothing on stdout'), err: (text) => (stderr += text) },
+        newSession({ command: 'server serve', json: false, writes: false }),
+        startupFailure({
+          stage: 'storage',
+          code,
+          cause: new Error('m'),
+          host: '127.0.0.1',
+          port: 80,
+          databasePath: '/srv/raphael.sqlite',
+          filesDirectory: '/srv/files',
+        }),
+      );
+      serveGoldens.expectRun(name, { code: exitCode, stdout: '', stderr });
+    }
+  });
+
   it('a database a newer release migrated', async () => {
     const directory = workspace();
     const path = join(directory, 'newer.sqlite');
@@ -727,11 +797,21 @@ describe('startup failure goldens', () => {
     const { startupFailure } = await import('../src/modules/server/serve.ts');
     const { renderFailure } = await import('../src/shared/failure.ts');
     const { newSession } = await import('../src/shared/command.ts');
-    const at = { host: '127.0.0.1', port: 80, databasePath: '/srv/raphael.sqlite' };
+    const at = {
+      host: '127.0.0.1',
+      port: 80,
+      databasePath: '/srv/raphael.sqlite',
+      filesDirectory: '/srv/files',
+    };
     const systemError = (code: string, message: string): Error =>
       Object.assign(new Error(message), { code });
     const cases: ReadonlyArray<
-      readonly [name: string, stage: 'listen' | 'database', code: string, cause: unknown]
+      readonly [
+        name: string,
+        stage: 'listen' | 'database' | 'storage',
+        code: string | undefined,
+        cause: unknown,
+      ]
     > = [
       ['listen-denied', 'listen', 'EACCES', systemError('EACCES', 'listen EACCES')],
       ['listen-unexplained', 'listen', 'EWHAT', new Error('odd failure')],
@@ -747,6 +827,8 @@ describe('startup failure goldens', () => {
         'MODULE_NOT_FOUND',
         new Error("Cannot find module 'drizzle-orm/better-sqlite3'\nRequire stack:\n- /y"),
       ],
+      // Not a disk failure: nothing in the operator's settings explains it.
+      ['storage-unexplained', 'storage', undefined, new Error('the S3 client could not be built')],
     ];
     for (const [name, stage, code, cause] of cases) {
       let stderr = '';
@@ -828,6 +910,19 @@ describe('startup failure goldens', () => {
         '',
       ],
       ['api-key-unsendable', 'api_key_unsendable', 5, () => [], 'two words'],
+      [
+        // Named by variable, as a missing server key is; never a value.
+        'storage-credentials-missing',
+        'storage_credentials_missing',
+        5,
+        (d) => [
+          '--config',
+          configFile(
+            d,
+            'storage:\n  backend: s3\n  s3:\n    endpoint: http://localhost:3900\n    region: garage\n    bucket: raphael\n',
+          ),
+        ],
+      ],
       ['option-invalid-host', 'option_invalid', 2, () => ['--host', '']],
       ['option-invalid-config', 'option_invalid', 2, () => ['--config', '']],
     ];
