@@ -71,6 +71,8 @@ export {
   type Logger,
 } from './infrastructure/http/log.ts';
 export {
+  FileMissing,
+  FileStorageUnavailable,
   InternalFailure,
   InvalidInput,
   InvalidParent,
@@ -91,12 +93,14 @@ export {
   listFavorites,
   listNodes,
   moveNode,
+  openFile,
   removeFavorite,
   restoreNode,
   runCollection,
   searchNodes,
   toPublicError,
   updateNode,
+  uploadFile,
   type CollectionReport,
   type DeferredRow,
   type InvalidInputReason,

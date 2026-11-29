@@ -20,8 +20,12 @@ export { listNodes } from './list.ts';
 export { moveNode } from './move.ts';
 export { searchNodes } from './search.ts';
 export { updateNode } from './update.ts';
+export { uploadFile } from './upload.ts';
+export { openFile } from './download.ts';
 
 export {
+  FileMissing,
+  FileStorageUnavailable,
   InternalFailure,
   InvalidInput,
   InvalidParent,

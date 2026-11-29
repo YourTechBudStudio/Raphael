@@ -268,8 +268,8 @@ export const withDerivedSlug = (request: unknown): unknown => {
 };
 
 /**
- * Records an unlinked upload through `file-store.ts`, as the upload operation will, and returns its
- * upload ID. There is no upload route yet, so this is how tests make uploads to attach.
+ * Records an unlinked upload through `file-store.ts`, as the upload operation does, and returns its
+ * upload ID, with no bytes stored. Tests that are not about transfer make uploads to attach this way.
  *
  * `skip` first records and claims nothing for that many filler rows, so a test can make the upload IDs
  * it uses differ from every node ID: a descriptor that bound to the wrong row could not then pass.

@@ -19,7 +19,7 @@ import {
   layer as databaseLayer,
 } from './infrastructure/database/index.ts';
 import { FileStorage, layer as fileStorageLayer } from './infrastructure/file-storage/index.ts';
-import { buildApp } from './infrastructure/http/app.ts';
+import { buildApp, socketTimedOut } from './infrastructure/http/app.ts';
 import { consoleLogger, type Logger } from './infrastructure/http/log.ts';
 import type { OperationRoute } from './infrastructure/http/operation.ts';
 import { connectionRoutes } from './modules/connection/index.ts';
@@ -95,6 +95,12 @@ export interface ServeConfiguration {
   readonly logger?: Logger;
   /** How long shutdown waits for open connections before closing them. Tests shorten it. */
   readonly drainMs?: number;
+  /** How long an upload may finalize after its body arrived. Tests shorten it. */
+  readonly finalizeWindowMs?: number;
+  /** @internal Tests only: the socket inactivity timeout, 60 s by default. */
+  readonly socketTimeoutMs?: number;
+  /** @internal Tests only: the idle keep-alive timeout, 5 s by default. */
+  readonly keepAliveTimeoutMs?: number;
   /** Override the migration assets beside this module. Tests and the packaged CLI use this. */
   readonly migrationsFolder?: string;
   /**
@@ -165,6 +171,7 @@ export const serve = (
     }
     const logger = configuration.logger ?? consoleLogger;
     const drainMs = configuration.drainMs ?? 10_000;
+    const socketTimeoutMs = configuration.socketTimeoutMs ?? 60_000;
     const { host, port } = options.server;
     const { databasePath } = options.database;
 
@@ -182,6 +189,9 @@ export const serve = (
       credential,
       logger,
       admission: () => admission,
+      ...(configuration.finalizeWindowMs === undefined
+        ? {}
+        : { finalizeWindowMs: configuration.finalizeWindowMs }),
       runOperation: (effect) => {
         // Admission is checked first, so an operation never runs before storage exists.
         if (runtime === undefined) throw new Error('storage is not open');
@@ -194,10 +204,15 @@ export const serve = (
     });
 
     const server = createServer(app);
+    // No bound on receiving a whole request: an upload has no size limit (R6). A silent connection is
+    // still bounded by the header and inactivity timers, and only a key holder gets past headers.
     server.headersTimeout = 10_000;
-    server.requestTimeout = 30_000;
-    server.keepAliveTimeout = 5_000;
-    server.timeout = 60_000;
+    server.requestTimeout = 0;
+    server.keepAliveTimeout = configuration.keepAliveTimeoutMs ?? 5_000;
+    server.timeout = socketTimeoutMs;
+    // With a listener, Node leaves an inactive connection to it: the host keeps one only while an
+    // upload on it is finalizing and nothing on it is still receiving.
+    server.on('timeout', socketTimedOut);
 
     let started = false;
     const address = yield* Effect.acquireRelease(

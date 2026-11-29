@@ -1,6 +1,6 @@
 import { lstat, mkdir, open, unlink, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Readable } from 'node:stream';
+import type { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { isGroupOrWorldAccessible, supportsPosixModes } from '@raphael/fs-trust';
@@ -41,6 +41,51 @@ const unlinkIgnoringMissing = async (path: string): Promise<void> => {
   }
 };
 
+/** The body itself failed: it errored, or closed before it ended. */
+class BodyFailed extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : 'the body closed before it ended', { cause });
+    this.name = 'BodyFailed';
+  }
+}
+
+const noop = (): void => {};
+
+/**
+ * Feeds `body` into `sink` without ever destroying it: the caller owns the body (the port's rule).
+ * A body error, or a close before its end, destroys the sink instead. `release` unpipes, leaves the
+ * body paused with its unread bytes, removes these listeners and leaves a no-op `error` listener, so a
+ * late body error is never unhandled.
+ */
+const feed = (body: Readable, sink: Writable): { readonly release: () => void } => {
+  const onError = (cause: unknown): void => {
+    sink.destroy(new BodyFailed(cause));
+  };
+  const onClose = (): void => {
+    if (!body.readableEnded) sink.destroy(new BodyFailed(undefined));
+  };
+  body.on('error', onError);
+  body.on('close', onClose);
+  if (body.errored !== null && body.errored !== undefined) {
+    onError(body.errored);
+  } else if (body.readableEnded) {
+    sink.end();
+  } else if (body.destroyed) {
+    onClose();
+  } else {
+    body.pipe(sink);
+  }
+  return {
+    release: () => {
+      body.unpipe(sink);
+      body.pause();
+      body.removeListener('error', onError);
+      body.removeListener('close', onClose);
+      body.on('error', noop);
+    },
+  };
+};
+
 const put = async (
   root: string,
   key: string,
@@ -62,18 +107,13 @@ const put = async (
     });
   }
 
-  // Remember the body's own error, so a store failure that destroys the body is not read as the body's.
-  let bodyError: unknown;
-  const onBodyError = (cause: unknown): void => {
-    bodyError ??= cause;
-  };
-  body.on('error', onBodyError);
+  const sink = exactLength(sizeBytes);
+  const fed = feed(body, sink);
   try {
     // The write stream owns the handle: it flushes before closing, and closes on success and on
-    // destruction. Nothing calls the handle after the pipeline.
-    await pipeline(body, exactLength(sizeBytes), handle.createWriteStream({ flush: true }), {
-      signal,
-    });
+    // destruction. Nothing calls the handle after the pipeline. The body is not part of the pipeline,
+    // so a failure here never destroys it.
+    await pipeline(sink, handle.createWriteStream({ flush: true }), { signal });
     await syncDirectory(root);
     // The pipeline observes the signal only while it runs. An abort during the directory sync must
     // still fail the put, so a cancelled upload is never reported stored; the path below removes it.
@@ -89,19 +129,18 @@ const put = async (
     }
     const source = signal.aborted
       ? 'aborted'
-      : cause instanceof LengthMismatch ||
-          (bodyError !== undefined && cause === bodyError) ||
-          codeOf(cause) === 'ERR_STREAM_PREMATURE_CLOSE'
+      : cause instanceof LengthMismatch || cause instanceof BodyFailed
         ? 'body'
         : 'store';
+    const reported = cause instanceof BodyFailed ? cause.cause : cause;
     throw new StorageFailure({
       operation: 'put',
       source,
-      detail: `${source === 'body' ? 'the body failed' : source === 'aborted' ? 'the upload was cancelled' : 'the file could not be written'} (${describe(cause)})${cleanup}`,
-      cause,
+      detail: `${source === 'body' ? 'the body failed' : source === 'aborted' ? 'the upload was cancelled' : 'the file could not be written'} (${cause instanceof BodyFailed && reported === undefined ? 'it closed before it ended' : describe(reported)})${cleanup}`,
+      cause: reported,
     });
   } finally {
-    body.removeListener('error', onBodyError);
+    fed.release();
   }
 };
 

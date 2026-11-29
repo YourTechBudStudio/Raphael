@@ -19,7 +19,11 @@ import { s3Layer } from './s3.ts';
  * under it.
  */
 export interface FileStorageService {
-  /** Streams exactly `sizeBytes` bytes to `key`; settles only after its own requests and cleanup have. */
+  /**
+   * Streams exactly `sizeBytes` bytes to `key`; settles only after its own requests and cleanup have.
+   * It reads `body` but never destroys it, on success or failure: the caller owns the body, and on a
+   * failure finds it paused with any unread bytes, so the HTTP host can still answer and then close.
+   */
   readonly put: (
     key: string,
     body: Readable,

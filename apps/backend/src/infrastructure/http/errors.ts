@@ -100,6 +100,45 @@ export const incompleteRequest = (): TransportError => ({
   details: { reason: 'incomplete_body' },
 });
 
+/**
+ * An upload without a usable `Content-Length`: absent, chunked, or not a plain decimal size. The size
+ * is what the store checks the body against, so it is required before a byte is read.
+ */
+export const contentLengthRequired = (): TransportError => ({
+  code: 'invalid_input',
+  message:
+    'An upload needs a Content-Length header with the exact size of the file, and cannot be sent in chunks.',
+  details: { reason: 'content_length_required' },
+});
+
+/** A compressed upload. The stored bytes are exactly the bytes sent, so nothing is decoded. */
+export const unsupportedUploadEncoding = (): TransportError => ({
+  code: 'unsupported_media_type',
+  message: "Compressed uploads are not accepted. Send the file's bytes uncompressed.",
+  details: { reason: 'unsupported_content_encoding' },
+});
+
+/**
+ * `file_storage_unavailable` has two owners, the file operations and this host, so its two fixed
+ * messages are stated once here and the operations use them too.
+ */
+export const FILE_STORAGE_MESSAGES = {
+  upload: 'The file could not be stored. Nothing was saved; try again.',
+  download: "The file's stored bytes could not be read. Nothing was changed; try again.",
+} as const;
+
+/** An upload whose storage did not finish within the finalize window. Nothing was recorded. */
+export const finalizeExpired = (): TransportError => ({
+  code: 'file_storage_unavailable',
+  message: FILE_STORAGE_MESSAGES.upload,
+});
+
+/** An empty file whose source failed, or yielded a byte, before any header was sent. */
+export const fileUnreadable = (): TransportError => ({
+  code: 'file_storage_unavailable',
+  message: FILE_STORAGE_MESSAGES.download,
+});
+
 /** Storage is still opening, or shutdown has begun. Nothing was applied, and a retry is the right recovery. */
 export const notAdmitting = (admission: 'starting' | 'stopping'): TransportError => ({
   code: 'storage_busy',

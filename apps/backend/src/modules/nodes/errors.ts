@@ -15,6 +15,7 @@ import {
 } from '@raphael/contracts/nodes';
 import { Data } from 'effect';
 
+import { FILE_STORAGE_MESSAGES } from '../../infrastructure/http/errors.ts';
 import type { NodeType, ResourceKind } from './types.ts';
 
 /**
@@ -26,10 +27,14 @@ import type { NodeType, ResourceKind } from './types.ts';
  * are shown to people as they are, so each one explains itself without repeating note content.
  */
 
-/** The reasons an operation can refuse its input for; the rest belong to the HTTP host. */
+/**
+ * The reasons an operation can refuse its input for; the rest belong to the HTTP host.
+ * `incomplete_body` is the upload's, for a streamed body that did not arrive whole; the host keeps it
+ * for a buffered JSON body.
+ */
 export type InvalidInputReason = Exclude<
   ApiInvalidInputReason,
-  'malformed_json' | 'invalid_utf8' | 'incomplete_body' | 'content_length_required'
+  'malformed_json' | 'invalid_utf8' | 'content_length_required'
 >;
 
 import { type RequestField } from '@raphael/contracts/nodes';
@@ -131,6 +136,19 @@ export class UploadUnavailable extends Data.TaggedError('UploadUnavailable')<{
   readonly index?: number;
 }> {}
 
+/** A file node whose bytes the configured store does not hold (D6). */
+export class FileMissing extends Data.TaggedError('FileMissing')<{}> {}
+
+/**
+ * The byte store failed, or the transfer was cancelled while storage was working. `detail` is our
+ * words and is logged; it never names a key, a path or a file name.
+ */
+export class FileStorageUnavailable extends Data.TaggedError('FileStorageUnavailable')<{
+  readonly operation: 'upload' | 'download';
+  readonly detail: string;
+  readonly cause?: unknown;
+}> {}
+
 /** A failure converting or validating *submitted* content. Stored content is never this error. */
 export class UnsupportedContent extends Data.TaggedError('UnsupportedContent')<{
   readonly failure: ContentFailure;
@@ -154,6 +172,8 @@ export type NodeError =
   | RevisionConflict
   | NodeArchived
   | UploadUnavailable
+  | FileMissing
+  | FileStorageUnavailable
   | UnsupportedContent
   | InternalFailure;
 
@@ -163,20 +183,25 @@ export interface PublicApiError {
   readonly details?: ApiErrorDetails;
 }
 
+/** The same words the host uses for a buffered body that stopped arriving. */
+const INCOMPLETE_BODY_MESSAGE = 'The request body did not finish arriving.';
+
 /**
  * The contract's sentence for the rule, the same one a client words when it catches the rule before
  * sending, so the phone and the command line read the same refusal either way. Generic: it names the
  * rule and its limit, never what was sent.
  */
 const invalidInputMessage = ({ field, reason, limit, rule }: InvalidInput): string =>
-  asSentence(
-    describeInvalidInput({
-      reason,
-      ...(field === undefined ? {} : { field }),
-      ...(limit === undefined ? {} : { limit }),
-      ...(rule === undefined ? {} : { rule }),
-    }),
-  );
+  reason === 'incomplete_body'
+    ? INCOMPLETE_BODY_MESSAGE
+    : asSentence(
+        describeInvalidInput({
+          reason,
+          ...(field === undefined ? {} : { field }),
+          ...(limit === undefined ? {} : { limit }),
+          ...(rule === undefined ? {} : { rule }),
+        }),
+      );
 
 const notFoundMessage = ({ field, index }: NodeNotFound): string => {
   switch (field) {
@@ -308,6 +333,13 @@ export const toPublicError = (error: NodeError): PublicApiError => {
           'That upload is not available: it does not exist, is already attached, or has expired. Upload the file again.',
         details: detailsOf({ field: error.field, index: error.index }),
       };
+    case 'FileMissing':
+      return {
+        code: 'file_missing',
+        message: "This file's stored bytes are missing from the server's file store.",
+      };
+    case 'FileStorageUnavailable':
+      return { code: 'file_storage_unavailable', message: FILE_STORAGE_MESSAGES[error.operation] };
     case 'UnsupportedContent':
       return {
         code: 'unsupported_content',

@@ -26,13 +26,17 @@ const OPERATIONS = [
   'listFavorites',
   'listNodes',
   'moveNode',
+  'openFile',
   'removeFavorite',
   'restoreNode',
   'searchNodes',
   'updateNode',
+  'uploadFile',
 ] as const;
 
 const ERROR_CONTRACT = [
+  'FileMissing',
+  'FileStorageUnavailable',
   'InternalFailure',
   'InvalidInput',
   'InvalidParent',

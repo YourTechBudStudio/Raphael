@@ -41,6 +41,8 @@ interface Store {
   readonly service: FileStorageService;
   /** Whether nothing is left behind under `key`: no object, and for disk no file at all. */
   readonly isEmpty: (key: string) => Promise<boolean>;
+  /** Makes the store refuse its next writes, where the store can be made to; returns the undo. */
+  readonly refuseWrites?: () => () => void;
   readonly close: () => Promise<void>;
 }
 
@@ -238,6 +240,69 @@ const contract = (name: string, open: () => Promise<Store>): void => {
         }
       }));
 
+    test('a failed put never destroys its source and leaves only a no-op error listener', () =>
+      withStore(async (store) => {
+        const listenersLeft = (source: Readable): Record<string, number> =>
+          Object.fromEntries(
+            ['data', 'readable', 'end', 'close', 'error'].map((event) => [
+              event,
+              source.listenerCount(event),
+            ]),
+          );
+        const leavesSourceOwned = (source: Readable, label: string): void => {
+          assert.equal(source.destroyed, false, `${label}: the source was destroyed`);
+          assert.equal(source.isPaused(), true, `${label}: the source was left flowing`);
+          assert.deepEqual(
+            listenersLeft(source),
+            { data: 0, readable: 0, end: 0, close: 0, error: 1 },
+            `${label}: listeners were left on the source`,
+          );
+          // The remaining listener swallows a late error.
+          source.destroy(new Error('late'));
+        };
+
+        // The store's own refusal while the source is still open: excess bytes mid-body.
+        const excess = new PassThrough();
+        const excessKey = newKey();
+        const excessResult = put(store, excessKey, excess, 10);
+        excess.write(randomBytes(20));
+        assert.equal(failure(await excessResult).source, 'body');
+        leavesSourceOwned(excess, 'excess');
+
+        // An abort mid-body.
+        const aborted = new PassThrough();
+        const controller = new AbortController();
+        const abortedResult = put(store, newKey(), aborted, 1_000, controller.signal);
+        aborted.write(randomBytes(100));
+        await settle();
+        controller.abort();
+        assert.equal(failure(await abortedResult).source, 'aborted');
+        leavesSourceOwned(aborted, 'abort');
+
+        // A provider refusal mid-body, where the store can be made to refuse.
+        if (store.refuseWrites !== undefined) {
+          const undo = store.refuseWrites();
+          try {
+            const refused = new PassThrough();
+            const refusedResult = put(store, newKey(), refused, 1_000);
+            refused.write(randomBytes(100));
+            assert.equal(failure(await refusedResult).source, 'store');
+            leavesSourceOwned(refused, 'store refusal');
+          } finally {
+            undo();
+          }
+        }
+
+        // A success leaves the same state behind.
+        const stored = new PassThrough();
+        const storedKey = newKey();
+        const storedResult = put(store, storedKey, stored, 3);
+        stored.end(Buffer.from('abc'));
+        assert.ok(Either.isRight(await storedResult));
+        assert.equal(stored.listenerCount('data') + stored.listenerCount('readable'), 0);
+        await Effect.runPromise(store.service.remove(storedKey));
+      }));
+
     test('opening a missing object is ObjectMissing', () =>
       withStore(async (store) => {
         const opened = await Effect.runPromise(
@@ -272,6 +337,15 @@ contract('s3 adapter over a fake provider', async () => {
     service,
     isEmpty: async (key) =>
       (await absent(service, key)) && fake.uploads.size === 0 && fake.inFlight === 0,
+    refuseWrites: () => {
+      fake.hook = (seen) =>
+        seen.request === 'UploadPart' || seen.request === 'CreateMultipartUpload'
+          ? { status: 500, code: 'InternalError' }
+          : undefined;
+      return () => {
+        fake.hook = undefined;
+      };
+    },
     close,
   };
 });

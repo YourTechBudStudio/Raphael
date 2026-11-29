@@ -67,6 +67,7 @@ export const verifyConnection = (
 /** The routes, for a server running `release`. */
 export const connectionRoutes = (release: string): readonly OperationRoute[] => [
   {
+    kind: 'json',
     descriptor: CONNECTION_ROUTES.verify,
     label: 'connection.verify',
     successStatus: 200,
