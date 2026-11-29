@@ -93,3 +93,20 @@ export const retryable = (failure: Pick<ClientFailure, 'kind' | 'status'>): bool
   failure.kind === 'network' ||
   failure.kind === 'timeout' ||
   (failure.kind === 'http' && (failure.status ?? 0) >= 500);
+
+/**
+ * How a downloaded body that already began fails: the stream errors with this, and with nothing else.
+ *
+ * Its failure always has effect `read`, delivery `answered` and `status: 200`. The server did answer,
+ * with success, and then its bytes were lost, late, cancelled, or not the length it promised. The
+ * status is what lets a caller read a `bad_response` here as an unreadable success answer rather
+ * than as a server that is not configured.
+ */
+export class BodyFailure extends Error {
+  readonly failure: ClientFailure;
+  constructor(failure: ClientFailure) {
+    super(failure.message);
+    this.name = 'BodyFailure';
+    this.failure = failure;
+  }
+}

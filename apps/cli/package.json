@@ -32,7 +32,8 @@
     "@raphael/content": "workspace:*",
     "@raphael/contracts": "workspace:*",
     "@raphael/fs-trust": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "undici": "8.10.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",

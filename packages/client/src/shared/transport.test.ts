@@ -5,8 +5,9 @@ import { after, describe, it } from 'node:test';
 
 import { AUTHORIZATION_SCHEME } from '@raphael/contracts/connection';
 
-import { retryable, type ClientResult } from './failure.ts';
+import { BodyFailure, retryable, type ClientResult } from './failure.ts';
 import {
+  UPLOAD_ANSWER_WAIT_MS,
   createTransport,
   isTransportRejection,
   type FetchLike,
@@ -580,4 +581,549 @@ describe('retryable', () => {
     assert.equal(retryable({ kind: 'cancelled', message: '' }), false);
     assert.equal(retryable({ kind: 'invalid_request', message: '' }), false);
   });
+});
+
+/*
+ * File transfers, with a fake fetch and mocked timers. The fake plays `fetch`'s part exactly where it
+ * matters: it pulls the upload body, errors a download body when its signal aborts, and rejects the
+ * way undici does. Mocked timers are what let a ten-minute finalization window be crossed in a test.
+ */
+
+const TIMEOUT_MS = 1_000;
+const WINDOW_MS = UPLOAD_ANSWER_WAIT_MS;
+
+/** Let every pending promise chain run, without advancing the mocked clock. */
+const settle = async (): Promise<void> => {
+  for (let index = 0; index < 20; index += 1)
+    await new Promise((resolve) => queueMicrotask(() => resolve(undefined)));
+};
+
+/** A signal that counts its listeners, so a test can see one was removed. */
+const countedSignal = (): { controller: AbortController; listeners: () => number } => {
+  const controller = new AbortController();
+  const { signal } = controller;
+  let count = 0;
+  const add = signal.addEventListener.bind(signal);
+  const remove = signal.removeEventListener.bind(signal);
+  signal.addEventListener = ((...args: Parameters<typeof add>) => {
+    count += 1;
+    add(...args);
+  }) as typeof add;
+  signal.removeEventListener = ((...args: Parameters<typeof remove>) => {
+    count -= 1;
+    remove(...args);
+  }) as typeof remove;
+  return { controller, listeners: () => count };
+};
+
+interface Sent {
+  readonly url: string;
+  readonly init: RequestInit & { duplex?: string };
+}
+
+const fakeTransport = (
+  answer: (sent: Sent) => Promise<Response>,
+): { transport: Transport; sent: Sent[] } => {
+  const sent: Sent[] = [];
+  const built = createTransport({
+    endpoint: 'http://raphael.invalid',
+    apiKey: KEY,
+    timeoutMs: TIMEOUT_MS,
+    fetch: (url, init) => {
+      const request = { url, init };
+      sent.push(request);
+      return answer(request);
+    },
+  });
+  assert.equal(isTransportRejection(built), false);
+  return { transport: built as Transport, sent };
+};
+
+/** What undici rejects with when its signal aborts, and when its socket fails. */
+const abortError = (): Error => new DOMException('This operation was aborted', 'AbortError');
+const socketError = (code: string): Error =>
+  new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) });
+
+/** Reject as `fetch` does once its signal aborts. */
+const untilAborted = (signal: AbortSignal | null | undefined): Promise<never> =>
+  new Promise((_, reject) => {
+    signal?.addEventListener('abort', () => reject(abortError()), { once: true });
+  });
+
+/** Read a request body the way `fetch` sends one, rejecting as `fetch` would if it fails. */
+const drain = async (body: unknown): Promise<Uint8Array> => {
+  const reader = (body as ReadableStream<Uint8Array>).getReader();
+  const chunks: Uint8Array[] = [];
+  for (;;) {
+    let next: ReadableStreamReadResult<Uint8Array>;
+    try {
+      next = await reader.read();
+    } catch (error) {
+      throw new TypeError('fetch failed', { cause: error });
+    }
+    if (next.done) break;
+    chunks.push(next.value);
+  }
+  return Buffer.concat(chunks);
+};
+
+/** A controllable upload source that records whether it was cancelled. */
+const source = (
+  chunks: readonly string[],
+  options: { readonly hold?: boolean; readonly cancelRejects?: boolean } = {},
+) => {
+  let cancelled = 0;
+  let index = 0;
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      pull: (controller) => {
+        if (index < chunks.length) {
+          controller.enqueue(new TextEncoder().encode(chunks[index]));
+          index += 1;
+          return;
+        }
+        if (options.hold === true) return new Promise<void>(() => undefined);
+        controller.close();
+      },
+      cancel: () => {
+        cancelled += 1;
+        if (options.cancelRejects === true) throw new Error('cancel failed');
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return { stream, cancelled: () => cancelled };
+};
+
+const jsonResponse = (status: number, payload: unknown): Response =>
+  new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+
+const UPLOADED = { upload: { id: 7, fileName: 'a.txt', mediaType: 'text/plain', sizeBytes: 5 } };
+
+const uploadCall = (body: ReadableStream<Uint8Array>, sizeBytes: number, signal?: AbortSignal) => ({
+  route: { method: 'POST' as const, path: '/api/files/upload' },
+  headers: { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="a.txt"' },
+  body,
+  sizeBytes,
+  decode: anyObject,
+  successStatus: 201,
+  ...(signal === undefined ? {} : { signal }),
+});
+
+/** A byte stream fed by the test, one pull at a time: a download's body, or an upload's source. */
+const upstream = (options: { readonly cancelRejects?: boolean } = {}) => {
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  let cancelled = 0;
+  const pulls: Array<() => void> = [];
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      start: (c) => {
+        controller = c;
+      },
+      pull: () => new Promise<void>((resolve) => pulls.push(resolve)),
+      cancel: () => {
+        cancelled += 1;
+        if (options.cancelRejects === true) throw new Error('cancel failed');
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return {
+    stream,
+    send: (text: string) => {
+      controller.enqueue(new TextEncoder().encode(text));
+      pulls.shift()?.();
+    },
+    end: () => controller.close(),
+    error: (error: unknown) => controller.error(error),
+    cancelled: () => cancelled,
+  };
+};
+
+describe('transport upload', () => {
+  it('streams the body with its exact length, the file headers and the credential', async () => {
+    const file = source(['hel', 'lo']);
+    let received = '';
+    const { transport, sent } = fakeTransport(async ({ init }) => {
+      received = new TextDecoder().decode(await drain(init.body));
+      return jsonResponse(201, UPLOADED);
+    });
+    const result = await transport.upload(uploadCall(file.stream, 5));
+    assert.deepEqual(result, { ok: true, value: UPLOADED });
+    assert.equal(received, 'hello');
+    const headers = sent[0]?.init.headers as Record<string, string>;
+    assert.equal(headers['content-length'], '5');
+    assert.equal(headers['content-type'], 'text/plain');
+    assert.equal(headers['content-disposition'], 'attachment; filename="a.txt"');
+    assert.equal(headers.authorization, `${AUTHORIZATION_SCHEME} ${KEY}`);
+    assert.equal(sent[0]?.init.duplex, 'half');
+    assert.equal(sent[0]?.init.redirect, 'manual');
+    assert.equal(sent[0]?.init.credentials, 'omit');
+    assert.equal(file.cancelled(), 0, 'a body read to its end is not cancelled');
+  });
+
+  it('fails a body shorter or longer than declared, as a failed exchange', async () => {
+    for (const [chunks, declared] of [
+      [['hel'], 5],
+      [['hello', '!'], 5],
+    ] as const) {
+      const file = source(chunks);
+      const { transport } = fakeTransport(async ({ init }) => {
+        await drain(init.body);
+        return jsonResponse(201, UPLOADED);
+      });
+      const result = await transport.upload(uploadCall(file.stream, declared));
+      assert.equal(result.ok, false);
+      if (result.ok) continue;
+      assert.equal(result.failure.kind, 'network');
+      assert.equal(result.failure.effect, 'write');
+      assert.equal(result.failure.delivery, 'unknown');
+      assert.match(result.failure.diagnostic ?? '', /UploadLengthMismatch/);
+    }
+  });
+
+  it('restarts its deadline on every chunk and times out on a stalled body', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    // A source whose chunks arrive when the test says, so time can pass between them.
+    const file = upstream();
+    const { transport } = fakeTransport(({ init }) =>
+      Promise.race([
+        drain(init.body).then(() => jsonResponse(201, UPLOADED)),
+        untilAborted(init.signal),
+      ]),
+    );
+    const pending = transport.upload(uploadCall(file.stream, 5));
+    let finished = false;
+    void pending.then(() => (finished = true));
+    for (const chunk of ['a', 'b', 'c']) {
+      await settle();
+      t.mock.timers.tick(TIMEOUT_MS - 1);
+      await settle();
+      file.send(chunk);
+    }
+    await settle();
+    assert.equal(finished, false, 'three chunks each just inside the deadline keep it alive');
+    t.mock.timers.tick(TIMEOUT_MS);
+    const result = await pending;
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.failure.kind, 'timeout');
+      assert.equal(result.failure.delivery, 'unknown');
+    }
+    assert.equal(file.cancelled(), 1, 'the stalled source is released once');
+  });
+
+  it('waits out a slow finalization within the window, and gives up beyond it', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const answers: Array<(response: Response) => void> = [];
+    const { transport } = fakeTransport(async ({ init }) => {
+      await drain(init.body);
+      return Promise.race([
+        new Promise<Response>((resolve) => answers.push(resolve)),
+        untilAborted(init.signal),
+      ]);
+    });
+
+    const within = transport.upload(uploadCall(source(['hello']).stream, 5));
+    await settle();
+    t.mock.timers.tick(TIMEOUT_MS * 10);
+    await settle();
+    answers[0]?.(jsonResponse(201, UPLOADED));
+    assert.deepEqual(await within, { ok: true, value: UPLOADED });
+
+    const beyond = transport.upload(uploadCall(source(['hello']).stream, 5));
+    await settle();
+    t.mock.timers.tick(WINDOW_MS - 1);
+    await settle();
+    t.mock.timers.tick(1);
+    const result = await beyond;
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.failure.kind, 'timeout');
+      assert.equal(result.failure.delivery, 'unknown');
+    }
+  });
+
+  it('classifies a lost answer as unknown and a refused connection as not sent', async () => {
+    const lost = fakeTransport(async ({ init }) => {
+      await drain(init.body);
+      throw socketError('ECONNRESET');
+    });
+    const reset = await lost.transport.upload(uploadCall(source(['hello']).stream, 5));
+    assert.equal(reset.ok, false);
+    if (!reset.ok) {
+      assert.equal(reset.failure.kind, 'network');
+      assert.equal(reset.failure.delivery, 'unknown');
+      assert.equal(reset.failure.cause, 'reset');
+    }
+
+    const file = source(['hello']);
+    const refused = fakeTransport(async () => {
+      throw socketError('ECONNREFUSED');
+    });
+    const notSent = await refused.transport.upload(uploadCall(file.stream, 5));
+    assert.equal(notSent.ok, false);
+    if (!notSent.ok) assert.equal(notSent.failure.delivery, 'not_sent');
+    assert.equal(file.cancelled(), 1, 'an unread source is released');
+  });
+
+  it('takes an answer that arrives before the body ends, and releases everything', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { controller, listeners } = countedSignal();
+    const file = source(['a'], { hold: true, cancelRejects: true });
+    let fetchSignal: AbortSignal | null | undefined;
+    const { transport } = fakeTransport(async ({ init }) => {
+      fetchSignal = init.signal;
+      const reader = (init.body as ReadableStream<Uint8Array>).getReader();
+      await reader.read();
+      return jsonResponse(413, {
+        error: { code: 'payload_too_large', message: 'The upload is too large.' },
+      });
+    });
+    const result = await transport.upload(uploadCall(file.stream, 5, controller.signal));
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.failure.kind, 'http');
+      assert.equal(result.failure.status, 413);
+      assert.equal(result.failure.code, 'payload_too_large');
+      assert.equal(result.failure.delivery, 'answered');
+    }
+    assert.equal(file.cancelled(), 1, 'the rest of the body is released once');
+    assert.equal(listeners(), 0, 'the abort listener is removed');
+    t.mock.timers.tick(WINDOW_MS * 2);
+    assert.equal(fetchSignal?.aborted, false, 'the deadline was cleared');
+  });
+
+  it('reports a cancellation mid-body as unknown, and one before sending as not sent', async () => {
+    const { controller, listeners } = countedSignal();
+    const file = source(['a'], { hold: true });
+    const { transport } = fakeTransport(({ init }) =>
+      Promise.race([
+        drain(init.body).then(() => jsonResponse(201, UPLOADED)),
+        untilAborted(init.signal),
+      ]),
+    );
+    const pending = transport.upload(uploadCall(file.stream, 5, controller.signal));
+    await settle();
+    controller.abort();
+    const result = await pending;
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.failure.kind, 'cancelled');
+      assert.equal(result.failure.delivery, 'unknown');
+    }
+    assert.equal(file.cancelled(), 1);
+    assert.equal(listeners(), 0);
+
+    const early = source(['hello']);
+    const before = await transport.upload(uploadCall(early.stream, 5, AbortSignal.abort()));
+    assert.equal(before.ok, false);
+    if (!before.ok) assert.equal(before.failure.delivery, 'not_sent');
+    assert.equal(early.cancelled(), 1);
+  });
+});
+
+const downloadCall = (signal?: AbortSignal) => ({
+  route: { method: 'POST' as const, path: '/api/files/get' },
+  body: { target: { id: 3 } },
+  ...(signal === undefined ? {} : { signal }),
+});
+
+/** A download fake whose body errors when its signal aborts, as `fetch`'s does. */
+const downloading = (body: ReturnType<typeof upstream>) => {
+  let fetchSignal: AbortSignal | null | undefined;
+  const fake = fakeTransport(async ({ init }) => {
+    fetchSignal = init.signal;
+    init.signal?.addEventListener('abort', () => body.error(abortError()), { once: true });
+    return new Response(body.stream, { status: 200 });
+  });
+  return { ...fake, fetchSignal: () => fetchSignal };
+};
+
+const opened = async (transport: Transport, signal?: AbortSignal) => {
+  const result = await transport.download(downloadCall(signal));
+  assert.equal(result.ok, true);
+  if (!result.ok) throw new Error('expected an answer');
+  return result.value;
+};
+
+const readAll = async (stream: ReadableStream<Uint8Array>): Promise<string> => {
+  const reader = stream.getReader();
+  let text = '';
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) return text;
+    text += new TextDecoder().decode(next.value);
+  }
+};
+
+const bodyFailureOf = async (promise: Promise<unknown>) => {
+  try {
+    await promise;
+  } catch (error) {
+    assert.ok(error instanceof BodyFailure, `expected a BodyFailure, got ${String(error)}`);
+    return error.failure;
+  }
+  assert.fail('expected the body to fail');
+};
+
+describe('transport download', () => {
+  it('sends the request as JSON and returns an unread 200', async () => {
+    const body = upstream();
+    const { transport, sent } = downloading(body);
+    const answer = await opened(transport);
+    assert.equal(sent[0]?.init.body, JSON.stringify({ target: { id: 3 } }));
+    assert.equal(sent[0]?.init.redirect, 'manual');
+    assert.equal(sent[0]?.init.credentials, 'omit');
+    const reading = readAll(answer.body(5));
+    body.send('hel');
+    await settle();
+    body.send('lo');
+    await settle();
+    body.end();
+    assert.equal(await reading, 'hello');
+    assert.equal(body.cancelled(), 0, 'a body that ended cleanly is not cancelled');
+  });
+
+  it('reads a non-200 answer as the error it carries', async () => {
+    const { transport } = fakeTransport(async () =>
+      jsonResponse(404, { error: { code: 'not_found', message: 'No such item.' } }),
+    );
+    const result = await transport.download(downloadCall());
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.failure.kind, 'http');
+      assert.equal(result.failure.code, 'not_found');
+      assert.equal(result.failure.effect, 'read');
+    }
+  });
+
+  it('times out waiting for headers', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { transport } = fakeTransport(({ init }) => untilAborted(init.signal));
+    const pending = transport.download(downloadCall());
+    await settle();
+    t.mock.timers.tick(TIMEOUT_MS);
+    const result = await pending;
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.failure.kind, 'timeout');
+  });
+
+  it('fails a short or long body as bad_response with its 200', async () => {
+    for (const [chunks, declared, cancels] of [
+      [['hel'], 5, 0],
+      [['hello!'], 5, 1],
+    ] as const) {
+      const body = upstream();
+      const { transport } = downloading(body);
+      const answer = await opened(transport);
+      const reading = readAll(answer.body(declared));
+      for (const chunk of chunks) {
+        body.send(chunk);
+        await settle();
+      }
+      if (cancels === 0) body.end();
+      const failure = await bodyFailureOf(reading);
+      assert.equal(failure.kind, 'bad_response');
+      assert.equal(failure.status, 200);
+      assert.equal(failure.effect, 'read');
+      assert.equal(failure.delivery, 'answered');
+      assert.equal(body.cancelled(), cancels, 'only a body that did not end is cancelled');
+    }
+  });
+
+  it('times out only while a read is pending, never while the consumer holds back', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const body = upstream();
+    const { transport, fetchSignal } = downloading(body);
+    const answer = await opened(transport);
+    const reader = answer.body(4).getReader();
+
+    const first = reader.read();
+    await settle();
+    body.send('ab');
+    assert.equal(new TextDecoder().decode((await first).value), 'ab');
+    // The consumer is slow: no read is pending, so no deadline runs.
+    t.mock.timers.tick(TIMEOUT_MS * 100);
+    await settle();
+    assert.equal(fetchSignal()?.aborted, false);
+
+    const second = reader.read();
+    await settle();
+    t.mock.timers.tick(TIMEOUT_MS);
+    const failure = await bodyFailureOf(second);
+    assert.equal(failure.kind, 'timeout');
+    assert.equal(failure.status, 200);
+  });
+
+  it('turns an upstream read error into a network BodyFailure', async () => {
+    const body = upstream();
+    const { transport } = downloading(body);
+    const answer = await opened(transport);
+    const reading = readAll(answer.body(5));
+    await settle();
+    body.error(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }));
+    const failure = await bodyFailureOf(reading);
+    assert.equal(failure.kind, 'network');
+    assert.equal(failure.delivery, 'answered');
+    assert.equal(failure.status, 200);
+  });
+
+  it('reports a caller abort during a read as cancelled, and releases', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { controller, listeners } = countedSignal();
+    const body = upstream();
+    const { transport, fetchSignal } = downloading(body);
+    const answer = await opened(transport, controller.signal);
+    const reading = readAll(answer.body(5));
+    await settle();
+    controller.abort();
+    const failure = await bodyFailureOf(reading);
+    assert.equal(failure.kind, 'cancelled');
+    assert.equal(listeners(), 0);
+    assert.equal(fetchSignal()?.aborted, true);
+  });
+
+  for (const ending of ['end', 'failure', 'cancel', 'discard'] as const) {
+    it(`releases once on ${ending}: timer cleared, listener removed, outcome kept`, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const { controller, listeners } = countedSignal();
+      const body = upstream({ cancelRejects: true });
+      const { transport, fetchSignal } = downloading(body);
+      const answer = await opened(transport, controller.signal);
+      if (ending === 'discard') {
+        await answer.discard();
+        await answer.discard();
+        assert.equal(body.cancelled(), 1, 'a rejecting cancel is swallowed, and runs once');
+      } else {
+        const stream = answer.body(2);
+        const reader = stream.getReader();
+        const read = reader.read();
+        await settle();
+        if (ending === 'end') {
+          body.send('ok');
+          await read;
+          const last = reader.read();
+          await settle();
+          body.end();
+          assert.equal((await last).done, true);
+          assert.equal(body.cancelled(), 0);
+        } else if (ending === 'failure') {
+          body.send('too long');
+          const failure = await bodyFailureOf(read);
+          assert.equal(failure.kind, 'bad_response', 'the rejecting cancel did not replace it');
+          assert.equal(body.cancelled(), 1);
+        } else {
+          await reader.cancel('stop');
+          assert.equal(body.cancelled(), 1);
+        }
+      }
+      assert.equal(listeners(), 0, 'the abort listener is removed');
+      t.mock.timers.tick(WINDOW_MS);
+      assert.equal(fetchSignal()?.aborted, false, 'the deadline was cleared');
+    });
+  }
 });

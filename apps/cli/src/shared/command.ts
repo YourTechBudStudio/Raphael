@@ -7,7 +7,7 @@
  * past the command, can still say honestly what happened.
  */
 
-import type { OperationCall, Transport } from '@raphael/client';
+import type { ClientResult, OperationCall, Transport } from '@raphael/client';
 
 import type { OptionConfig, OptionSpec, WholeRange } from './args.ts';
 import type { Interruption, InterruptSignal } from './interrupt.ts';
@@ -139,24 +139,36 @@ export const observedTransport = (
     session.diagnosis = diagnosisOf(check);
   };
 
+  /** Run one request, and diagnose the server once if its answer could not be explained. */
+  const observe = async <A>(
+    signal: AbortSignal | undefined,
+    send: () => Promise<ClientResult<A>>,
+  ): Promise<ClientResult<A>> => {
+    const startedAt = Date.now();
+    const result = await send();
+    if (
+      !result.ok &&
+      !asked &&
+      session.invocation.verifiesItself !== true &&
+      isUnexplainedAnswer(result.failure)
+    ) {
+      asked = true;
+      await diagnose(signal, startedAt);
+    }
+    return result;
+  };
+
   return {
     endpoint: transport.endpoint,
     timeoutMs: transport.timeoutMs,
-    invoke: async <A>(call: OperationCall<A>) => {
+    invoke: <A>(call: OperationCall<A>) => {
       if (call.effect === 'write') session.writeSent = true;
-      const startedAt = Date.now();
-      const result = await transport.invoke(call);
-      if (
-        !result.ok &&
-        !asked &&
-        session.invocation.verifiesItself !== true &&
-        isUnexplainedAnswer(result.failure)
-      ) {
-        asked = true;
-        await diagnose(call.signal, startedAt);
-      }
-      return result;
+      return observe(call.signal, () => transport.invoke(call));
     },
+    // An upload is preparatory: no item changes until the one write that attaches it, so it never
+    // marks the session's write as sent, and an interrupt during uploads still reports `not_sent`.
+    upload: (call) => observe(call.signal, () => transport.upload(call)),
+    download: (call) => observe(call.signal, () => transport.download(call)),
   };
 };
 

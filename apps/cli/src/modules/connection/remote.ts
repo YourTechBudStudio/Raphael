@@ -21,7 +21,6 @@ import {
   DEFAULT_TIMEOUT_MS,
   createTransport,
   isTransportRejection,
-  type FetchLike,
   type Transport,
   type TransportRejection,
 } from '@raphael/client';
@@ -37,6 +36,7 @@ import {
   TIMEOUT_VARIABLE,
 } from '../../shared/variables.ts';
 import { ConfigError, configLocation, loadConfig, type StoredConfig } from './config.ts';
+import { dispatchedFetch } from './dispatcher.ts';
 import { checkEndpoint, isEndpointProblem } from './endpoint.ts';
 
 export { TIMEOUT_MIN_SECONDS, TIMEOUT_MAX_SECONDS } from '../../shared/timeout.ts';
@@ -189,14 +189,22 @@ export const resolveConnection = (
 /**
  * Build the transport for a remote command.
  *
- * Node's global `fetch` is passed explicitly rather than relied upon inside the client, which is what
- * keeps the client free to run where there is no global fetch worth using.
+ * The `fetch` is passed explicitly rather than relied upon inside the client, which is what keeps the
+ * client free to run where there is no global fetch worth using. It is Undici's, through the CLI's one
+ * dispatcher (`dispatcher.ts`), so no native timer cuts a slow upload finalization short.
+ *
+ * `headersTimeoutMs` is for tests that must see the native cutoff: it gives this transport its own
+ * dispatcher with that header timer. Nothing else passes it.
  */
-export const transportFor = (config: StoredConfig, timeoutMs?: number): Transport => {
+export const transportFor = (
+  config: StoredConfig,
+  timeoutMs?: number,
+  headersTimeoutMs?: number,
+): Transport => {
   const built = createTransport({
     endpoint: config.endpoint,
     apiKey: config.apiKey,
-    fetch: fetch as unknown as FetchLike,
+    fetch: dispatchedFetch(headersTimeoutMs),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
   });
   if (isTransportRejection(built)) {
