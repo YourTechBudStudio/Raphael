@@ -33,16 +33,16 @@ The result footer and runnable next-page command go to standard error, never
 standard output. Empty-result notes, warnings, hints, prompts and failures also
 go to standard error. Warnings appear in warnings[] on JSON successes as
 {code, message}, plus constructs for markdown_degraded. Codes:
-durability_unconfirmed: login saved the key, but the filesystem did not confirm
-the write is durable. environment_overrides: login saved the key, but
-RAPHAEL_ENDPOINT or RAPHAEL_API_KEY is set: with both, remote commands use them
-instead; with one alone, remote commands refuse to run. environment_still_set:
-logout removed the saved login, but RAPHAEL_ENDPOINT or RAPHAEL_API_KEY is still
-set: with both, remote commands use them; with one alone, remote commands refuse
-to run. version_skew: status found a server of another release that speaks the
-same protocol. markdown_degraded: create or update did not store some Markdown
-as written; constructs lists them by name. Closing a pipe early does not turn a
-completed command into a failure.
+durability_unconfirmed: login saved the key, or file get saved the file, but the
+filesystem did not confirm the write is durable. environment_overrides: login
+saved the key, but RAPHAEL_ENDPOINT or RAPHAEL_API_KEY is set: with both, remote
+commands use them instead; with one alone, remote commands refuse to run.
+environment_still_set: logout removed the saved login, but RAPHAEL_ENDPOINT or
+RAPHAEL_API_KEY is still set: with both, remote commands use them; with one
+alone, remote commands refuse to run. version_skew: status found a server of
+another release that speaks the same protocol. markdown_degraded: create or
+update did not store some Markdown as written; constructs lists them by name.
+Closing a pipe early does not turn a completed command into a failure.
 
 JSON failures leave stdout empty and print exactly one document to stderr:
 {"ok":false,"command":"get","error":{...}}. The only other text stderr can then
@@ -50,11 +50,12 @@ hold is for a person at a terminal: login's prompts, and the note that --body @-
 is reading from one. command is the command as typed (help for every help form),
 or null when none was recognized. error always has code, category, message,
 hint, exitCode, applied and retryable. Optional fields include status, field,
-target, serverMessage, details, and connection {endpoint, source, configFile}
-once a connection was resolved. category is the word for exitCode: failed for 1,
-usage for 2, not_found for 3, conflict for 4, not_configured for 5, retryable
-for 6, outcome_unknown for 7, interrupted for 130 and 143. code is a server code
-or one of this CLI's: usage, cancelled, interrupted, invalid_request,
+target, serverMessage, details, retryUploads (see `raphael help exit-codes`),
+and connection {endpoint, source, configFile} once a connection was resolved.
+category is the word for exitCode: failed for 1, usage for 2, not_found for 3,
+conflict for 4, not_configured for 5, retryable for 6, outcome_unknown for 7,
+interrupted for 130 and 143. code is a server code or one of this CLI's: usage,
+cancelled, interrupted, output_exists, output_failed, invalid_request,
 unexpected, not_configured, unsupported_platform, no_home,
 relative_xdg_config_home, relative_home, directory_unusable,
 directory_uncreatable, file_unusable, file_unreadable, file_too_large,

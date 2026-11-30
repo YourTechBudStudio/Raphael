@@ -1,0 +1,7 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+Give the file to add.
+The change was not sent.
+hint: Run "raphael file add --help" for usage.

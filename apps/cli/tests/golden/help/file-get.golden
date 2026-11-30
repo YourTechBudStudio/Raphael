@@ -1,0 +1,43 @@
+==== exit ====
+0
+==== stdout ====
+Usage: raphael file get <path|id> [--output <path>|-] [--force] [options]
+       raphael file get --id <id> [--output <path>|-] [--force] [options]
+
+Save a stored file's bytes.
+
+Saves into the current directory under the file's original name, made safe to
+write, or to --output. An existing file is never replaced without --force.
+
+The download is written beside the destination under a hidden temporary name and
+moved into place only when complete, so a failure never leaves a partial file at
+the destination.
+
+With --output -, the bytes go to standard output and status to standard error.
+
+Options:
+      --id <id>
+          Address by stable id instead of path.
+      --output <path|->
+          Save here instead, or - for standard output. Cannot be - with --json.
+      --force
+          Replace an existing file at the destination.
+      --json
+          Print the result as one JSON document.
+  -h, --help
+          Show help.
+
+Examples:
+  raphael file get /work/clients/contract.pdf
+  raphael file get 42 --output ./signed.pdf --force
+  raphael file get --id 42 --output -
+
+Prints:
+  Nothing on standard output, unless --output - sends the bytes there. Saved
+  <path> (<size>) goes to standard error. JSON carries `file` with path,
+  fileName, mediaType and sizeBytes.
+
+Next: raphael get --id 42
+
+See also: raphael help addressing
+==== stderr ====

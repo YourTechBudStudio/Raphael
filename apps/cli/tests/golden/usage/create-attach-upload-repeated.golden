@@ -1,0 +1,7 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+--attach-upload: The same file must not be attached twice in one request.
+The change was not sent.
+hint: Run "raphael create --help" for usage.

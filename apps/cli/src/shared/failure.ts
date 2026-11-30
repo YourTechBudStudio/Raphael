@@ -21,7 +21,12 @@
  */
 
 import type { ClientFailure } from '@raphael/client';
-import { API_ERROR_CODES, type ApiErrorCode, type ApiErrorDetails } from '@raphael/contracts';
+import {
+  API_ERROR_CODES,
+  UNLINKED_UPLOAD_RETENTION_MS,
+  type ApiErrorCode,
+  type ApiErrorDetails,
+} from '@raphael/contracts';
 
 import { version } from '../distribution.ts';
 import type { Session } from './command.ts';
@@ -73,8 +78,29 @@ export interface RequestContext {
   readonly checkThen?: string;
   /** Where to look instead when the write would have landed elsewhere, and when that is. */
   readonly checkOtherwise?: { readonly when: string; readonly check: string };
-  /** The failing request was the read made before the change, so the change was never sent. */
+  /**
+   * The failing request prepared the change - the read that pins a revision, or an upload - so the
+   * change itself was never sent.
+   */
   readonly beforeChange?: boolean;
+  /** How each entry of the request's `attach` list was typed: `--attach a.pdf`, `--attach-upload 41`. */
+  readonly attachments?: readonly string[];
+  /**
+   * The uploads this command named or stored, in `attach` order, with the file each came from (the
+   * path as typed) or null for one given with --attach-upload. Offered for reuse only when the change
+   * was refused or never sent; see `retryCandidates`.
+   */
+  readonly retryUploads?: readonly RetryUpload[];
+  /** Set when the failing request was this file's upload. */
+  readonly upload?: { readonly file: string };
+  /** The file `file add` places, as typed, for a refusal of the create that places it. */
+  readonly addedFile?: string;
+}
+
+/** An upload a failed command did not link, which a retry can name with --attach-upload. */
+export interface RetryUpload {
+  readonly id: number;
+  readonly file: string | null;
 }
 
 /** How far a change got. Only printed for a command that writes. */
@@ -102,6 +128,8 @@ export interface Failure {
   readonly stateLine?: string;
   /** What the system said, printed after the layout only with `RAPHAEL_DEBUG=1`, never in JSON. */
   readonly debug?: string;
+  /** Uploads this command did not link, which a retry can reuse; candidates, not guarantees. */
+  readonly retryUploads?: readonly RetryUpload[];
 }
 
 const STATE_LINES: Readonly<Record<ChangeState, string>> = {
@@ -131,6 +159,7 @@ export const renderFailure = (streams: Streams, session: Session, failure: Failu
         retryable: failure.exitCode === EXIT_RETRYABLE,
         ...(failure.serverMessage === undefined ? {} : { serverMessage: failure.serverMessage }),
         ...(failure.details === undefined ? {} : { details: failure.details }),
+        ...(failure.retryUploads === undefined ? {} : { retryUploads: failure.retryUploads }),
         // Which server and which source, once a connection was resolved: the same shape as
         // `status --json`, so an agent can tell "fix the environment" from "log in again".
         ...(session.connection === undefined ? {} : { connection: session.connection }),
@@ -144,6 +173,7 @@ export const renderFailure = (streams: Streams, session: Session, failure: Failu
     ? STATE_LINES[failure.state]
     : (failure.stateLine ?? invocation.stateLine);
   if (stateLine !== undefined) writeLine(streams.err, stateLine);
+  if (failure.retryUploads !== undefined) writeLine(streams.err, retryLine(failure.retryUploads));
   writeLine(streams.err, `hint: ${failure.hint}`);
   if (failure.fromServer) {
     const status = failure.status === undefined ? '' : ` (${failure.status})`;
@@ -153,6 +183,57 @@ export const renderFailure = (streams: Streams, session: Session, failure: Failu
     writeLine(streams.err, `debug: ${forTerminal(failure.debug)}`);
   }
   return failure.exitCode;
+};
+
+/** A whole number of hours, minutes or seconds, as a duration reads in a sentence. */
+export const durationWords = (ms: number): string => {
+  const units = [
+    [3_600_000, 'hour'],
+    [60_000, 'minute'],
+    [1_000, 'second'],
+  ] as const;
+  const [size, unit] = units.find(([length]) => ms % length === 0) ?? [1, 'millisecond'];
+  const count = ms / size;
+  return `${count} ${unit}${count === 1 ? '' : 's'}`;
+};
+
+/**
+ * The retry-candidates line: which uploads this command left unlinked, how to name them, and the
+ * clock that removes them. It promises only that this command linked none of them.
+ */
+const retryLine = (uploads: readonly RetryUpload[]): string => {
+  const named = uploads
+    .map(({ id, file }) => (file === null ? String(id) : `${id} (${forTerminal(file)})`))
+    .join(', ');
+  const flags = uploads.map(({ id }) => `--attach-upload ${id}`).join(' ');
+  const replacing = uploads.some(({ file }) => file !== null) ? ' in place of --attach' : '';
+  return (
+    `Not linked by this command: ${uploads.length === 1 ? 'upload' : 'uploads'} ${named}. ` +
+    `To retry without uploading again, use ${flags}${replacing}. ` +
+    `An upload is removed once it has stayed unlinked for ${durationWords(UNLINKED_UPLOAD_RETENTION_MS)} after it was uploaded.`
+  );
+};
+
+/**
+ * The uploads a failure offers for reuse. Only when the change was refused, or never sent after this
+ * command stored at least one upload: after an unknown outcome the write may have linked them. An
+ * upload the server named as unavailable is left out.
+ */
+const retryCandidates = (
+  failure: ClientFailure,
+  context: RequestContext,
+  state: ChangeState,
+): readonly RetryUpload[] | undefined => {
+  const uploads = context.retryUploads;
+  if (uploads === undefined || uploads.length === 0) return undefined;
+  if (state === 'unknown') return undefined;
+  if (state === 'not_sent' && !uploads.some(({ file }) => file !== null)) return undefined;
+  const unavailable =
+    failure.kind === 'http' && failure.code === 'upload_unavailable'
+      ? failure.details?.index
+      : undefined;
+  const offered = uploads.filter((_, index) => index !== unavailable);
+  return offered.length === 0 ? undefined : offered;
 };
 
 const ADDRESS_CAUSES: ReadonlySet<NonNullable<ClientFailure['cause']>> = new Set([
@@ -276,6 +357,7 @@ export const describeClientFailure = (
   const details: FailureDetails | undefined = mismatch
     ? mismatchDetails(session.diagnosis, failure)
     : failure.details;
+  const retryUploads = retryCandidates(failure, context, state);
   return {
     // A server's answer keeps the server's code; the CLI's own codes name what happened locally.
     code: answered && failure.code !== undefined ? serverCode(failure.code) : worded.code,
@@ -291,6 +373,7 @@ export const describeClientFailure = (
       : {}),
     ...(details === undefined ? {} : { details }),
     ...(failure.diagnostic === undefined ? {} : { debug: failure.diagnostic }),
+    ...(retryUploads === undefined ? {} : { retryUploads }),
     fromServer: answered,
   };
 };

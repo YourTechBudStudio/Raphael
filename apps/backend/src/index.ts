@@ -49,6 +49,7 @@ export {
   ObjectMissing,
   StorageFailure,
   filesDirectoryFor,
+  layer as fileStorageLayer,
   type FileStorageService,
 } from './infrastructure/file-storage/index.ts';
 export {

@@ -13,4 +13,7 @@ resource.file 306: spec.pdf
   tags:        -
   description: -
   metadata:    {}
+  name:        spec.pdf
+  type:        application/pdf
+  size:        2048 bytes
 ==== stderr ====

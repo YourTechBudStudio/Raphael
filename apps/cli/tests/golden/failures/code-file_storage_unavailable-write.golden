@@ -2,7 +2,7 @@
 6
 ==== stdout ====
 ==== stderr ====
-The server's file storage could not complete the request, and nothing was changed.
+The server could not read the stored bytes of /work just now. Nothing was changed.
 Nothing was changed.
-hint: Run the command again in a moment.
+hint: Run the command again in a moment; trying again is safe.
 code: file_storage_unavailable (503)

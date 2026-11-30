@@ -2,4 +2,4 @@
 6
 ==== stdout ====
 ==== stderr ====
-{"ok":false,"command":"get","error":{"code":"file_storage_unavailable","category":"retryable","message":"The server's file storage could not complete the request, and nothing was changed.","hint":"Run the command again in a moment.","exitCode":6,"status":503,"target":{"path":"/work"},"applied":false,"retryable":true,"serverMessage":"The server's sentence for file_storage_unavailable.","connection":{"endpoint":"http://raphael.invalid","source":"saved_login","configFile":"/stub/raphael/config.json"}}}
+{"ok":false,"command":"get","error":{"code":"file_storage_unavailable","category":"retryable","message":"The server could not read the stored bytes of /work just now. Nothing was changed.","hint":"Run the command again in a moment; trying again is safe.","exitCode":6,"status":503,"target":{"path":"/work"},"applied":false,"retryable":true,"serverMessage":"The server's sentence for file_storage_unavailable.","connection":{"endpoint":"http://raphael.invalid","source":"saved_login","configFile":"/stub/raphael/config.json"}}}

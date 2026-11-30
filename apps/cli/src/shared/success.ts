@@ -25,7 +25,7 @@ import { CLIENT_API_KEY_VARIABLE, CLIENT_ENDPOINT_VARIABLE } from './variables.t
  */
 export const WARNING_CODES = {
   durability_unconfirmed:
-    'login saved the key, but the filesystem did not confirm the write is durable.',
+    'login saved the key, or file get saved the file, but the filesystem did not confirm the write is durable.',
   environment_overrides: `login saved the key, but ${CLIENT_ENDPOINT_VARIABLE} or ${CLIENT_API_KEY_VARIABLE} is set: with both, remote commands use them instead; with one alone, remote commands refuse to run.`,
   environment_still_set: `logout removed the saved login, but ${CLIENT_ENDPOINT_VARIABLE} or ${CLIENT_API_KEY_VARIABLE} is still set: with both, remote commands use them; with one alone, remote commands refuse to run.`,
   version_skew: 'status found a server of another release that speaks the same protocol.',

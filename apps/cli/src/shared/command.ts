@@ -96,6 +96,8 @@ export interface CommandContext {
   readonly signal: AbortSignal;
   /** Which standard streams are terminals. Decided from `isTTY` alone; nothing is read to find out. */
   readonly terminal: Terminal;
+  /** The directory relative local paths resolve against: where `file get` saves by default. */
+  readonly cwd: string;
   /**
    * The transport for this command. Called only once arguments are parsed, so argument errors are
    * reported before a credential is read. The same transport on every call.

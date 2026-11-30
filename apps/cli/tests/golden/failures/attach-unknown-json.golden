@@ -1,0 +1,5 @@
+==== exit ====
+7
+==== stdout ====
+==== stderr ====
+{"ok":false,"command":"create","error":{"code":"internal_error","category":"outcome_unknown","message":"The server at http://raphael.invalid (from the saved login at /stub/raphael/config.json) could not complete the request.","hint":"Run \"raphael get /work/spec\" to check whether it was applied before sending it again.","exitCode":7,"status":500,"target":{"path":"/work/spec"},"applied":null,"retryable":false,"serverMessage":"The server's sentence for internal_error.","connection":{"endpoint":"http://raphael.invalid","source":"saved_login","configFile":"/stub/raphael/config.json"}}}

@@ -24,6 +24,15 @@ codes. A code listed nowhere here comes from a newer server, and its exitCode
 still applies. Choose a recovery from exitCode; use the code to tell causes
 apart.
 
+When a create or update with --attach is refused, or stops before sending after
+storing an upload, the failure lists the uploads it did not link: a line on
+stderr, and retryUploads [{id, file}] in JSON, where file is the path as typed
+or null for an --attach-upload id. They are candidates, not promises: an upload
+is removed once it has stayed unlinked for 24 hours after it was uploaded, so
+retry soon with --attach-upload. A candidate that is gone fails
+upload_unavailable; attach that file again with --attach. After exit 7 no
+candidates are listed, because the write may have linked them.
+
 Server codes:
   invalid_input                Exit 2. The server refused a value in the request
                                because a rule refuses it, or could not read the
@@ -74,6 +83,12 @@ Codes from this CLI:
   interrupted                  Exit 130 or 143. SIGINT or SIGTERM stopped the
                                command. After a write was sent, applied is null:
                                read before retrying.
+  output_exists                Exit 2. file get would replace an existing file
+                               without --force. Nothing was written; the
+                               existing file is unchanged.
+  output_failed                Exit 1. file get could not write the downloaded
+                               file, or its standard output failed. No partial
+                               file is left at the destination.
   invalid_request              Exit 2. The request failed the client's own
                                check, so it was not sent.
   unexpected                   Exit 1 or 7. A fault in this CLI. Exit 7 when a

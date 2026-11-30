@@ -1,0 +1,6 @@
+==== exit ====
+1
+==== stdout ====
+==== stderr ====
+Could not save <dir>/nowhere/copy.pdf (ENOENT). Nothing was written there.
+hint: Create the directory first, or choose another path with --output.

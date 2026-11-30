@@ -102,6 +102,9 @@ const ordinal = (position: number): string => {
   return `${position}${suffix}`;
 };
 
+/** Where `create resource.file` points: files are placed from their bytes by `file add`. */
+export const FILE_ADD_FIX = 'Use "raphael file add <parent> <file>".';
+
 export const parseCreateTarget = (
   token: string,
   command: string,
@@ -127,11 +130,13 @@ export const parseCreateTarget = (
         : lower === RESOURCE_TYPE
           ? `A ${RESOURCE_TYPE} needs its kind: did you mean ${listed(qualified, 'or')}?`
           : undefined;
+  // A file is placed from its bytes, by its own command, so a file type points there.
+  const placesFile = lower === `${RESOURCE_TYPE}.file` || lower === 'file';
   const refuse = (): never => {
     throw new UsageError(
       `"${token}" is not something Raphael can create. Give ${listed(CREATE_TARGETS, 'or')}.`,
       command,
-      suggestion,
+      placesFile ? FILE_ADD_FIX : suggestion,
       meant === undefined || token.startsWith('/') ? undefined : { typed: token, suggested: meant },
     );
   };
@@ -218,6 +223,8 @@ export const selectorFrom = (
   positional: string | undefined,
   id: string | undefined,
   command: string,
+  /** A positional that is a positive whole number is an id: `file get 42`. Paths start with `/`. */
+  options: { readonly positionalId?: boolean } = {},
 ): Selector => {
   // An empty `--id=` is refused for what it is before anything is said about having both.
   if (id === '') parseId(id, command);
@@ -228,6 +235,13 @@ export const selectorFrom = (
     );
   }
   if (id !== undefined) return { id: parseId(id, command) };
+  if (
+    positional !== undefined &&
+    options.positionalId === true &&
+    /^[1-9][0-9]*$/u.test(positional)
+  ) {
+    return { id: parseId(positional, command, '<id>') };
+  }
   if (positional !== undefined) {
     validatePath(positional, command, 'path');
     if (positional === ROOT_PATH)
@@ -826,7 +840,7 @@ const SCOPE_COMMANDS: ReadonlySet<string> = new Set(['list', 'search']);
 /** The positional path, alone or numbered among several: `path`, `path (2nd)`. */
 const isPathArgument = (flag: string): boolean => /^path(?: \(\d+\w\w\))?$/u.test(flag);
 
-const validatePath = (raw: string, command: string, flag: string): void => {
+export const validatePath = (raw: string, command: string, flag: string): void => {
   const result = parsePath(raw);
   if (Either.isLeft(result)) {
     // The path it most likely meant: in canonical case, with the leading slash it lacks, or without

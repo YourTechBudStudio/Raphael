@@ -433,7 +433,7 @@ const diagnosed = (
       };
 
 /** Word one client failure. */
-export const clientFailureWording = (failure: ClientFailure, input: WordingInput): Worded => {
+const failureWording = (failure: ClientFailure, input: WordingInput): Worded => {
   const { context, endpoint, command, state, connection, diagnosis } = input;
   const server = where(endpoint, connection);
   const afterWrite = state === 'unknown';
@@ -595,6 +595,29 @@ export const clientFailureWording = (failure: ClientFailure, input: WordingInput
       }
       return serverCodeWording(failure.code as ApiErrorCode, failure.details ?? {}, input);
   }
+};
+
+/**
+ * What a failure says, plus, when the failing request was a file's upload, which file and what became
+ * of the bytes. Uploads come before the one write, so no item changed; one that reached the server is
+ * left unlinked and collected.
+ */
+export const clientFailureWording = (failure: ClientFailure, input: WordingInput): Worded => {
+  const worded = failureWording(failure, input);
+  const upload = input.context.upload;
+  if (upload === undefined) {
+    // `file add` uploaded first: a create that did not land leaves that upload unlinked (R11).
+    return input.context.addedFile === undefined || input.state === 'unknown'
+      ? worded
+      : {
+          ...worded,
+          message: `${worded.message} The uploaded file was not placed; it stays unlinked and is removed automatically.`,
+        };
+  }
+  return {
+    ...worded,
+    message: `${worded.message} This happened while uploading ${forTerminal(upload.file)}; any upload that reached the server stays unlinked and is removed automatically.`,
+  };
 };
 
 const PROXY_CHECK = 'check any proxy in front of the server';
@@ -813,6 +836,10 @@ const SERVER_CODES: Readonly<Record<ApiErrorCode, CodeWording>> = {
 
   slug_conflict: (details, input) => {
     const reason = details.reason;
+    const attached = attachmentFor(input.context, details);
+    if (attached !== undefined || details.field === 'upload') {
+      return takenFileSlug(details, input, attached);
+    }
     return reason === undefined || isReason(SLUG_CONFLICT_REASONS, reason)
       ? takenSlug(details, input)
       : {
@@ -940,24 +967,39 @@ const SERVER_CODES: Readonly<Record<ApiErrorCode, CodeWording>> = {
     hint: 'Run the command again in a moment.',
   }),
 
-  upload_unavailable: () => ({
-    code: 'upload_unavailable',
-    message:
-      'An upload named in the request is not available: it does not exist, is already attached, or has expired.',
-    hint: 'Upload the file again, then run the command again.',
-  }),
+  upload_unavailable: (details, { context }) => {
+    const attached = attachmentFor(context, details);
+    const what = attached === undefined ? 'An upload named in the request' : forTerminal(attached);
+    const id = attached?.startsWith('--attach-upload ') === true ? attached.slice(16) : undefined;
+    return {
+      code: 'upload_unavailable',
+      message: `${what} is not available: it does not exist, is already attached, or has been removed after staying unlinked.`,
+      hint:
+        id === undefined
+          ? 'Upload the file again, then run the command again.'
+          : `Attach that file again with --attach <file> in place of --attach-upload ${id}.`,
+      ...(attached === undefined ? {} : { field: attached.split(' ')[0] }),
+    };
+  },
 
-  file_missing: () => ({
+  file_missing: (_details, { context }) => ({
     code: 'file_missing',
-    message: "The file exists, but its bytes are not in the server's current storage.",
-    hint: "Check the server's storage configuration.",
+    message: `${context.subject === undefined ? 'The file' : label(context.subject)} exists, but its bytes are not in the server's current storage.`,
+    hint: "Check the server's storage configuration: it may have changed since the file was stored.",
   }),
 
-  file_storage_unavailable: () => ({
-    code: 'file_storage_unavailable',
-    message: "The server's file storage could not complete the request, and nothing was changed.",
-    hint: 'Run the command again in a moment.',
-  }),
+  file_storage_unavailable: (_details, { context }) =>
+    context.upload !== undefined
+      ? {
+          code: 'file_storage_unavailable',
+          message: "The server's file storage failed, so nothing was stored.",
+          hint: 'Run the command again in a moment; trying again is safe.',
+        }
+      : {
+          code: 'file_storage_unavailable',
+          message: `The server could not read the stored bytes of ${context.subject === undefined ? 'the file' : label(context.subject)} just now. Nothing was changed.`,
+          hint: 'Run the command again in a moment; trying again is safe.',
+        },
 
   internal_error: (_details, { endpoint, connection, context, state }) => ({
     code: 'internal_error',
@@ -1020,6 +1062,40 @@ const notRaphael = ({ endpoint, connection }: WordingInput): Worded => ({
   message: `${capitalized(where(endpoint, connection))} has no Raphael API at that address.`,
   hint: addressHint(connection, endpoint),
 });
+
+/** The flag occurrence an `attach` entry was typed as, when the refusal names one. */
+const attachmentFor = (context: RequestContext, details: ApiErrorDetails): string | undefined =>
+  details.field === 'attach' && details.index !== undefined
+    ? context.attachments?.[details.index]
+    : undefined;
+
+/**
+ * A file whose name gives an address its new parent already holds: an attachment, or `file add`.
+ * The server derives the slug from the name, so the fix is another name or another place.
+ */
+const takenFileSlug = (
+  details: ApiErrorDetails,
+  { context }: WordingInput,
+  attached: string | undefined,
+): Worded => {
+  const holder = holderOf(details);
+  const file =
+    attached !== undefined
+      ? forTerminal(attached)
+      : context.addedFile === undefined
+        ? 'The file'
+        : forTerminal(context.addedFile);
+  const inside = context.parent === undefined ? 'there' : `in ${label(context.parent)}`;
+  return {
+    code: 'slug_conflict',
+    message: `${file}: its name gives an address already taken ${attached === undefined ? inside : 'in the note'}${holder === undefined ? '' : ` by ${holder}`}.`,
+    hint:
+      details.blocking === undefined
+        ? 'Rename the file, or place it somewhere else.'
+        : `${run(`raphael get --id ${details.blocking.id}`)} to see what holds it, or rename the file.`,
+    ...(attached === undefined ? {} : { field: attached.split(' ')[0] }),
+  };
+};
 
 const holderOf = (details: ApiErrorDetails): string | undefined =>
   details.blocking === undefined

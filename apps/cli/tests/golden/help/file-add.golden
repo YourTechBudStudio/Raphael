@@ -1,0 +1,45 @@
+==== exit ====
+0
+==== stdout ====
+Usage: raphael file add <parent> <file> [options]
+       raphael file add --parent-id <id> <file> [options]
+
+Upload a local file into an area, project or note.
+
+The file's name becomes its title and its slug; rename it afterwards with
+`raphael update`. Its body cannot be edited.
+
+The file is uploaded first, then placed. If placing it is refused, the upload is
+left unlinked and removed automatically; run the command again to upload it
+again.
+
+Options:
+      --parent-id <id>
+          Parent id instead of a parent path.
+      --description <text>
+          Description, at most 4000 characters.
+      --tag <tag>
+          Repeat for each tag; at most 25 tags of 50 characters. Commas are
+          refused. Repeatable.
+      --metadata <json|@file>
+          JSON object set once at create. @- is refused.
+      --return-format <format>
+          Returned body: markdown or tiptap. Requires --json. Default: markdown.
+      --json
+          Print the result as one JSON document.
+  -h, --help
+          Show help.
+
+Examples:
+  raphael file add /work/clients ./contract.pdf
+  raphael file add /work/raphael/spec ./diagram.png --tag design
+  raphael file add --parent-id 42 ./contract.pdf --json
+
+Prints:
+  The placed file with its id, path, revision, name, media type and size. JSON
+  carries `entity`.
+
+Next: raphael file get --id 42
+
+See also: raphael help addressing; raphael help content
+==== stderr ====

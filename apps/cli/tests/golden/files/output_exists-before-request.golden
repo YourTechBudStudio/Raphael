@@ -1,0 +1,6 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+mine.pdf already exists, and file get does not replace a file without --force.
+hint: Run "raphael file get /work/report.pdf --output mine.pdf --force" to replace it, or choose another path with --output.

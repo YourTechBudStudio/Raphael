@@ -1,0 +1,7 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+--attach and --attach-upload place files in a note; area cannot hold them here.
+The change was not sent.
+hint: To place a file in an area or project, use "raphael file add <parent> <file>".

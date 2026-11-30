@@ -12,7 +12,14 @@ import { COMMAND_DEFINITIONS, REMOTE_COMMAND_NAMES } from '../src/main.ts';
 import { runLogin } from '../src/modules/connection/login.ts';
 import { parseServeArgs } from '../src/modules/server/serve.ts';
 import { newSession } from '../src/shared/command.ts';
-import { errorResponse, runCli, STUB_ENDPOINT, STUB_KEY, stubServer } from './support/cli.ts';
+import {
+  errorResponse,
+  runCli,
+  STUB_ENDPOINT,
+  STUB_KEY,
+  stubServer,
+  byteCollector,
+} from './support/cli.ts';
 import { goldenSurface } from './support/golden.ts';
 
 const help = goldenSurface('help');
@@ -163,6 +170,10 @@ describe('structured help examples', () => {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'raphael-examples-')));
   writeFileSync(join(directory, 'note.md'), '# A note\n');
   writeFileSync(join(directory, 'contracts.md'), '# Contracts\n');
+  // The local files the examples attach and add.
+  for (const name of ['spec.pdf', 'diagram.png', 'contract.pdf']) {
+    writeFileSync(join(directory, name), 'bytes\n');
+  }
   const previous = process.cwd();
   const stdin = Object.getOwnPropertyDescriptor(process, 'stdin');
 
@@ -208,6 +219,7 @@ describe('structured help examples', () => {
               err: (text) => {
                 output += text;
               },
+              bytes: byteCollector().bytes,
             },
             session: newSession({ command: 'login', writes: true, json: argv.includes('--json') }),
             prompter: () => ({
@@ -224,7 +236,11 @@ describe('structured help examples', () => {
           assert.equal(code, 0, output);
           assert.equal(server.requests.length, 1);
         } else if (
-          REMOTE_COMMAND_NAMES.includes(argv[0] as (typeof REMOTE_COMMAND_NAMES)[number])
+          [argv[0], argv.slice(0, 2).join(' ')].some(
+            (name) =>
+              REMOTE_COMMAND_NAMES.includes(name as (typeof REMOTE_COMMAND_NAMES)[number]) &&
+              !argv.includes('--help'),
+          )
         ) {
           const server = stubServer(() => errorResponse(503, 'storage_busy', 'Busy.'));
           const ran = await runCli(argv, { connect: server.connect });

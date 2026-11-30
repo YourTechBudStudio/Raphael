@@ -1,0 +1,6 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+Give either a path or --id, not both. Got "/work/a.pdf" and --id 4.
+hint: Run "raphael file get --help" for usage.

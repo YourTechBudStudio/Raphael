@@ -1,0 +1,26 @@
+==== exit ====
+0
+==== stdout ====
+Usage: raphael file <subcommand> [options]
+
+Place local files in Raphael and save stored ones.
+
+Use `raphael file add` to place a file in an area, project or note, and
+`raphael file get` to save one. To attach files while creating or updating a
+note, use --attach.
+
+Options:
+  -h, --help
+          Show help.
+
+Examples:
+  raphael file add --help
+  raphael file get --help
+
+Prints:
+  Help for the file commands.
+
+Next: raphael file add --help
+
+See also: raphael help content
+==== stderr ====

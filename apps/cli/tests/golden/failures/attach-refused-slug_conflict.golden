@@ -1,0 +1,9 @@
+==== exit ====
+4
+==== stdout ====
+==== stderr ====
+/work/spec is already taken.
+Nothing was changed.
+Not linked by this command: uploads 41 (a.pdf), 42 (b.pdf). To retry without uploading again, use --attach-upload 41 --attach-upload 42 in place of --attach. An upload is removed once it has stayed unlinked for 24 hours after it was uploaded.
+hint: Run "raphael get /work/spec" to see what holds it; it may be this same item, created by an earlier attempt. If not, choose another slug.
+code: slug_conflict (409)

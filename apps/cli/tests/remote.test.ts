@@ -1,14 +1,28 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { ApiCredential, serve, silentLogger } from '@raphael/backend';
-import { createTransport, type FetchLike, type Transport } from '@raphael/client';
+import {
+  ApiCredential,
+  collectUnlinkedFiles,
+  fileStorageLayer,
+  filesDirectoryFor,
+  layer as databaseLayer,
+  serve,
+  silentLogger,
+} from '@raphael/backend';
+import {
+  createTransport,
+  isTransportRejection,
+  type FetchLike,
+  type Transport,
+} from '@raphael/client';
 import { update as updateDirect } from '@raphael/client/nodes';
+import { UNLINKED_UPLOAD_RETENTION_MS } from '@raphael/contracts';
 import { PROTOCOL_VERSION } from '@raphael/contracts/connection';
 import {
   decodeAddFavoriteResponse,
@@ -17,13 +31,15 @@ import {
   decodeMoveResponse,
   decodeUpdateResponse,
 } from '@raphael/contracts/nodes';
-import { Effect, Either, Exit, Scope } from 'effect';
+import { Clock, Effect, Either, Exit, Layer, Scope } from 'effect';
 
 import { version } from '../src/distribution.ts';
 import { invocationOf, run as runCli } from '../src/main.ts';
+import { dispatchedFetch } from '../src/modules/connection/dispatcher.ts';
 import { runLogin } from '../src/modules/connection/login.ts';
 import { connectFrom } from '../src/modules/connection/remote.ts';
-import { newSession } from '../src/shared/command.ts';
+import { newSession, type Connected } from '../src/shared/command.ts';
+import { byteCollector } from './support/cli.ts';
 import { assertErrorDocument, assertRefusal } from './support/golden.ts';
 
 /**
@@ -143,6 +159,7 @@ const run = async (
       err: (text) => {
         stderr += text;
       },
+      bytes: byteCollector().bytes,
     },
     environment,
     platform: process.platform,
@@ -754,6 +771,7 @@ describe('connecting', () => {
         err: () => {
           throw new Error('a successful login writes nothing to stderr');
         },
+        bytes: byteCollector().bytes,
       },
       // Driven directly rather than through the terminal prompter: this is about the reported
       // identifier, and a real prompt would need a TTY that an automated check does not have.
@@ -2587,5 +2605,463 @@ describe('favorites', () => {
     const extra = await run(['unfavorite', '/work/a', '/work/b']);
     assert.equal(extra.code, 2);
     assert.match(extra.stderr, /unfavorite takes one path, or --id\./);
+  });
+});
+
+describe('files', () => {
+  /** Local files to send, at absolute paths so the working directory does not matter. */
+  const local = temporary('raphael-cli-local-');
+  const localFile = (name: string, content: string | Buffer = `${name}\n`): string => {
+    const path = join(local, name);
+    writeFileSync(path, content);
+    return path;
+  };
+  const A = localFile('a.pdf', 'first file\n');
+  const B = localFile('b.png', 'second file\n');
+  const C = localFile('c.txt', 'third file\n');
+
+  /**
+   * A connection that records each request's route and can stand in for a network that fails on
+   * one of them. It is handed to the CLI through `connect`, so every request still goes through the
+   * CLI's own observed transport, and the requests are real ones to the real server.
+   */
+  const recording = (
+    options: {
+      readonly endpoint?: string;
+      /** For a route, what the network does instead of handing back the server's answer. */
+      readonly lose?: string;
+    } = {},
+  ) => {
+    const routes: string[] = [];
+    const base = options.endpoint ?? endpoint;
+    const real = dispatchedFetch();
+    const fetch: FetchLike = async (url, init) => {
+      const route = new URL(url).pathname;
+      routes.push(route);
+      if (route !== options.lose) return real(url, init);
+      // The server answers, and the answer never arrives: the write may have committed.
+      const answered = await real(url, init);
+      await answered.arrayBuffer();
+      throw new TypeError('fetch failed', {
+        cause: Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }),
+      });
+    };
+    const transport = createTransport({ endpoint: base, apiKey: KEY, fetch });
+    if (isTransportRejection(transport)) throw new Error(transport.message);
+    return {
+      routes,
+      run: (args: readonly string[]): Promise<Ran> =>
+        runVia(args, {
+          transport,
+          connection: { endpoint: base, source: 'environment', configFile: null },
+        }),
+    };
+  };
+
+  const runVia = async (args: readonly string[], connected: Connected): Promise<Ran> => {
+    let stdout = '';
+    let stderr = '';
+    const code = await runCli(args, {
+      streams: {
+        out: (text) => {
+          stdout += text;
+        },
+        err: (text) => {
+          stderr += text;
+        },
+        bytes: byteCollector().bytes,
+      },
+      environment: {},
+      platform: process.platform,
+      cwd: local,
+      onSignal: () => () => {},
+      exit: () => {
+        throw new Error('Remote commands must return their exit code');
+      },
+      terminal: { stdin: false, stdout: false },
+      connect: () => connected,
+    });
+    return { code, stdout, stderr };
+  };
+
+  const errorOf = (ran: Ran): any => (JSON.parse(ran.stderr) as { error: unknown }).error;
+  const UPLOAD = '/api/files/upload';
+  const CREATE = '/api/nodes/create';
+
+  /** Open descriptors of this process: what a command must leave as it found. */
+  const openDescriptors = (): number => readdirSync('/dev/fd').length;
+
+  describe('AC2: one create with attachments, and a retry that reuses the uploads', () => {
+    let candidates: { id: number; file: string | null }[] = [];
+
+    it('sends two uploads and one create, and reports both uploads when the create is refused', async () => {
+      assert.equal(
+        (await run(['create', 'resource.note', '/work/ac2-taken', '--title', 'Taken'])).code,
+        0,
+      );
+      const text = recording();
+      const refused = await text.run([
+        'create',
+        'resource.note',
+        '/work/ac2-taken',
+        '--attach',
+        A,
+        '--attach',
+        B,
+      ]);
+      assert.equal(refused.code, 4, refused.stderr);
+      assert.deepEqual(text.routes, [UPLOAD, UPLOAD, CREATE]);
+      assert.match(refused.stderr, /^Nothing was changed\.$/m);
+      const line = refused.stderr
+        .split('\n')
+        .find((row) => row.startsWith('Not linked by this command:'));
+      assert.ok(line !== undefined, refused.stderr);
+      assert.match(
+        line,
+        /To retry without uploading again, use --attach-upload \d+ --attach-upload \d+ in place of --attach\./,
+      );
+      assert.match(line, /removed once it has stayed unlinked for 24 hours/);
+
+      const machine = recording();
+      const asJson = await machine.run([
+        'create',
+        'resource.note',
+        '/work/ac2-taken',
+        '--attach',
+        A,
+        '--attach',
+        B,
+        '--json',
+      ]);
+      assert.equal(asJson.code, 4);
+      assert.deepEqual(machine.routes, [UPLOAD, UPLOAD, CREATE]);
+      const error = errorOf(asJson);
+      assert.equal(error.code, 'slug_conflict');
+      assert.equal(error.applied, false);
+      assert.deepEqual(
+        error.retryUploads.map((entry: { file: string }) => entry.file),
+        [A, B],
+      );
+      candidates = error.retryUploads;
+    });
+
+    it('retries with only --attach-upload: exactly one request, the create, and no title', async () => {
+      const retry = recording();
+      const ran = await retry.run([
+        'create',
+        'resource.note',
+        '/work/ac2-free',
+        ...candidates.flatMap(({ id }) => ['--attach-upload', String(id)]),
+        '--json',
+      ]);
+      assert.equal(ran.code, 0, ran.stderr);
+      assert.deepEqual(retry.routes, [CREATE]);
+      const { entity } = jsonOf(ran);
+      assert.equal(entity.title, 'ac2-free', 'named after its slug');
+      assert.deepEqual(
+        entity.attachments.map((file: any) => file.file.fileName),
+        ['a.pdf', 'b.png'],
+      );
+
+      const text = await run(['get', '/work/ac2-free']);
+      assert.match(text.stdout, /^ {2}files: +\d+ \(a\.pdf\), \d+ \(b\.png\)$/m);
+    });
+
+    it('offers no uploads when the reply to the create is lost', async () => {
+      const lossy = recording({ lose: CREATE });
+      const ran = await lossy.run([
+        'create',
+        'resource.note',
+        '/work/ac2-lost',
+        '--attach',
+        A,
+        '--json',
+      ]);
+      assert.equal(ran.code, 7, ran.stderr);
+      assert.deepEqual(lossy.routes, [UPLOAD, CREATE]);
+      const error = errorOf(ran);
+      assert.equal(error.applied, null);
+      assert.equal('retryUploads' in error, false);
+      const text = await recording({ lose: CREATE }).run([
+        'create',
+        'resource.note',
+        '/work/ac2-lost-text',
+        '--attach',
+        A,
+      ]);
+      assert.equal(text.code, 7);
+      assert.match(text.stderr, /^The change may or may not have been applied\.$/m);
+      assert.doesNotMatch(text.stderr, /Not linked by this command/);
+    });
+
+    it('maps each attach index to the flag as typed, --attach-upload first whatever the order', async () => {
+      // The first candidate is linked now, so naming it again is refused as unavailable.
+      const linked = candidates[0]?.id;
+      const mixed = recording();
+      const ran = await mixed.run([
+        'create',
+        'resource.note',
+        '/work/ac2-mixed',
+        '--attach',
+        C,
+        '--attach-upload',
+        String(linked),
+        '--json',
+      ]);
+      assert.equal(ran.code, 4, ran.stderr);
+      assert.deepEqual(mixed.routes, [UPLOAD, CREATE]);
+      const error = errorOf(ran);
+      assert.equal(error.code, 'upload_unavailable');
+      assert.deepEqual(error.details, { field: 'attach', index: 0 });
+      assert.equal(error.message.startsWith(`--attach-upload ${linked} is not available`), true);
+      assert.equal(error.field, '--attach-upload');
+      // The new upload of c.txt is offered; the unavailable one is not.
+      assert.deepEqual(
+        error.retryUploads.map((entry: { file: string }) => entry.file),
+        [C],
+      );
+    });
+  });
+
+  describe('AC2: a candidate collected meanwhile', () => {
+    const data = temporary('raphael-cli-collect-');
+    const databasePath = join(data, 'raphael.sqlite');
+    let own: { scope: Scope.CloseableScope; endpoint: string } | undefined;
+
+    const start = async (): Promise<void> => {
+      const scopeOf = Effect.runSync(Scope.make());
+      const running = await Effect.runPromise(
+        Scope.extend(
+          serve({
+            options: {
+              server: { host: '127.0.0.1', port: 0 },
+              database: { databasePath },
+              storage: { backend: 'disk' },
+            },
+            credential: ApiCredential.fromKey(KEY),
+            release: version(),
+            logger: silentLogger,
+          }),
+          scopeOf,
+        ),
+      );
+      own = { scope: scopeOf, endpoint: `http://127.0.0.1:${running.port}` };
+    };
+    const stop = async (): Promise<void> => {
+      if (own !== undefined) await Effect.runPromise(Scope.close(own.scope, Exit.void));
+      own = undefined;
+    };
+    after(stop);
+
+    it('fails upload_unavailable naming its --attach-upload once collection removed it', async () => {
+      await start();
+      const first = recording({ endpoint: own?.endpoint ?? '' });
+      assert.equal(
+        (await first.run(['create', 'resource.note', '/work/kept', '--title', 'Kept'])).code,
+        0,
+      );
+      const refused = await first.run([
+        'create',
+        'resource.note',
+        '/work/kept',
+        '--attach',
+        A,
+        '--attach',
+        B,
+        '--json',
+      ]);
+      assert.equal(refused.code, 4, refused.stderr);
+      const [one, two] = errorOf(refused).retryUploads as { id: number }[];
+      assert.ok(one !== undefined && two !== undefined);
+      const objects = readdirSync(filesDirectoryFor(databasePath));
+      assert.equal(objects.length, 2);
+
+      // The server holds its database exclusively, so collection runs between two of its lives:
+      // the real mark, remove and delete, under a clock past the retention period.
+      await stop();
+      const later: Clock.Clock = {
+        ...Clock.make(),
+        unsafeCurrentTimeMillis: () => Date.now() + UNLINKED_UPLOAD_RETENTION_MS + 60_000,
+        currentTimeMillis: Effect.sync(() => Date.now() + UNLINKED_UPLOAD_RETENTION_MS + 60_000),
+      };
+      const report = await Effect.runPromise(
+        Effect.withClock(
+          collectUnlinkedFiles(() => Effect.void),
+          later,
+        ).pipe(
+          Effect.provide(
+            Layer.merge(
+              databaseLayer({ databasePath }),
+              fileStorageLayer({ backend: 'disk' }, databasePath, undefined),
+            ),
+          ),
+          Effect.scoped,
+        ),
+      );
+      assert.equal(report.removed, 2);
+      assert.deepEqual(readdirSync(filesDirectoryFor(databasePath)), []);
+
+      await start();
+      const retry = recording({ endpoint: own?.endpoint ?? '' });
+      const ran = await retry.run([
+        'create',
+        'resource.note',
+        '/work/kept-retry',
+        '--attach-upload',
+        String(one.id),
+        '--attach-upload',
+        String(two.id),
+        '--json',
+      ]);
+      assert.equal(ran.code, 4, ran.stderr);
+      assert.deepEqual(retry.routes, [CREATE]);
+      const error = errorOf(ran);
+      assert.equal(error.code, 'upload_unavailable');
+      assert.equal(error.field, '--attach-upload');
+      assert.match(error.message, new RegExp(`^--attach-upload ${one.id} is not available`));
+      assert.match(error.hint, /--attach <file>/);
+    });
+  });
+
+  describe('AC3: update attaches and removes under the revision rules', () => {
+    it('attaches and removes without --revision, pinning the one it reads', async () => {
+      const note = jsonOf(
+        await run(['create', 'resource.note', '/work/ac3', '--title', 'AC3', '--json']),
+      ).entity;
+      const attached = await run(['update', '/work/ac3', '--attach', A, '--attach', C, '--json']);
+      assert.equal(attached.code, 0, attached.stderr);
+      const afterAttach = jsonOf(attached).entity;
+      assert.equal(afterAttach.revision, note.revision + 1);
+      assert.equal(afterAttach.attachments.length, 2);
+
+      const [first] = afterAttach.attachments;
+      const removed = await run([
+        'update',
+        '/work/ac3',
+        '--remove-attachment',
+        String(first.id),
+        '--json',
+      ]);
+      assert.equal(removed.code, 0, removed.stderr);
+      const afterRemove = jsonOf(removed).entity;
+      assert.equal(afterRemove.revision, afterAttach.revision + 1);
+      assert.deepEqual(
+        afterRemove.attachments.map((file: any) => file.id),
+        [afterAttach.attachments[1].id],
+      );
+      const file = jsonOf(await run(['get', '--id', String(first.id), '--json'])).entity;
+      assert.equal(file.archived, true);
+    });
+
+    it('attaches and removes with the --revision read, and refuses a stale one with exit 4', async () => {
+      const note = jsonOf(
+        await run(['create', 'resource.note', '/work/ac3-rev', '--title', 'Rev', '--json']),
+      ).entity;
+      const attached = await run([
+        'update',
+        '/work/ac3-rev',
+        '--attach',
+        B,
+        '--revision',
+        String(note.revision),
+        '--json',
+      ]);
+      assert.equal(attached.code, 0, attached.stderr);
+      const current = jsonOf(attached).entity;
+      const fileId = current.attachments[0].id;
+      const both = await run([
+        'update',
+        '/work/ac3-rev',
+        '--attach',
+        C,
+        '--remove-attachment',
+        String(fileId),
+        '--revision',
+        String(current.revision),
+        '--json',
+      ]);
+      assert.equal(both.code, 0, both.stderr);
+      assert.equal(jsonOf(both).entity.revision, current.revision + 1);
+
+      const descriptors = openDescriptors();
+      const stale = await run([
+        'update',
+        '/work/ac3-rev',
+        '--attach',
+        A,
+        '--revision',
+        String(note.revision),
+        '--json',
+      ]);
+      assert.equal(stale.code, 4, stale.stderr);
+      const error = errorOf(stale);
+      assert.equal(error.code, 'revision_conflict');
+      assert.equal(error.applied, false);
+      // The upload was stored before the refused update, so it is offered for reuse.
+      assert.deepEqual(
+        error.retryUploads.map((entry: { file: string }) => entry.file),
+        [A],
+      );
+      assert.equal(openDescriptors(), descriptors, 'every file handle was closed');
+    });
+  });
+
+  it('closes every opened file when a later --attach cannot be opened, before any request', async () => {
+    const descriptors = openDescriptors();
+    const none = recording();
+    const ran = await none.run([
+      'create',
+      'resource.note',
+      '/work/never',
+      '--attach',
+      A,
+      '--attach',
+      B,
+      '--attach',
+      join(local, 'missing.pdf'),
+    ]);
+    assert.equal(ran.code, 2);
+    assert.match(ran.stderr, /^--attach .*missing\.pdf: the file does not exist\.$/m);
+    assert.deepEqual(none.routes, []);
+    assert.equal(openDescriptors(), descriptors);
+  });
+
+  describe('file add', () => {
+    it('places a file in an area, a project and a note, named after the file', async () => {
+      assert.equal(
+        (await run(['create', 'project', '/work/fadd-project', '--title', 'P'])).code,
+        0,
+      );
+      assert.equal(
+        (await run(['create', 'resource.note', '/work/fadd-note', '--title', 'N'])).code,
+        0,
+      );
+      for (const parent of ['/work', '/work/fadd-project', '/work/fadd-note']) {
+        const file = localFile(`report-${parent.split('/').at(-1)}.pdf`, 'pdf bytes');
+        const ran = await run(['file', 'add', parent, file]);
+        assert.equal(ran.code, 0, ran.stderr);
+        assert.match(ran.stdout, /^Created resource\.file \d+: report-.*\.pdf$/m);
+        assert.match(ran.stdout, /^ {2}type: +application\/pdf$/m);
+        assert.match(ran.stdout, /^ {2}size: +9 bytes$/m);
+      }
+      const byId = jsonOf(await run(['get', '/work/fadd-project', '--json'])).entity;
+      const placed = await run(['file', 'add', '--parent-id', String(byId.id), C, '--json']);
+      assert.equal(placed.code, 0, placed.stderr);
+      assert.equal(jsonOf(placed).entity.path, '/work/fadd-project/c.txt');
+    });
+
+    it('is refused at the top level and under a file, with nothing placed', async () => {
+      const top = await run(['file', 'add', '/', A, '--json']);
+      assert.equal(top.code, 4, top.stderr);
+      assert.equal(errorOf(top).code, 'invalid_parent');
+      assert.equal(errorOf(top).applied, false);
+      const file = jsonOf(
+        await run(['file', 'add', '/work', localFile('holder.txt'), '--json']),
+      ).entity;
+      const under = await run(['file', 'add', file.path, B]);
+      assert.equal(under.code, 4, under.stderr);
+      assert.match(under.stderr, /it stays unlinked and is removed automatically/);
+      assert.match(under.stderr, /^Nothing was changed\.$/m);
+    });
   });
 });

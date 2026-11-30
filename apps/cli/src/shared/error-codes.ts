@@ -69,6 +69,18 @@ export const CLI_ERROR_CODES = {
     meaning:
       'SIGINT or SIGTERM stopped the command. After a write was sent, applied is null: read before retrying.',
   },
+  output_exists: {
+    source: 'command',
+    exits: [EXIT_USAGE],
+    meaning:
+      'file get would replace an existing file without --force. Nothing was written; the existing file is unchanged.',
+  },
+  output_failed: {
+    source: 'command',
+    exits: [EXIT_FAILURE],
+    meaning:
+      'file get could not write the downloaded file, or its standard output failed. No partial file is left at the destination.',
+  },
   invalid_request: {
     source: 'command',
     exits: [EXIT_USAGE],

@@ -22,6 +22,7 @@ import { PROTOCOL_VERSION } from '@raphael/contracts/connection';
 
 import { version } from '../src/distribution.ts';
 import type { Ran } from './support/cli.ts';
+import { byteCollector } from './support/cli.ts';
 import { goldenSurface } from './support/golden.ts';
 
 /**
@@ -687,7 +688,11 @@ describe('startup failure goldens', () => {
     ] as const) {
       let stderr = '';
       const exitCode = renderFailure(
-        { out: () => assert.fail('nothing on stdout'), err: (text) => (stderr += text) },
+        {
+          out: () => assert.fail('nothing on stdout'),
+          err: (text) => (stderr += text),
+          bytes: byteCollector().bytes,
+        },
         newSession({ command: 'server serve', json: false, writes: false }),
         startupFailure({
           stage: 'storage',
@@ -833,7 +838,11 @@ describe('startup failure goldens', () => {
     for (const [name, stage, code, cause] of cases) {
       let stderr = '';
       const exitCode = renderFailure(
-        { out: () => assert.fail('nothing on stdout'), err: (text) => (stderr += text) },
+        {
+          out: () => assert.fail('nothing on stdout'),
+          err: (text) => (stderr += text),
+          bytes: byteCollector().bytes,
+        },
         newSession({ command: 'server serve', json: false, writes: false }),
         startupFailure({ stage, code, cause, ...at }),
       );
@@ -962,7 +971,11 @@ describe('startup failure goldens', () => {
     const { newSession } = await import('../src/shared/command.ts');
     let stderr = '';
     const exitCode = renderFailure(
-      { out: () => assert.fail('nothing on stdout'), err: (text) => (stderr += text) },
+      {
+        out: () => assert.fail('nothing on stdout'),
+        err: (text) => (stderr += text),
+        bytes: byteCollector().bytes,
+      },
       newSession({ command: 'server serve', json: false, writes: false }),
       START_FAILED,
     );

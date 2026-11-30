@@ -1,0 +1,6 @@
+==== exit ====
+0
+==== stdout ====
+==== stderr ====
+warning: Saved <dir>/report.pdf, but the filesystem did not confirm the write is durable. If this machine loses power soon, run "raphael file get" again.
+Saved <dir>/report.pdf (16 bytes).

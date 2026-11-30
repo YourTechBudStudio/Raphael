@@ -1,0 +1,5 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+{"ok":false,"command":"file get","error":{"code":"output_exists","category":"usage","message":"mine.pdf already exists, and file get does not replace a file without --force.","hint":"Run \"raphael file get /work/report.pdf --output mine.pdf --json --force\" to replace it, or choose another path with --output.","exitCode":2,"field":"--output","applied":false,"retryable":false}}

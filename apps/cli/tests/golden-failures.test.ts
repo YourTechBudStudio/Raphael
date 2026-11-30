@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { after, describe, it } from 'node:test';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
 
 import type { ClientFailure } from '@raphael/client';
 import {
@@ -1042,5 +1045,195 @@ describe('address hints name the address the CLI knows', () => {
       },
     );
     assert.equal(worded.hint, 'Set RAPHAEL_ENDPOINT to http://127.0.0.1:3105.');
+  });
+});
+
+describe('files, named as typed', () => {
+  // Local files to attach and add, named relative to the working directory as a person types them.
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'raphael-failure-files-')));
+  for (const name of ['a.pdf', 'b.pdf']) writeFileSync(join(directory, name), `${name}\n`);
+  const previous = process.cwd();
+  before(() => process.chdir(directory));
+  after(() => {
+    process.chdir(previous);
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const json = (status: number, body: unknown): Response =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  /** Each upload succeeds with the next id from 41, unless `failUpload` names its 1-based turn. */
+  const filesServer = (
+    respond: (request: StubRequest) => Response | Promise<never>,
+    failUpload?: { readonly turn: number; readonly respond: () => Response },
+  ) => {
+    let turn = 0;
+    return (argv: readonly string[]) => {
+      const server = stubServer((request) => {
+        const path = new URL(request.url).pathname;
+        if (path === '/api/files/upload') {
+          turn += 1;
+          if (failUpload !== undefined && failUpload.turn === turn) return failUpload.respond();
+          return json(201, {
+            upload: {
+              id: 40 + turn,
+              fileName: 'a.pdf',
+              mediaType: 'application/pdf',
+              sizeBytes: 6,
+            },
+          });
+        }
+        if (path === '/api/nodes/get' && argv[0] !== 'get') return json(200, { entity: ENTITY });
+        return respond(request);
+      });
+      turn = 0;
+      return runCli(argv, { connect: server.connect });
+    };
+  };
+
+  /** As `pinBoth`, for commands typed as two words. */
+  const pinFile = async (
+    name: string,
+    argv: readonly string[],
+    command: string,
+    run: (argv: readonly string[]) => Promise<Ran>,
+  ): Promise<Ran> => {
+    const text = await run(argv);
+    const asJson = await run(withJson(argv));
+    assert.equal(text.stdout, '');
+    assert.equal(text.code, asJson.code);
+    assertErrorDocument(asJson, { exit: asJson.code ?? -1, command });
+    failures.expectRun(name, text);
+    failures.expectRun(`${name}-json`, asJson);
+    return asJson;
+  };
+
+  const retryUploadsOf = (ran: Ran): unknown =>
+    (JSON.parse(ran.stderr) as { error: { retryUploads?: unknown } }).error.retryUploads;
+
+  it('lists both uploads as retry candidates after a refused create', async () => {
+    const ran = await pinFile(
+      'attach-refused-slug_conflict',
+      ['create', 'resource.note', '/work/spec', '--attach', 'a.pdf', '--attach', 'b.pdf'],
+      'create',
+      filesServer(errorWith('slug_conflict', { field: 'slug', reason: 'sibling' })),
+    );
+    assert.deepEqual(retryUploadsOf(ran), [
+      { id: 41, file: 'a.pdf' },
+      { id: 42, file: 'b.pdf' },
+    ]);
+  });
+
+  it('names the --attach-upload that is no longer available, and offers the rest', async () => {
+    const ran = await pinFile(
+      'attach-upload_unavailable',
+      ['create', 'resource.note', '/work/spec', '--attach-upload', '7', '--attach', 'a.pdf'],
+      'create',
+      filesServer(errorWith('upload_unavailable', { field: 'attach', index: 0 })),
+    );
+    assert.deepEqual(retryUploadsOf(ran), [{ id: 41, file: 'a.pdf' }]);
+  });
+
+  it('names the --attach whose name gives a taken address in the note', async () => {
+    await pinFile(
+      'attach-slug_conflict-in-note',
+      ['create', 'resource.note', '/work/spec', '--attach', 'a.pdf', '--attach', 'b.pdf'],
+      'create',
+      filesServer(
+        errorWith('slug_conflict', {
+          field: 'attach',
+          index: 1,
+          reason: 'sibling',
+          blocking: { id: 12, type: 'resource', kind: 'file' },
+        }),
+      ),
+    );
+  });
+
+  it('offers nothing after a write whose outcome is unknown', async () => {
+    const ran = await pinFile(
+      'attach-unknown',
+      ['create', 'resource.note', '/work/spec', '--attach', 'a.pdf'],
+      'create',
+      filesServer(errorWith('internal_error', undefined, 500)),
+    );
+    assert.equal(retryUploadsOf(ran), undefined);
+  });
+
+  it('says a failed upload changed nothing, and offers what the earlier ones stored', async () => {
+    const ran = await pinFile(
+      'attach-second-upload-fails',
+      ['create', 'resource.note', '/work/spec', '--attach', 'a.pdf', '--attach', 'b.pdf'],
+      'create',
+      filesServer(() => json(500, {}), {
+        turn: 2,
+        respond: errorWith('file_storage_unavailable'),
+      }),
+    );
+    assert.deepEqual(retryUploadsOf(ran), [{ id: 41, file: 'a.pdf' }]);
+  });
+
+  it('offers nothing when the first upload fails', async () => {
+    const ran = await pinFile(
+      'attach-first-upload-fails',
+      ['update', '/work/spec', '--attach', 'a.pdf'],
+      'update',
+      filesServer(() => json(500, {}), {
+        turn: 1,
+        respond: errorWith('file_storage_unavailable'),
+      }),
+    );
+    assert.equal(retryUploadsOf(ran), undefined);
+  });
+
+  it('names --remove-attachment for a file the note does not hold', async () => {
+    await pinFile(
+      'update-not_attachment',
+      ['update', '/work/spec', '--remove-attachment', '43'],
+      'update',
+      filesServer(
+        errorWith('invalid_input', {
+          field: 'removeAttachments',
+          index: 0,
+          reason: 'not_attachment',
+        }),
+      ),
+    );
+  });
+
+  it('says file add left its upload unlinked when placing it was refused', async () => {
+    await pinFile(
+      'file-add-slug_conflict',
+      ['file', 'add', '/work', 'a.pdf'],
+      'file add',
+      filesServer(
+        errorWith('slug_conflict', {
+          field: 'upload',
+          reason: 'sibling',
+          blocking: { id: 12, type: 'resource', kind: 'file' },
+        }),
+      ),
+    );
+  });
+
+  it('words a storage failure on file get as a read that is safe to retry', async () => {
+    await pinFile(
+      'file-get-file_storage_unavailable',
+      ['file', 'get', '/work/a.pdf'],
+      'file get',
+      filesServer(errorWith('file_storage_unavailable')),
+    );
+  });
+
+  it('words missing bytes on file get', async () => {
+    await pinFile(
+      'file-get-file_missing',
+      ['file', 'get', '12'],
+      'file get',
+      filesServer(errorWith('file_missing')),
+    );
   });
 });

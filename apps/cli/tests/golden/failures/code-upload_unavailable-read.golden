@@ -2,6 +2,6 @@
 4
 ==== stdout ====
 ==== stderr ====
-An upload named in the request is not available: it does not exist, is already attached, or has expired.
+An upload named in the request is not available: it does not exist, is already attached, or has been removed after staying unlinked.
 hint: Upload the file again, then run the command again.
 code: upload_unavailable (409)

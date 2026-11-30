@@ -1,0 +1,6 @@
+==== exit ====
+1
+==== stdout ====
+==== stderr ====
+Could not save <dir>/report.pdf: its file system cannot save without risking replacing a file (EPERM).
+hint: Choose another path with --output, or add --force if replacing the file is intended.

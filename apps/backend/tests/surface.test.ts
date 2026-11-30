@@ -61,6 +61,8 @@ const COMPOSITION = [
   'DatabaseUnavailableError',
   'Db',
   'FileStorage',
+  // The configured store, so a composing runtime (or a test) can run collection against it.
+  'fileStorageLayer',
   'ObjectMissing',
   'StorageFailure',
   'filesDirectoryFor',

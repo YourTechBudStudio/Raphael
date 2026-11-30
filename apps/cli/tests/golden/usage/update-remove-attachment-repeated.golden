@@ -1,0 +1,7 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+--remove-attachment: The same file must not be removed twice in one request.
+The change was not sent.
+hint: Run "raphael update --help" for usage.

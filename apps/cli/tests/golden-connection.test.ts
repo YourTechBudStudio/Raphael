@@ -25,7 +25,7 @@ import {
 } from '../src/modules/connection/config.ts';
 import { connectFrom, type ConnectionReason } from '../src/modules/connection/remote.ts';
 import { newSession } from '../src/shared/command.ts';
-import { runCli, STUB_KEY, type Ran } from './support/cli.ts';
+import { runCli, STUB_KEY, type Ran, byteCollector } from './support/cli.ts';
 import {
   assertErrorDocument,
   assertJsonMirrorsText,
@@ -125,6 +125,7 @@ const rendered = (error: unknown, json: boolean): Ran => {
       err: (text) => {
         stderr += text;
       },
+      bytes: byteCollector().bytes,
     },
     newSession(invocationOf(['login', ...(json ? ['--json'] : [])])),
   );

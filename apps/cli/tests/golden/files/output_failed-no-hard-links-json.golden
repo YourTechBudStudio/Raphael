@@ -1,0 +1,5 @@
+==== exit ====
+1
+==== stdout ====
+==== stderr ====
+{"ok":false,"command":"file get","error":{"code":"output_failed","category":"failed","message":"Could not save <dir>/report.pdf: its file system cannot save without risking replacing a file (EPERM).","hint":"Choose another path with --output, or add --force if replacing the file is intended.","exitCode":1,"field":"--output","applied":false,"retryable":false,"connection":{"endpoint":"<endpoint>","source":"environment","configFile":null}}}

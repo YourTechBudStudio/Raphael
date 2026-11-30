@@ -1,0 +1,5 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+{"ok":false,"command":"file get","error":{"code":"usage","category":"usage","message":"--output - writes the bytes to standard output, where --json would also write; give one.","hint":"Run \"raphael file get --help\" for usage.","exitCode":2,"field":"--output","applied":false,"retryable":false}}

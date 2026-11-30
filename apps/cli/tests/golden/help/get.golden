@@ -6,8 +6,11 @@ Usage: raphael get <path> [options]
 
 Read one item and its current revision.
 
-Read one area, project, or note, including its body, tags, metadata and archive
-causes. Markdown export is best effort; see `raphael help content`.
+Read one area, project, note or file, including its body, tags, metadata and
+archive causes. A note lists the files it holds; a file shows its name, media
+type and size. Markdown export is best effort; see `raphael help content`.
+
+To save a file's bytes, use `raphael file get`.
 
 Options:
       --id <id>

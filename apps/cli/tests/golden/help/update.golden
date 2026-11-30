@@ -13,6 +13,10 @@ A body replacement requires the revision you read. Other changes may read and
 pin the current id and revision for you. Conflicts are never retried
 automatically.
 
+--attach and --attach-upload place files in a note, and --remove-attachment
+archives one of its files by id. Each advances the note's revision; changing one
+of its files directly does not.
+
 Rules:
   Metadata is set once, at create. --active and --inactive apply only to
     projects.
@@ -53,6 +57,13 @@ Options:
           Mark the project active.
       --inactive
           Mark the project inactive.
+      --attach <file>
+          Upload a local file and place it in the note. Repeatable.
+      --attach-upload <id>
+          Place an upload a failed attempt reported, without uploading it again.
+          Repeatable.
+      --remove-attachment <id>
+          Archive this file of the note. Repeatable.
       --revision <n>
           Revision read previously. Required to replace the body; for other
           changes, an omitted revision is read just before sending.
@@ -67,6 +78,7 @@ Examples:
   raphael update /work/raphael/api-design --body '# Revised design' --revision 8
   raphael update /work/raphael --tag reviewed --tag contracts
   raphael update --id 42 --title 'Contract review' --description ''
+  raphael update /work/raphael/spec --attach ./diagram.png --remove-attachment 43
 
 Prints:
   The item with its path and revision, and the path it had when --slug changed

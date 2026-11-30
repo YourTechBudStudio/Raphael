@@ -1,0 +1,9 @@
+==== exit ====
+4
+==== stdout ====
+==== stderr ====
+--attach b.pdf: its name gives an address already taken in the note by file 12.
+Nothing was changed.
+Not linked by this command: uploads 41 (a.pdf), 42 (b.pdf). To retry without uploading again, use --attach-upload 41 --attach-upload 42 in place of --attach. An upload is removed once it has stayed unlinked for 24 hours after it was uploaded.
+hint: Run "raphael get --id 12" to see what holds it, or rename the file.
+code: slug_conflict (409)

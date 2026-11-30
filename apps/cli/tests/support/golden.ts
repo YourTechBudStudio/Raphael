@@ -86,6 +86,7 @@ const ERROR_KEYS = [
   'retryable',
   'serverMessage',
   'details',
+  'retryUploads',
   'connection',
 ] as const;
 const REQUIRED_ERROR_KEYS = [

@@ -39,6 +39,13 @@ import {
 import { LOGOUT_DEFINITION, LOGOUT_STATE_LINE, runLogout } from './modules/connection/logout.ts';
 import { ConnectionError, connectFrom } from './modules/connection/remote.ts';
 import { STATUS_DEFINITION, runStatus } from './modules/connection/status.ts';
+import {
+  FILE_ADD_DEFINITION,
+  FILE_DEFINITION,
+  FILE_GET_DEFINITION,
+  runFileAdd,
+  runFileGet,
+} from './modules/files/commands.ts';
 import { HELP_DEFINITION, VERSION_DEFINITION } from './modules/help.ts';
 import {
   ARCHIVE_DEFINITION,
@@ -135,11 +142,76 @@ const REMOTE_COMMANDS = {
   path: { run: runPath, definition: PATH_DEFINITION },
   list: { run: runList, definition: LIST_DEFINITION },
   search: { run: runSearch, definition: SEARCH_DEFINITION },
+  'file add': { run: runFileAdd, definition: FILE_ADD_DEFINITION },
+  'file get': { run: runFileGet, definition: FILE_GET_DEFINITION },
   status: { run: runStatus, definition: STATUS_DEFINITION },
 } as const;
 
+/** Words that name a group of commands, and the subcommands each one holds. */
+const COMMAND_GROUPS = { server: ['serve'], file: ['add', 'get'] } as const;
+
+type GroupName = keyof typeof COMMAND_GROUPS;
+
+/** Each group's own page: what `raphael server` and `raphael file` answer. */
+const GROUP_PAGES: Readonly<Record<GroupName, CommandDefinition>> = {
+  server: SERVER_DEFINITION,
+  file: FILE_DEFINITION,
+};
+
+const isGroup = (word: string): word is GroupName => Object.hasOwn(COMMAND_GROUPS, word);
+
+type Grouped =
+  /** `file`, `file --help`: the group's page. */
+  | { readonly kind: 'page'; readonly group: GroupName }
+  /** `file get …`: one of its commands, with the arguments after the subcommand. */
+  | { readonly kind: 'command'; readonly command: string; readonly rest: readonly string[] }
+  | { readonly kind: 'unknown'; readonly group: GroupName; readonly subcommand: string };
+
+/** The one resolution of a group word, shared by `commandInvocation` and `dispatch`. */
+const resolveGroup = (group: GroupName, rest: readonly string[]): Grouped => {
+  const [subcommand, ...after] = rest;
+  // `server --help`, also after another option as in `server --json --help`; `server serve --help`
+  // is serve's own page.
+  if (
+    subcommand === undefined ||
+    (subcommand.startsWith('-') && wantsHelp(rest, optionsFor(GROUP_PAGES[group])))
+  ) {
+    return { kind: 'page', group };
+  }
+  return (COMMAND_GROUPS[group] as readonly string[]).includes(subcommand)
+    ? { kind: 'command', command: `${group} ${subcommand}`, rest: after }
+    : { kind: 'unknown', group, subcommand };
+};
+
+/** A subcommand the group does not have, refused with the group's commands. */
+const unknownSubcommand = (group: GroupName, subcommand: string): UsageError => {
+  const commands: readonly string[] = COMMAND_GROUPS[group];
+  const message = `"${group} ${subcommand}" is not a command.`;
+  // `<group> help` is answered by the usage hint instead.
+  if (subcommand === 'help') return new UsageError(message, group);
+  // A one-command group's command is what any other name meant.
+  const meant =
+    commands.length === 1
+      ? commands[0]
+      : commands.find((command) => editDistance(subcommand.toLowerCase(), command) <= 1);
+  return meant === undefined
+    ? new UsageError(
+        `${message} The ${group} commands are ${commands.map((command) => `${group} ${command}`).join(' and ')}.`,
+        group,
+      )
+    : new UsageError(message, group, `Did you mean "raphael ${group} ${meant}"?`);
+};
+
+/** The remote commands that are not a group's, listed where each belongs. */
+const UNGROUPED_REMOTE = Object.values(REMOTE_COMMANDS)
+  .map(({ definition }) => definition)
+  .filter(({ name }) => !name.includes(' '));
+
 export const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
-  ...Object.values(REMOTE_COMMANDS).map(({ definition }) => definition),
+  ...UNGROUPED_REMOTE,
+  FILE_DEFINITION,
+  FILE_ADD_DEFINITION,
+  FILE_GET_DEFINITION,
   LOGIN_DEFINITION,
   LOGOUT_DEFINITION,
   SERVER_DEFINITION,
@@ -240,7 +312,7 @@ export const suggestedCommand = (name: string): string | undefined => {
   // Each spelling a suggestion can come from, with the command it means, in the table's order. A
   // group such as `server` means its runnable command, `server serve`.
   const spellings: ReadonlyArray<readonly [string, string]> = [
-    ...COMMAND_DEFINITIONS.filter(({ name: command }) => command !== 'server').map(
+    ...COMMAND_DEFINITIONS.filter(({ name: command }) => !isGroup(command)).map(
       ({ name: command }): [string, string] => [command.split(' ')[0] ?? command, command],
     ),
     ...Object.entries(COMMAND_ALIASES),
@@ -282,7 +354,7 @@ const unknownCommand = (argv: readonly string[]): UsageError => {
     const leading = [name, ...rest.slice(0, at)].filter((word) => word !== '--');
     const moved = [...rest.slice(at + 1), ...leading];
     // Suggested only when it parses: an option the command does not take is no better after it.
-    if (command !== 'server' && !parses(moved, optionsFor(definition))) {
+    if (!isGroup(command) && !parses(moved, optionsFor(definition))) {
       return new UsageError(message, command);
     }
     const reordered = ['raphael', command, ...moved].map(shellArg).join(' ');
@@ -352,6 +424,18 @@ const versionFirst = (argv: readonly string[]): readonly string[] | undefined =>
     ? ['--version', '--json', ...argv.slice(2)]
     : undefined;
 
+/** A remote command's invocation, whether it was typed as one word or under its group. */
+const remoteInvocation = (command: RemoteCommandName, rest: readonly string[]): Invocation => {
+  const entry = REMOTE_COMMANDS[command];
+  return {
+    command,
+    json: asksForJson(rest, optionsFor(entry.definition)),
+    writes: entry.definition.writes,
+    fieldFlags: entry.definition.fieldFlags,
+    verifiesItself: entry.definition.verifiesServer === true,
+  };
+};
+
 const commandInvocation = (argv: readonly string[]): Invocation => {
   const reordered = versionFirst(argv);
   if (reordered !== undefined) return commandInvocation(reordered);
@@ -363,16 +447,19 @@ const commandInvocation = (argv: readonly string[]): Invocation => {
       writes: false,
     };
   }
-  if (command !== undefined && isRemoteCommand(command)) {
-    const entry = REMOTE_COMMANDS[command];
-    return {
-      command,
-      json: asksForJson(rest, optionsFor(entry.definition)),
-      writes: entry.definition.writes,
-      fieldFlags: entry.definition.fieldFlags,
-      verifiesItself: entry.definition.verifiesServer === true,
-    };
+  if (command !== undefined && isGroup(command)) {
+    const grouped = resolveGroup(command, rest);
+    // Server commands take no --json; one given anyway is still answered with a JSON error document.
+    if (grouped.kind !== 'command' || grouped.command === 'server serve') {
+      return {
+        command: grouped.kind === 'command' ? grouped.command : command,
+        json: mentionsJson(rest),
+        writes: false,
+      };
+    }
+    return remoteInvocation(grouped.command as RemoteCommandName, grouped.rest);
   }
+  if (command !== undefined && isRemoteCommand(command)) return remoteInvocation(command, rest);
   if (command === 'login') {
     return {
       command,
@@ -390,15 +477,6 @@ const commandInvocation = (argv: readonly string[]): Invocation => {
       stateLine: LOGOUT_STATE_LINE,
     };
   }
-  // Server commands take no --json; one given anyway is still answered with a JSON error document.
-  if (command === 'server') {
-    const [subcommand] = rest;
-    return {
-      command: subcommand === 'serve' ? 'server serve' : 'server',
-      json: mentionsJson(rest),
-      writes: false,
-    };
-  }
   if (command === 'version' || command === '--version') {
     return {
       command: 'version',
@@ -407,6 +485,42 @@ const commandInvocation = (argv: readonly string[]): Invocation => {
     };
   }
   return { command: null, json: mentionsJson(argv), writes: false };
+};
+
+/** Run one remote command: help first, then signals, then the command with a lazy transport. */
+const runRemote = (
+  command: RemoteCommandName,
+  rest: readonly string[],
+  cli: CliEnvironment,
+  session: Session,
+): Promise<ExitCode> | ExitCode => {
+  const { streams } = cli;
+  const { json } = session.invocation;
+  const entry = REMOTE_COMMANDS[command];
+  if (wantsHelp(rest, optionsFor(entry.definition))) return answerHelp(streams, command, json);
+  // A signal cancels what the command is waiting on, and the command then ends through the failure
+  // renderer, which says whether the change was sent. A second signal does not wait for that.
+  const interruption = watchSignals(cli.onSignal, (signal) => cli.exit(exitCodeForSignal(signal)));
+  session.interruption = interruption;
+  // The transport is built lazily, inside the command, so that argument errors are reported before
+  // a credential is read. Someone with a typo in a flag should not first be told they are not
+  // logged in.
+  let transport: Transport | undefined;
+  const context: CommandContext = {
+    streams,
+    session,
+    signal: interruption.signal,
+    terminal: cli.terminal,
+    cwd: cli.cwd,
+    transport: () => {
+      if (transport === undefined) {
+        const connected = cli.connect();
+        transport = observedTransport(session, connected.transport, connected.connection);
+      }
+      return transport;
+    },
+  };
+  return entry.run(rest, context);
 };
 
 export const dispatch = async (
@@ -463,29 +577,17 @@ export const dispatch = async (
     });
   }
 
-  if (command === 'server') {
-    const [subcommand, ...serverRest] = rest;
-    // `server --help`, also after another option as in `server --json --help`; `server serve --help`
-    // is serve's own page.
-    if (
-      subcommand === undefined ||
-      (subcommand.startsWith('-') && wantsHelp(rest, optionsFor(SERVER_DEFINITION)))
-    ) {
-      return answerHelp(streams, 'server', json);
+  if (isGroup(command)) {
+    const grouped = resolveGroup(command, rest);
+    if (grouped.kind === 'page') return answerHelp(streams, command, json);
+    if (grouped.kind === 'unknown') throw unknownSubcommand(grouped.group, grouped.subcommand);
+    if (grouped.command !== 'server serve') {
+      return runRemote(grouped.command as RemoteCommandName, grouped.rest, cli, session);
     }
-    if (subcommand !== 'serve') {
-      // Serve is the only server command, so it is what any other name meant; `server help` is
-      // answered by the usage hint instead.
-      throw new UsageError(
-        `"server ${subcommand}" is not a command.`,
-        'server',
-        subcommand === 'help' ? undefined : 'Did you mean "raphael server serve"?',
-      );
-    }
-    if (wantsHelp(serverRest, optionsFor(SERVE_DEFINITION))) {
+    if (wantsHelp(grouped.rest, optionsFor(SERVE_DEFINITION))) {
       return answerHelp(streams, 'server serve', json);
     }
-    return runServe(serverRest, {
+    return runServe(grouped.rest, {
       streams,
       session,
       onSignal: cli.onSignal,
@@ -523,34 +625,7 @@ export const dispatch = async (
     });
   }
 
-  if (isRemoteCommand(command)) {
-    const entry = REMOTE_COMMANDS[command];
-    if (wantsHelp(rest, optionsFor(entry.definition))) return answerHelp(streams, command, json);
-    // A signal cancels what the command is waiting on, and the command then ends through the failure
-    // renderer, which says whether the change was sent. A second signal does not wait for that.
-    const interruption = watchSignals(cli.onSignal, (signal) =>
-      cli.exit(exitCodeForSignal(signal)),
-    );
-    session.interruption = interruption;
-    // The transport is built lazily, inside the command, so that argument errors are reported before
-    // a credential is read. Someone with a typo in a flag should not first be told they are not
-    // logged in.
-    let transport: Transport | undefined;
-    const context: CommandContext = {
-      streams,
-      session,
-      signal: interruption.signal,
-      terminal: cli.terminal,
-      transport: () => {
-        if (transport === undefined) {
-          const connected = cli.connect();
-          transport = observedTransport(session, connected.transport, connected.connection);
-        }
-        return transport;
-      },
-    };
-    return entry.run(rest, context);
-  }
+  if (isRemoteCommand(command)) return runRemote(command, rest, cli, session);
 
   throw unknownCommand(argv);
 };

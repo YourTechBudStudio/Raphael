@@ -31,7 +31,7 @@ import {
   type Prompter,
 } from '../src/modules/connection/login.ts';
 import { newSession } from '../src/shared/command.ts';
-import type { Ran } from './support/cli.ts';
+import { byteCollector, type Ran } from './support/cli.ts';
 import { caseName, goldenSurface } from './support/golden.ts';
 
 /**
@@ -128,6 +128,7 @@ const loginWith = async (
     err: (text: string) => {
       stderr += text;
     },
+    bytes: byteCollector().bytes,
   };
   let code: number;
   const session = newSession(invocationOf(['login', ...argv]));
@@ -718,6 +719,7 @@ describe('login and RAPHAEL_TIMEOUT', () => {
           err: (text) => {
             stderr += text;
           },
+          bytes: byteCollector().bytes,
         },
         prompter: scripted(address, KEY),
         environment: { XDG_CONFIG_HOME: temporary(), RAPHAEL_TIMEOUT: '1' },

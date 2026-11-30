@@ -4,4 +4,4 @@
 ==== stderr ====
 "resource.file" is not something Raphael can create. Give area, project or resource.note.
 The change was not sent.
-hint: Run "raphael create --help" for usage.
+hint: Use "raphael file add <parent> <file>".
