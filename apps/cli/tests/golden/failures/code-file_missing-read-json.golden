@@ -1,0 +1,5 @@
+==== exit ====
+3
+==== stdout ====
+==== stderr ====
+{"ok":false,"command":"get","error":{"code":"file_missing","category":"not_found","message":"/work exists, but its bytes are not in the server's current storage.","hint":"Check the server's storage configuration: it may have changed since the file was stored.","exitCode":3,"status":404,"target":{"path":"/work"},"applied":false,"retryable":false,"serverMessage":"The server's sentence for file_missing.","connection":{"endpoint":"http://raphael.invalid","source":"saved_login","configFile":"/stub/raphael/config.json"}}}

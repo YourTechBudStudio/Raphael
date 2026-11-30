@@ -2,7 +2,7 @@
 
 ## Choose the home
 
-- A finishable outcome is a project, an ongoing responsibility is an area, and content is a note in the area or project it serves most directly. The root holds only areas, and projects hold only notes.
+- A finishable outcome is a project, an ongoing responsibility is an area, and content is a note in the area or project it serves most directly. The root holds only areas; projects hold notes and files, and a note holds only files.
 - File into what exists. Create an area or project only when the user names a new responsibility or outcome; otherwise, when no home clearly fits, ask with a concrete suggested path. Raphael has no inbox to fall back on.
 - Check for an existing note first (`raphael search <area> -q <words> --json`, syntax in [Find](find.md)); when one exists, extend it instead ([Change](change.md)).
 
@@ -16,8 +16,9 @@
 - **Tags**: cross-cutting labels such as a client, person or theme, used with `--filter`. Reuse the spellings already on nearby items, because tags are case-sensitive.
 - **Metadata**: structured facts that never change, such as source URL, author or publication date. It is set once at create, cannot be updated, and cannot be searched or filtered, so keep status and anything the user will look up out of it.
 - **External material**: store the link with why it matters, and an excerpt or summary when the user will need it without opening the source.
+- **Files**: attach documents or images the note relies on with `--attach`; [Files](files.md) covers when to attach and when to add a file on its own.
 
-The last path segment is the slug: lowercase words joined by single hyphens, usually derived from the title. A taken slug, including one held by an archived item, exits 4; choose another slug or restore the archived item.
+The last path segment is the slug: lowercase words joined by single hyphens or periods, usually derived from the title, or from the file name for a file. A taken slug, including one held by an archived item, exits 4; choose another slug or restore the archived item.
 
 ## Commands
 

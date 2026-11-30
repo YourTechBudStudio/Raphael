@@ -26,7 +26,7 @@ describe('the request Home sends', () => {
     assert.deepEqual(noteListRequest(feedDescriptor(0)), {
       scopes: [{ path: '/' }],
       recursive: true,
-      filter: { type: 'resource' },
+      filter: { type: 'resource', kind: 'note' },
       orderBy: [{ field: 'updatedAt', direction: 'desc' }],
       skip: 0,
       limit: NOTE_PAGE_SIZE,
@@ -54,7 +54,8 @@ describe("the request a container's notes send", () => {
 
     assert.deepEqual(request.scopes, [{ id: 7 }]);
     assert.equal(request.recursive, false);
-    assert.deepEqual(request.filter, { type: 'resource' });
+    // Notes by kind, so files never take a page's slots.
+    assert.deepEqual(request.filter, { type: 'resource', kind: 'note' });
     // Omitted entirely rather than sent as null: omission is how the wire contract asks for slug
     // then id, and a container list has no recency to offer.
     assert.ok(!('orderBy' in request));

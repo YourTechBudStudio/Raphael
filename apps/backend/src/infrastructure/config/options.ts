@@ -89,9 +89,106 @@ const DatabaseShape = Schema.Struct({
   path: Schema.optional(DatabasePath),
 });
 
+/** Why an S3 endpoint is unusable: an `http:` or `https:` origin, with no credentials, path, query or fragment. */
+const endpointProblem = (value: string): string | undefined => {
+  const unusable = 'endpoint must be an http:// or https:// URL';
+  if (value.length === 0 || value.length > 2_048 || UNPRINTABLE.test(value)) return unusable;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return unusable;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return unusable;
+  if (url.username !== '' || url.password !== '') {
+    return 'endpoint must not contain credentials; set RAPHAEL_S3_ACCESS_KEY_ID and RAPHAEL_S3_SECRET_ACCESS_KEY instead';
+  }
+  if (url.pathname !== '/' || url.search !== '' || url.hash !== '') {
+    return 'endpoint must be the service address alone, with no path, query or fragment';
+  }
+  return undefined;
+};
+
+const Endpoint = Schema.String.pipe(Schema.filter((value) => endpointProblem(value) ?? true));
+
+const Region = Schema.String.pipe(
+  Schema.filter((value) =>
+    value.length >= 1 && value.length <= 64 && !UNPRINTABLE.test(value)
+      ? true
+      : 'region must be 1 to 64 characters with no spaces or control characters',
+  ),
+);
+
+const Bucket = Schema.String.pipe(
+  Schema.filter((value) =>
+    /^[a-z0-9.-]{3,63}$/u.test(value)
+      ? true
+      : 'bucket must be 3 to 63 lowercase letters, digits, periods or hyphens',
+  ),
+);
+
+/** The prefix as every object name uses it: empty, or ending in `/`. */
+const normalizedPrefix = (value: string): string =>
+  value === '' || value.endsWith('/') ? value : `${value}/`;
+
+/** At most this many characters, not counting a trailing `/`, so a normalized prefix still passes. */
+export const PREFIX_MAX_CHARACTERS = 512;
+
+/** S3's limit on an object name, in UTF-8 bytes: the normalized prefix plus a 32-character key. */
+const OBJECT_NAME_MAX_BYTES = 1_024;
+const STORAGE_KEY_BYTES = 32;
+
+const prefixProblem = (value: string): string | undefined => {
+  const typed = value.endsWith('/') ? value.slice(0, -1) : value;
+  if (typed.length > PREFIX_MAX_CHARACTERS || /[\p{Cc}]/u.test(value) || value.startsWith('/')) {
+    return `prefix must be at most ${PREFIX_MAX_CHARACTERS} characters, with no control characters and no leading /`;
+  }
+  if (
+    Buffer.byteLength(normalizedPrefix(value), 'utf8') + STORAGE_KEY_BYTES >
+    OBJECT_NAME_MAX_BYTES
+  ) {
+    return `prefix must leave room for a 32-character key within S3's ${OBJECT_NAME_MAX_BYTES}-byte object name limit`;
+  }
+  return undefined;
+};
+
+const Prefix = Schema.String.pipe(Schema.filter((value) => prefixProblem(value) ?? true));
+
+const S3Shape = Schema.Struct({
+  endpoint: Endpoint,
+  region: Region,
+  bucket: Bucket,
+  prefix: Schema.optional(Prefix),
+  forcePathStyle: Schema.optional(Schema.Boolean),
+}).annotations({
+  description:
+    'An S3-compatible bucket for file bytes. Credentials come from RAPHAEL_S3_ACCESS_KEY_ID and ' +
+    'RAPHAEL_S3_SECRET_ACCESS_KEY, never from this file. The bucket must be unversioned (versioning ' +
+    'never enabled), because a versioned delete keeps the bytes, and must have no object-expiration ' +
+    "rule covering Raphael's keys, because that would delete linked files. A rule that aborts " +
+    'incomplete multipart uploads is allowed and recommended. Raphael does not check these at startup.',
+});
+
+const StorageShape = Schema.Struct({
+  backend: Schema.optional(
+    Schema.String.pipe(
+      Schema.filter((value): value is 'disk' | 's3' => value === 'disk' || value === 's3', {
+        message: () => 'backend must be disk or s3',
+      }),
+    ),
+  ),
+  s3: Schema.optional(S3Shape),
+}).annotations({
+  description:
+    'Where file bytes are stored: disk (the default, a files directory beside the database) or s3. ' +
+    'Changing these settings assumes the bytes are available in the newly configured store; ' +
+    'Raphael does not move them.',
+});
+
 const FileShape = Schema.Struct({
   server: Schema.optional(ServerShape),
   database: Schema.optional(DatabaseShape),
+  storage: Schema.optional(StorageShape),
 });
 
 /** The keys each mapping accepts, from the schemas themselves, for "unknown key" suggestions. */
@@ -99,6 +196,8 @@ const KNOWN_KEYS: Readonly<Record<string, readonly string[]>> = {
   '': Object.keys(FileShape.fields),
   server: Object.keys(ServerShape.fields),
   database: Object.keys(DatabaseShape.fields),
+  storage: Object.keys(StorageShape.fields),
+  'storage.s3': Object.keys(S3Shape.fields),
 };
 
 export const CONFIG_DEFAULTS = {
@@ -118,11 +217,56 @@ export interface DatabaseSettings {
   readonly databasePath: string;
 }
 
+export interface S3Settings {
+  /** An `http:` or `https:` origin. */
+  readonly endpoint: string;
+  readonly region: string;
+  readonly bucket: string;
+  /** Prepended to every key: empty, or ending in `/`. */
+  readonly prefix: string;
+  readonly forcePathStyle: boolean;
+}
+
+/** The configured store. Credentials for S3 travel separately, never in options. */
+export type StorageSettings =
+  | { readonly backend: 'disk' }
+  | { readonly backend: 's3'; readonly s3: S3Settings };
+
 /** Validated, defaulted, non-secret options. Holds no credential and is safe to inspect. */
 export interface BackendOptions {
   readonly server: ServerOptions;
   readonly database: DatabaseSettings;
+  readonly storage: StorageSettings;
 }
+
+type DecodedStorage = Schema.Schema.Type<typeof StorageShape> | undefined;
+
+/**
+ * The storage settings a decoded mapping asks for, after the two cross-field rules: `s3` is required
+ * exactly when `backend` is `s3`. `invalid` words the refusal for its source.
+ */
+const storageFrom = (
+  storage: DecodedStorage,
+  invalid: (line: string) => never,
+): StorageSettings => {
+  const backend = storage?.backend ?? 'disk';
+  const s3 = storage?.s3;
+  if (backend === 's3') {
+    if (s3 === undefined) return invalid('storage.s3: required when storage.backend is s3.');
+    return {
+      backend: 's3',
+      s3: {
+        endpoint: s3.endpoint,
+        region: s3.region,
+        bucket: s3.bucket,
+        prefix: normalizedPrefix(s3.prefix ?? ''),
+        forcePathStyle: s3.forcePathStyle ?? true,
+      },
+    };
+  }
+  if (s3 !== undefined) return invalid('storage.s3: only used when storage.backend is s3.');
+  return { backend: 'disk' };
+};
 
 const decodeFileShape = Schema.decodeUnknownEither(FileShape, {
   // Unknown fields are refused. A misspelled option that is silently ignored is a server running with
@@ -179,6 +323,12 @@ export const resolveOptions = (
         ? resolve(databasePath)
         : resolve(databaseBase, databasePath),
     },
+    storage: storageFrom(file.storage, (line) =>
+      configurationFailure(
+        'config_invalid',
+        `${capitalized(context.label)} is not valid:\n  ${line}`,
+      ),
+    ),
   };
 };
 
@@ -271,7 +421,11 @@ const describeIssue = (issue: ParseResult.ArrayFormatterIssue, path: readonly st
       : `unknown key. Did you mean "${nearest}"?`;
   }
   const actual = /actual (.*)$/su.exec(issue.message)?.[1];
+  if (issue._tag === 'Missing') return 'is required.';
   if (issue.message.startsWith('Expected {')) return 'must be a mapping of keys.';
+  if (issue.message.startsWith('Expected boolean')) {
+    return `must be true or false${actual === undefined ? '' : `, got ${actual}`}.`;
+  }
   if (issue.message.startsWith('Expected number')) {
     return actual !== undefined && /^"\d+"$/u.test(actual)
       ? `must be a number, got the string ${actual}. Remove the quotes.`
@@ -336,16 +490,50 @@ const editDistance = (a: string, b: string): number => {
 export const validateOptions = (options: BackendOptions): BackendOptions => {
   // Every value is read exactly once, here. After this line nothing touches the caller's object, so a
   // getter cannot be asked twice and an assignment afterwards has nothing left to reach.
+  const storage = options.storage as StorageSettings | undefined;
+  if (storage === undefined) {
+    configurationFailure(
+      'config_invalid',
+      'The supplied server options are not valid: storage must be given; use { backend: "disk" } for the default.',
+    );
+  }
+  const backend = storage.backend;
+  // Read whatever the backend says, so a contradictory `s3` block meets the same cross-field rule the
+  // file surface applies, rather than being dropped.
+  const s3 = (storage as { readonly s3?: S3Settings }).s3;
   const supplied = {
     host: options.server.host,
     port: options.server.port,
     databasePath: options.database.databasePath,
+    storage: {
+      backend,
+      s3:
+        s3 === undefined
+          ? undefined
+          : {
+              endpoint: s3.endpoint,
+              region: s3.region,
+              bucket: s3.bucket,
+              prefix: s3.prefix,
+              forcePathStyle: s3.forcePathStyle,
+            },
+    },
   };
 
   const ephemeralPort = supplied.port === 0;
   const decoded = decodeFileShape({
     server: { host: supplied.host, ...(ephemeralPort ? {} : { port: supplied.port }) },
     database: { path: supplied.databasePath },
+    storage: {
+      ...(supplied.storage.backend === undefined ? {} : { backend: supplied.storage.backend }),
+      ...(supplied.storage.s3 === undefined
+        ? {}
+        : {
+            s3: Object.fromEntries(
+              Object.entries(supplied.storage.s3).filter(([, value]) => value !== undefined),
+            ),
+          }),
+    },
   });
   if (Either.isLeft(decoded)) {
     configurationFailure(
@@ -381,6 +569,9 @@ export const validateOptions = (options: BackendOptions): BackendOptions => {
     database: {
       databasePath: checked.database?.path ?? supplied.databasePath,
     },
+    storage: storageFrom(checked.storage, (line) =>
+      configurationFailure('config_invalid', `The supplied server options are not valid: ${line}`),
+    ),
   };
 };
 

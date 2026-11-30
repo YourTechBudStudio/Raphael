@@ -10,6 +10,7 @@ import {
 
 import { createNode, toPublicError, type NodeError } from '../src/modules/nodes/index.ts';
 import {
+  EMPTY_BODY,
   clockAt,
   controlledClock,
   count,
@@ -19,6 +20,7 @@ import {
   insertNode,
   one,
   runNodes,
+  seedUploads,
   withDerivedSlug,
   withMigrated,
 } from './support.ts';
@@ -279,7 +281,9 @@ test('the parentage matrix is enforced as a product rule', () => {
       field: 'parent',
       reason: 'parentage',
       parentType: 'root',
+      parentKind: null,
       childType: 'project',
+      childKind: null,
     });
 
     for (const childType of ['area', 'project'] as const) {
@@ -291,7 +295,9 @@ test('the parentage matrix is enforced as a product rule', () => {
         field: 'parent',
         reason: 'parentage',
         parentType: 'project',
+        parentKind: null,
         childType,
+        childKind: null,
       });
 
       const underResource = publicOf(
@@ -302,8 +308,15 @@ test('the parentage matrix is enforced as a product rule', () => {
       assert.equal(underResource.code, 'invalid_parent');
       assert.deepEqual(
         underResource.fields,
-        { field: 'parent', reason: 'parentage', parentType: 'resource', childType },
-        'a resource exists and cannot contain anything - that is not the same as it being absent',
+        {
+          field: 'parent',
+          reason: 'parentage',
+          parentType: 'resource',
+          parentKind: 'note',
+          childType,
+          childKind: null,
+        },
+        'a note exists and holds only files - that is not the same as it being absent',
       );
     }
   });
@@ -482,10 +495,20 @@ test('the parentage matrix is the full rule now that resources can be created', 
       field: 'parent',
       reason: 'parentage',
       parentType: 'root',
+      parentKind: null,
       childType: 'resource',
+      childKind: 'note',
+    });
+    // On the wire, a side with no kind omits its key rather than sending null.
+    assert.deepEqual(atRoot.details, {
+      field: 'parent',
+      reason: 'parentage',
+      parentType: 'root',
+      childType: 'resource',
+      childKind: 'note',
     });
 
-    // A resource holds nothing at all, and saying so is a different answer from "not found".
+    // A note holds only files, and saying so is a different answer from "not found".
     const parent = expectRight(note(connection, { title: 'A note' }));
     const underNote = publicOf(
       expectLeft(note(connection, { parent: { id: parent.entity.id }, title: 'Child' })),
@@ -495,8 +518,11 @@ test('the parentage matrix is the full rule now that resources can be created', 
       field: 'parent',
       reason: 'parentage',
       parentType: 'resource',
+      parentKind: 'note',
       childType: 'resource',
+      childKind: 'note',
     });
+    assert.equal(underNote.message, 'A note can contain only files.');
 
     // A project still cannot hold a container.
     const project = expectRight(
@@ -621,7 +647,7 @@ test('nothing is created under something archived, directly or through a contain
       assert.deepEqual(failure.fields, {
         field: 'parent',
         standing,
-        blocking: { id: shelf.id, type: 'area' },
+        blocking: { id: shelf.id, type: 'area', kind: null },
       });
       assert.equal(
         failure.message,
@@ -647,5 +673,332 @@ test('nothing is created under something archived, directly or through a contain
       expectLeft(create(connection, { type: 'area', parent: { path: '/' }, title: 'Personal' })),
     );
     assert.equal(taken.code, 'slug_conflict');
+  });
+});
+
+const linkOf = (connection: Parameters<typeof runNodes>[0], upload: number) =>
+  one<{ node_id: number | null }>(connection.db, 'SELECT node_id FROM files WHERE id = ?', upload)
+    .node_id;
+
+const fileCount = (connection: Parameters<typeof runNodes>[0]) =>
+  count(connection.db, `SELECT count(*) AS c FROM nodes WHERE kind = 'file'`);
+
+test('a note created with attachments holds each upload as a file, in order, in one step', () => {
+  withMigrated('create-note-attach', (connection) => {
+    const [spec, empty] = seedUploads(connection.db, ' Spec v2.0 (final).PDF ', 'empty.txt');
+    connection.db
+      .prepare('UPDATE files SET media_type = ?, size_bytes = ? WHERE id = ?')
+      .run('application/pdf', 12, spec);
+    const response = expectRight(
+      create(connection, {
+        type: 'resource',
+        kind: 'note',
+        parent: { path: '/work' },
+        title: 'Launch',
+        attach: [spec, empty],
+        includePaths: true,
+      }),
+    );
+    const holder = response.entity;
+    assert.equal(holder.kind, 'note');
+    const attachments = holder.attachments ?? [];
+    assert.deepEqual(
+      attachments.map((file) => [file.slug, file.title, file.file, file.parentId, file.path]),
+      [
+        [
+          'spec-v2.0-final.pdf',
+          'Spec v2.0 (final).PDF',
+          { fileName: ' Spec v2.0 (final).PDF ', mediaType: 'application/pdf', sizeBytes: 12 },
+          holder.id,
+          '/work/launch/spec-v2.0-final.pdf',
+        ],
+        [
+          'empty.txt',
+          'empty.txt',
+          { fileName: 'empty.txt', mediaType: 'application/octet-stream', sizeBytes: 0 },
+          holder.id,
+          '/work/launch/empty.txt',
+        ],
+      ],
+    );
+    assert.ok(attachments[0]!.id < attachments[1]!.id, 'id order');
+    // The IDs differ, so a descriptor bound to the wrong row could not have passed.
+    assert.notEqual(attachments[0]!.id, spec);
+    assert.equal(linkOf(connection, spec!), attachments[0]!.id);
+    assert.equal(linkOf(connection, empty!), attachments[1]!.id);
+    const stored = one<{ body: string; body_text: string; revision: number }>(
+      connection.db,
+      'SELECT body, body_text, revision FROM nodes WHERE id = ?',
+      attachments[0]!.id,
+    );
+    assert.deepEqual(stored, { body: EMPTY_BODY, body_text: '', revision: 1 });
+  });
+});
+
+test('a note created without attachments answers an empty list, and a container none at all', () => {
+  withMigrated('create-note-no-attach', (connection) => {
+    const holder = expectRight(
+      create(connection, { type: 'resource', kind: 'note', parent: { path: '/work' }, title: 'N' }),
+    ).entity;
+    assert.deepEqual(holder.attachments, []);
+    const explicit = expectRight(
+      create(connection, {
+        type: 'resource',
+        kind: 'note',
+        parent: { path: '/work' },
+        title: 'M',
+        attach: [],
+      }),
+    ).entity;
+    assert.deepEqual(explicit.attachments, []);
+    const area = expectRight(
+      create(connection, { type: 'area', parent: { path: '/work' }, title: 'A' }),
+    ).entity;
+    assert.equal('attachments' in area, false);
+  });
+});
+
+test('a refused attachment rolls back the whole create and leaves every upload reusable', () => {
+  withMigrated('create-note-attach-refused', (connection) => {
+    const [first, second, clash] = seedUploads(connection.db, 'a.pdf', 'b.pdf', 'a.pdf');
+    const missing = clash! + 50;
+    const attempt = (attach: number[]) =>
+      create(connection, {
+        type: 'resource',
+        kind: 'note',
+        parent: { path: '/work' },
+        title: 'Launch',
+        attach,
+      });
+
+    const unavailable = publicOf(expectLeft(attempt([first!, missing])));
+    assert.equal(unavailable.code, 'upload_unavailable');
+    assert.deepEqual(unavailable.details, { field: 'attach', index: 1 });
+
+    // Two uploads whose names derive one slug clash on the second, naming its entry.
+    const clashed = publicOf(expectLeft(attempt([first!, clash!])));
+    assert.equal(clashed.code, 'slug_conflict');
+    assert.deepEqual(clashed.details, { field: 'attach', index: 1, reason: 'sibling' });
+
+    assert.equal(count(connection.db, `SELECT count(*) AS c FROM nodes WHERE slug = 'launch'`), 0);
+    assert.equal(fileCount(connection), 0);
+    for (const upload of [first, second, clash]) assert.equal(linkOf(connection, upload!), null);
+
+    // Every upload is still claimable, so the corrected request succeeds.
+    const created = expectRight(attempt([first!, second!])).entity;
+    assert.equal(created.attachments?.length, 2);
+
+    // A claimed upload is no longer available, wherever it is named.
+    const again = publicOf(
+      expectLeft(
+        create(connection, {
+          type: 'resource',
+          kind: 'note',
+          parent: { path: '/work' },
+          title: 'Other',
+          attach: [second!],
+        }),
+      ),
+    );
+    assert.equal(again.code, 'upload_unavailable');
+  });
+});
+
+test('a resend after a committed create meets the note slug clash before any upload', () => {
+  withMigrated('create-note-attach-resend', (connection) => {
+    const [upload] = seedUploads(connection.db, 'a.pdf');
+    const request = {
+      type: 'resource',
+      kind: 'note',
+      parent: { path: '/work' },
+      title: 'Launch',
+      attach: [upload],
+    };
+    expectRight(create(connection, request));
+    const resend = publicOf(expectLeft(create(connection, request)));
+    assert.equal(resend.code, 'slug_conflict');
+    assert.equal(resend.details?.field, 'slug');
+  });
+});
+
+test('a marked upload is not available', () => {
+  withMigrated('create-note-attach-marked', (connection) => {
+    const [upload] = seedUploads(connection.db, 'a.pdf');
+    connection.db.prepare('UPDATE files SET marked_at = 1 WHERE id = ?').run(upload);
+    const refused = publicOf(
+      expectLeft(
+        create(connection, {
+          type: 'resource',
+          kind: 'note',
+          parent: { path: '/work' },
+          title: 'N',
+          attach: [upload],
+        }),
+      ),
+    );
+    assert.equal(refused.code, 'upload_unavailable');
+  });
+});
+
+test('a file is created from its upload in an area, a project or a note', () => {
+  withMigrated('create-file', (connection) => {
+    const project = expectRight(
+      create(connection, { type: 'project', parent: { path: '/work' }, title: 'Apollo' }),
+    ).entity;
+    const holder = expectRight(
+      create(connection, {
+        type: 'resource',
+        kind: 'note',
+        parent: { id: project.id },
+        title: 'N',
+      }),
+    ).entity;
+    const [a, b, c] = seedUploads(connection.db, 'Plan.md', 'diagram.png', 'notes.txt');
+    for (const [parent, upload] of [
+      [{ path: '/work' }, a],
+      [{ id: project.id }, b],
+      [{ id: holder.id }, c],
+    ] as const) {
+      const entity = expectRight(
+        createRaw(connection, {
+          type: 'resource',
+          kind: 'file',
+          parent,
+          upload,
+          description: 'From the drive',
+          tags: ['ref'],
+          metadata: { source: 'test' },
+        }),
+      ).entity;
+      assert.equal(entity.kind, 'file');
+      assert.equal(entity.revision, 1);
+      assert.equal(entity.description, 'From the drive');
+      assert.deepEqual(entity.tags, ['ref']);
+      assert.deepEqual(entity.metadata, { source: 'test' });
+      assert.equal('attachments' in entity, false);
+      assert.equal(entity.file?.sizeBytes, 0);
+      assert.equal(linkOf(connection, upload!), entity.id);
+      assert.notEqual(entity.id, upload);
+    }
+    assert.equal(
+      one<{ slug: string }>(
+        connection.db,
+        'SELECT slug FROM nodes WHERE id = ?',
+        linkOf(connection, a!),
+      ).slug,
+      'plan.md',
+    );
+  });
+});
+
+test('a file create is refused where a file cannot go, or when its upload or slug is taken', () => {
+  withMigrated('create-file-refused', (connection) => {
+    const [first, second, third] = seedUploads(connection.db, 'a.pdf', 'b.pdf', 'a.pdf');
+    const file = (parent: unknown, upload: number) =>
+      createRaw(connection, { type: 'resource', kind: 'file', parent, upload });
+
+    const atRoot = publicOf(expectLeft(file({ path: '/' }, first!)));
+    assert.equal(atRoot.code, 'invalid_parent');
+    assert.deepEqual(atRoot.details, {
+      field: 'parent',
+      reason: 'parentage',
+      parentType: 'root',
+      childType: 'resource',
+      childKind: 'file',
+    });
+
+    const placed = expectRight(file({ path: '/work' }, first!)).entity;
+    const underFile = publicOf(expectLeft(file({ id: placed.id }, second!)));
+    assert.equal(underFile.code, 'invalid_parent');
+    assert.equal(underFile.message, 'A file holds nothing, so it cannot be a parent.');
+    assert.deepEqual(underFile.details, {
+      field: 'parent',
+      reason: 'parentage',
+      parentType: 'resource',
+      parentKind: 'file',
+      childType: 'resource',
+      childKind: 'file',
+    });
+
+    const reused = publicOf(expectLeft(file({ path: '/work' }, first!)));
+    assert.equal(reused.code, 'upload_unavailable');
+    assert.deepEqual(reused.details, { field: 'upload' });
+
+    const clash = publicOf(expectLeft(file({ path: '/work' }, third!)));
+    assert.equal(clash.code, 'slug_conflict');
+    assert.deepEqual(clash.details, {
+      field: 'upload',
+      reason: 'sibling',
+      blocking: { id: placed.id, type: 'resource', kind: 'file' },
+    });
+    assert.equal(linkOf(connection, third!), null);
+
+    connection.db
+      .prepare(
+        `INSERT INTO archive_causes (node_id, owner, reason, created_at) VALUES (?, 'user', 'direct', 1)`,
+      )
+      .run(rootId(connection, 'personal'));
+    const archived = publicOf(expectLeft(file({ path: '/personal' }, second!)));
+    assert.equal(archived.code, 'node_archived');
+
+    const invented = publicOf(
+      expectLeft(
+        createRaw(connection, {
+          type: 'resource',
+          kind: 'file',
+          parent: { path: '/work' },
+          upload: second,
+          title: 'Mine',
+        }),
+      ),
+    );
+    assert.equal(invented.code, 'invalid_input');
+  });
+});
+
+test('a blocking resource names its kind on the wire, and a container names none', () => {
+  withMigrated('create-blocking-kind', (connection) => {
+    const holder = expectRight(
+      create(connection, {
+        type: 'resource',
+        kind: 'note',
+        parent: { path: '/work' },
+        title: 'Spec',
+      }),
+    ).entity;
+
+    // The slug is held by a note.
+    const clash = publicOf(
+      expectLeft(create(connection, { type: 'project', parent: { path: '/work' }, title: 'Spec' })),
+    );
+    assert.equal(clash.code, 'slug_conflict');
+    assert.deepEqual(clash.details?.blocking, { id: holder.id, type: 'resource', kind: 'note' });
+
+    // A file placed under an archived note is blocked by that note.
+    connection.db
+      .prepare(
+        `INSERT INTO archive_causes (node_id, owner, reason, created_at) VALUES (?, 'user', 'direct', 1)`,
+      )
+      .run(holder.id);
+    const [upload] = seedUploads(connection.db, 'a.pdf');
+    const archived = publicOf(
+      expectLeft(
+        createRaw(connection, {
+          type: 'resource',
+          kind: 'file',
+          parent: { id: holder.id },
+          upload,
+        }),
+      ),
+    );
+    assert.equal(archived.code, 'node_archived');
+    assert.deepEqual(archived.details?.blocking, { id: holder.id, type: 'resource', kind: 'note' });
+
+    // A container blocker carries no kind key at all.
+    const root = publicOf(
+      expectLeft(create(connection, { type: 'area', parent: { path: '/' }, title: 'Work' })),
+    );
+    assert.equal(root.code, 'slug_conflict');
+    assert.equal('kind' in (root.details?.blocking ?? {}), false);
   });
 });

@@ -32,7 +32,7 @@ test('only a slug conflict that knows where it happened, and has no holder yet, 
     field: 'destination',
     slug: 'taken',
     scope: 'sibling',
-    holder: { id: 9, type: 'resource' },
+    holder: { id: 9, type: 'resource', kind: 'note' },
   });
   assert.equal(withSlugHolder(failingOrm, known), known);
 

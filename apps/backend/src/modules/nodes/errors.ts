@@ -8,14 +8,15 @@ import type {
   SlugConflictReason,
 } from '@raphael/contracts';
 import {
-  PARENTAGE,
-  RESOURCE_KINDS,
+  PLACEMENT,
   asSentence,
   describeInvalidInput,
+  type PlacementClass,
 } from '@raphael/contracts/nodes';
 import { Data } from 'effect';
 
-import type { NodeType } from './types.ts';
+import { FILE_STORAGE_MESSAGES } from '../../infrastructure/http/errors.ts';
+import type { NodeType, ResourceKind } from './types.ts';
 
 /**
  * The expected failures of the node operations, and the single place where any of them becomes
@@ -26,10 +27,14 @@ import type { NodeType } from './types.ts';
  * are shown to people as they are, so each one explains itself without repeating note content.
  */
 
-/** The reasons an operation can refuse its input for; the rest belong to the HTTP host. */
+/**
+ * The reasons an operation can refuse its input for; the rest belong to the HTTP host.
+ * `incomplete_body` is the upload's, for a streamed body that did not arrive whole; the host keeps it
+ * for a buffered JSON body.
+ */
 export type InvalidInputReason = Exclude<
   ApiInvalidInputReason,
-  'malformed_json' | 'invalid_utf8' | 'incomplete_body'
+  'malformed_json' | 'invalid_utf8' | 'content_length_required'
 >;
 
 import { type RequestField } from '@raphael/contracts/nodes';
@@ -38,6 +43,8 @@ export { REQUEST_FIELDS, isRequestField, type RequestField } from '@raphael/cont
 
 export class InvalidInput extends Data.TaggedError('InvalidInput')<{
   readonly field?: RequestField;
+  /** The entry of a list field (`attach`, `removeAttachments`) the refusal concerns. */
+  readonly index?: number;
   readonly reason: InvalidInputReason;
   /** The bound that was exceeded, when the reason is a limit. */
   readonly limit?: number;
@@ -55,21 +62,34 @@ export class NodeNotFound extends Data.TaggedError('NodeNotFound')<{
 }> {}
 
 /**
- * A parent that cannot hold this entity: the type rule (`parentage`, where `root` is the virtual
- * root), or a move destination inside the target (`cycle`).
+ * A parent that cannot hold this entity: the placement rule (`parentage`, where `root` is the virtual
+ * root), or a move destination inside the target (`cycle`). A kind is `null` for a container or the
+ * root.
  */
 export class InvalidParent extends Data.TaggedError('InvalidParent')<{
   readonly field: 'parent' | 'destination';
   readonly reason: InvalidParentReason;
   readonly parentType: NodeType | 'root';
+  readonly parentKind: ResourceKind | null;
   readonly childType: NodeType;
+  readonly childKind: ResourceKind | null;
 }> {}
 
-/** The item that stands in the way of a change: an archived container, or a slug's holder. */
+/**
+ * The item that stands in the way of a change: an archived container or note, or a slug's holder.
+ * `kind` is its resource kind, or `null` for a container.
+ */
 export interface BlockingNode {
   readonly id: number;
   readonly type: NodeType;
+  readonly kind: ResourceKind | null;
 }
+
+/** A blocking item on the wire: a container omits `kind`, it is never `null`. */
+const blockingOf = (node: BlockingNode | undefined): ApiErrorDetails['blocking'] =>
+  node === undefined
+    ? undefined
+    : { id: node.id, type: node.type, ...(node.kind === null ? {} : { kind: node.kind }) };
 
 /**
  * An address that is already taken, by the slug the write would have produced.
@@ -79,7 +99,10 @@ export interface BlockingNode {
  * occupant itself when the operation already had it in hand.
  */
 export class SlugConflict extends Data.TaggedError('SlugConflict')<{
-  readonly field: 'slug' | 'destination';
+  /** `attach` or `upload` when the slug came from an upload's file name. */
+  readonly field: 'slug' | 'destination' | 'attach' | 'upload';
+  /** The entry of `attach` whose file clashed. */
+  readonly index?: number;
   readonly slug: string;
   readonly scope: SlugConflictReason;
   readonly parentId?: number | null;
@@ -104,6 +127,28 @@ export class NodeArchived extends Data.TaggedError('NodeArchived')<{
   readonly blocking?: BlockingNode;
 }> {}
 
+/**
+ * An upload that cannot be placed: it does not exist, is already linked to a file, or is marked for
+ * collection. `index` names the entry of `attach`; a file create names its one `upload`.
+ */
+export class UploadUnavailable extends Data.TaggedError('UploadUnavailable')<{
+  readonly field: 'attach' | 'upload';
+  readonly index?: number;
+}> {}
+
+/** A file node whose bytes the configured store does not hold (D6). */
+export class FileMissing extends Data.TaggedError('FileMissing')<{}> {}
+
+/**
+ * The byte store failed, or the transfer was cancelled while storage was working. `detail` is our
+ * words and is logged; it never names a key, a path or a file name.
+ */
+export class FileStorageUnavailable extends Data.TaggedError('FileStorageUnavailable')<{
+  readonly operation: 'upload' | 'download';
+  readonly detail: string;
+  readonly cause?: unknown;
+}> {}
+
 /** A failure converting or validating *submitted* content. Stored content is never this error. */
 export class UnsupportedContent extends Data.TaggedError('UnsupportedContent')<{
   readonly failure: ContentFailure;
@@ -126,6 +171,9 @@ export type NodeError =
   | SlugConflict
   | RevisionConflict
   | NodeArchived
+  | UploadUnavailable
+  | FileMissing
+  | FileStorageUnavailable
   | UnsupportedContent
   | InternalFailure;
 
@@ -135,20 +183,25 @@ export interface PublicApiError {
   readonly details?: ApiErrorDetails;
 }
 
+/** The same words the host uses for a buffered body that stopped arriving. */
+const INCOMPLETE_BODY_MESSAGE = 'The request body did not finish arriving.';
+
 /**
  * The contract's sentence for the rule, the same one a client words when it catches the rule before
  * sending, so the phone and the command line read the same refusal either way. Generic: it names the
  * rule and its limit, never what was sent.
  */
 const invalidInputMessage = ({ field, reason, limit, rule }: InvalidInput): string =>
-  asSentence(
-    describeInvalidInput({
-      reason,
-      ...(field === undefined ? {} : { field }),
-      ...(limit === undefined ? {} : { limit }),
-      ...(rule === undefined ? {} : { rule }),
-    }),
-  );
+  reason === 'incomplete_body'
+    ? INCOMPLETE_BODY_MESSAGE
+    : asSentence(
+        describeInvalidInput({
+          reason,
+          ...(field === undefined ? {} : { field }),
+          ...(limit === undefined ? {} : { limit }),
+          ...(rule === undefined ? {} : { rule }),
+        }),
+      );
 
 const notFoundMessage = ({ field, index }: NodeNotFound): string => {
   switch (field) {
@@ -173,25 +226,37 @@ const archivedMessage = ({ field, standing }: NodeArchived): string => {
     : `${subject} is inside something archived.`;
 };
 
-/** How a type reads in a sentence. A resource is named by its kinds. */
-const nounOf = (type: NodeType): string =>
-  type === 'resource' ? RESOURCE_KINDS.join(' or ') : type;
+/** How a placement class reads in a sentence. A resource is named by its kind. */
+const nounOf = (placement: PlacementClass): string =>
+  placement.startsWith('resource.') ? placement.slice('resource.'.length) : placement;
+
+const plural = (placement: PlacementClass): string => `${nounOf(placement)}s`;
 
 const withArticle = (word: string): string => `${/^[aeiou]/.test(word) ? 'an' : 'a'} ${word}`;
 
 const capitalized = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-/** The containment refusal, stated from `PARENTAGE` so it changes with the rule it describes. */
-const parentMessage = ({ reason, parentType, childType }: InvalidParent): string => {
+const classOf = (type: NodeType, kind: ResourceKind | null): PlacementClass =>
+  type === 'resource' && kind !== null ? `resource.${kind}` : (type as PlacementClass);
+
+/** The containment refusal, stated from `PLACEMENT` so it changes with the rule it describes. */
+const parentMessage = ({
+  reason,
+  parentType,
+  parentKind,
+  childType,
+  childKind,
+}: InvalidParent): string => {
   if (reason === 'cycle') return 'Something cannot be moved inside itself.';
   if (parentType === 'root') {
-    const allowed = PARENTAGE.root.map((type) => `${nounOf(type)}s`).join(' and ');
-    return `Only ${allowed} can exist at the root.`;
+    return `Only ${PLACEMENT.root.map(plural).join(' and ')} can exist at the root.`;
   }
-  const parent = capitalized(withArticle(nounOf(parentType)));
-  return PARENTAGE[parentType].length === 0
-    ? `${parent} holds nothing, so it cannot be a parent.`
-    : `${parent} cannot contain ${withArticle(nounOf(childType))}.`;
+  const parentClass = classOf(parentType, parentKind);
+  const allowed = PLACEMENT[parentClass];
+  const parent = capitalized(withArticle(nounOf(parentClass)));
+  if (allowed.length === 0) return `${parent} holds nothing, so it cannot be a parent.`;
+  if (allowed.length === 1) return `${parent} can contain only ${allowed.map(plural).join('')}.`;
+  return `${parent} cannot contain ${withArticle(nounOf(classOf(childType, childKind)))}.`;
 };
 
 /** Drops absent members, so a projection never carries `undefined` onto the wire. */
@@ -207,7 +272,12 @@ export const toPublicError = (error: NodeError): PublicApiError => {
       return {
         code: 'invalid_input',
         message: invalidInputMessage(error),
-        details: detailsOf({ field: error.field, reason: error.reason, limit: error.limit }),
+        details: detailsOf({
+          field: error.field,
+          index: error.index,
+          reason: error.reason,
+          limit: error.limit,
+        }),
       };
     case 'NodeNotFound':
       return {
@@ -219,12 +289,15 @@ export const toPublicError = (error: NodeError): PublicApiError => {
       return {
         code: 'invalid_parent',
         message: parentMessage(error),
-        details: {
+        // A side with no kind omits its key; it is never `null` on the wire.
+        details: detailsOf({
           field: error.field,
           reason: error.reason,
           parentType: error.parentType,
+          parentKind: error.parentKind ?? undefined,
           childType: error.childType,
-        },
+          childKind: error.childKind ?? undefined,
+        }),
       };
     case 'SlugConflict':
       return {
@@ -232,8 +305,9 @@ export const toPublicError = (error: NodeError): PublicApiError => {
         message: 'That slug is already used here.',
         details: detailsOf({
           field: error.field,
+          index: error.index,
           reason: error.scope,
-          blocking: error.holder === undefined ? undefined : { ...error.holder },
+          blocking: blockingOf(error.holder),
         }),
       };
     case 'RevisionConflict':
@@ -249,9 +323,23 @@ export const toPublicError = (error: NodeError): PublicApiError => {
         details: detailsOf({
           field: error.field,
           reason: error.standing,
-          blocking: error.blocking === undefined ? undefined : { ...error.blocking },
+          blocking: blockingOf(error.blocking),
         }),
       };
+    case 'UploadUnavailable':
+      return {
+        code: 'upload_unavailable',
+        message:
+          'That upload is not available: it does not exist, is already attached, or has expired. Upload the file again.',
+        details: detailsOf({ field: error.field, index: error.index }),
+      };
+    case 'FileMissing':
+      return {
+        code: 'file_missing',
+        message: "This file's stored bytes are missing from the server's file store.",
+      };
+    case 'FileStorageUnavailable':
+      return { code: 'file_storage_unavailable', message: FILE_STORAGE_MESSAGES[error.operation] };
     case 'UnsupportedContent':
       return {
         code: 'unsupported_content',

@@ -34,7 +34,8 @@ export const ENV_MAX_BYTES = 64 * 1024;
 export const ENV_FILE_NAME = '.env';
 
 /**
- * The only variable the server consults. Everything else in the snapshot is ignored.
+ * The server's key. Beside it, the server consults only the two S3 variables below, and only when
+ * storage is S3. Everything else in the snapshot is ignored.
  *
  * It is not the clients' `RAPHAEL_API_KEY`. A shell that starts a server and then runs client
  * commands would otherwise hold half of the clients' environment pair, and every client command in it
@@ -47,6 +48,13 @@ export const API_KEY_VARIABLE = 'RAPHAEL_SERVER_API_KEY';
  * that this one was set instead.
  */
 export const CLIENT_API_KEY_VARIABLE = 'RAPHAEL_API_KEY';
+
+/**
+ * The S3 store's credentials, read only when `storage.backend` is `s3`. Raphael-prefixed, so a
+ * developer's ambient `AWS_*` variables can never point a server at a real AWS account.
+ */
+export const S3_ACCESS_KEY_VARIABLE = 'RAPHAEL_S3_ACCESS_KEY_ID';
+export const S3_SECRET_KEY_VARIABLE = 'RAPHAEL_S3_SECRET_ACCESS_KEY';
 
 export interface EnvironmentSnapshot {
   /** The `.env` that was checked, whether or not it existed. Absent when file reading was skipped. */

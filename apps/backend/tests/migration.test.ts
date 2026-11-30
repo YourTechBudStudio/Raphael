@@ -5,10 +5,13 @@ import { describe, test } from 'node:test';
 
 import { createEmptyDocument } from '@raphael/content';
 import Database from 'better-sqlite3';
+import { Context, Effect, Exit, Layer } from 'effect';
 
 import { openDatabase } from '../src/infrastructure/database/connection.ts';
+import { Db, layer as databaseLayer } from '../src/infrastructure/database/layer.ts';
 import {
   ForeignDatabaseError,
+  MigrationFailedError,
   MigrationHistoryError,
   migrateToLatest,
   migrationsFolder,
@@ -51,7 +54,7 @@ describe('migration assets', () => {
     ) as { entries: { tag: string; when: number }[] };
     assert.deepEqual(
       journal.entries.map((entry) => entry.tag),
-      ['0000_init', '0001_triggers_and_seed'],
+      ['0000_init', '0001_triggers_and_seed', '0002_files'],
     );
     withMigrated('applied', ({ db }) => {
       const applied = many<{ created_at: number }>(
@@ -198,7 +201,7 @@ describe('initialization', () => {
           2,
         );
         assert.equal(count(second.db, `SELECT count(*) AS c FROM nodes WHERE slug = 'kept'`), 1);
-        assert.equal(count(second.db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 2);
+        assert.equal(count(second.db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 3);
       } finally {
         second.close();
       }
@@ -329,15 +332,15 @@ describe('migration failure', () => {
       const journalPath = join(broken, 'meta', '_journal.json');
       const journal = JSON.parse(readFileSync(journalPath, 'utf8'));
       journal.entries.push({
-        idx: 2,
+        idx: 3,
         version: '6',
         when: Date.now(),
-        tag: '0002_broken',
+        tag: '0003_broken',
         breakpoints: true,
       });
       writeFileSync(journalPath, JSON.stringify(journal));
       writeFileSync(
-        join(broken, '0002_broken.sql'),
+        join(broken, '0003_broken.sql'),
         'ALTER TABLE nodes ADD COLUMN experiment TEXT;\n--> statement-breakpoint\nTHIS IS NOT VALID SQL;',
       );
 
@@ -348,10 +351,201 @@ describe('migration failure', () => {
       );
       assert.ok(!columns.includes('experiment'), 'partial DDL must not survive');
       assert.equal(count(connection.db, `SELECT count(*) AS c FROM nodes WHERE slug = 'live'`), 1);
-      assert.equal(count(connection.db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 2);
+      assert.equal(count(connection.db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 3);
     } finally {
       connection.close();
       temp.cleanup();
     }
+  });
+});
+
+/** A migrations folder holding only the first `count` journal entries. */
+const truncatedMigrations = (dir: string, entries: number): string => {
+  const folder = join(dir, `drizzle-${entries}`);
+  cpSync(migrationsFolder, folder, { recursive: true });
+  const journalPath = join(folder, 'meta', '_journal.json');
+  const journal = JSON.parse(readFileSync(journalPath, 'utf8'));
+  journal.entries = journal.entries.slice(0, entries);
+  writeFileSync(journalPath, JSON.stringify(journal));
+  return folder;
+};
+
+interface Populated {
+  readonly project: number;
+  readonly note: number;
+  /** The highest id ever handed out, including one since deleted. */
+  readonly highest: number;
+}
+
+/**
+ * A database at `0001`, holding a project, a note with an archive cause, a favorite, and a deleted
+ * row with a higher id than any surviving one, so `AUTOINCREMENT`'s counter is above the largest id.
+ */
+const populateAt0001 = (
+  file: string,
+  dir: string,
+  seed?: (db: Database.Database) => void,
+): Populated => {
+  const connection = openDatabase({ databasePath: file });
+  try {
+    const db = connection.db;
+    migrateToLatest(db, truncatedMigrations(dir, 2));
+    const work = one<{ id: number }>(db, `SELECT id FROM nodes WHERE slug = 'work'`).id;
+    insertNode(db, { type: 'project', parentId: work, parentType: 'area', slug: 'apollo' });
+    const project = one<{ id: number }>(db, `SELECT id FROM nodes WHERE slug = 'apollo'`).id;
+    insertNode(db, {
+      type: 'resource',
+      parentId: project,
+      parentType: 'project',
+      slug: 'launch-plan',
+      title: 'Launch plan',
+      bodyText: 'countdown checklist',
+    });
+    const note = one<{ id: number }>(db, `SELECT id FROM nodes WHERE slug = 'launch-plan'`).id;
+    db.prepare(
+      `INSERT INTO archive_causes (node_id, owner, reason, created_at) VALUES (?, 'user', 'direct', 1)`,
+    ).run(note);
+    db.prepare('INSERT INTO favorites (node_id) VALUES (?)').run(project);
+    insertNode(db, { id: 500, type: 'area', parentId: work, parentType: 'area', slug: 'gone' });
+    db.prepare('DELETE FROM nodes WHERE id = 500').run();
+    seed?.(db);
+    return { project, note, highest: 500 };
+  } finally {
+    connection.close();
+  }
+};
+
+/** Opens the file through the real layer with the shipped migrations, and runs `body` against it. */
+const throughLayer = <T>(file: string, body: (db: Database.Database) => T): Exit.Exit<T, Error> =>
+  Effect.runSyncExit(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const context = yield* Layer.build(databaseLayer({ databasePath: file }));
+        return body(Context.get(context, Db).db);
+      }),
+    ),
+  );
+
+describe('the 0002 upgrade of a populated database', () => {
+  test('rebuilds nodes with every reference, index, trigger and search entry intact', () => {
+    const temp = tempDatabase('upgrade');
+    try {
+      const populated = populateAt0001(temp.file, temp.dir);
+      const exit = throughLayer(temp.file, (db) => {
+        assert.equal(one<{ foreign_keys: number }>(db, 'PRAGMA foreign_keys').foreign_keys, 1);
+        assert.deepEqual(many(db, 'PRAGMA foreign_key_check'), []);
+        db.exec(`INSERT INTO nodes_fts(nodes_fts, rank) VALUES ('integrity-check', 1)`);
+        assert.deepEqual(matching(db, 'countdown'), [populated.note]);
+        const objects = many<{ name: string }>(
+          db,
+          `SELECT name FROM sqlite_master WHERE type IN ('index', 'trigger') AND tbl_name = 'nodes' ORDER BY name`,
+        ).map((row) => row.name);
+        assert.deepEqual(objects, [
+          'nodes_fts_after_delete',
+          'nodes_fts_after_insert',
+          'nodes_fts_after_update',
+          'nodes_id_type',
+          'nodes_identity_immutable',
+          'nodes_root_slug',
+          'nodes_sibling_slug',
+        ]);
+        assert.equal(count(db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 3);
+        assert.equal(
+          count(db, 'SELECT count(*) AS c FROM archive_causes WHERE node_id = ?', populated.note),
+          1,
+        );
+        assert.equal(
+          count(db, 'SELECT count(*) AS c FROM favorites WHERE node_id = ?', populated.project),
+          1,
+        );
+        assert.equal(count(db, 'SELECT count(*) AS c FROM files'), 0);
+
+        // The widened checks are live: a file may now sit inside the note.
+        insertNode(db, {
+          type: 'resource',
+          kind: 'file',
+          parentId: populated.note,
+          parentType: 'resource',
+          slug: 'spec.pdf',
+        });
+        const next = one<{ id: number }>(db, `SELECT id FROM nodes WHERE slug = 'spec.pdf'`).id;
+        assert.ok(
+          next > populated.highest,
+          `id ${next} reuses one at or below ${populated.highest}`,
+        );
+        // The triggers were recreated: the identity rule holds and new rows are indexed.
+        rejects(
+          () => db.prepare('UPDATE nodes SET type = ? WHERE id = ?').run('area', next),
+          /immutable/,
+        );
+        db.exec(`INSERT INTO nodes_fts(nodes_fts, rank) VALUES ('integrity-check', 1)`);
+      });
+      assert.ok(Exit.isSuccess(exit), String(Exit.isFailure(exit) && exit.cause));
+
+      // A second open applies nothing.
+      const again = throughLayer(temp.file, (db) =>
+        count(db, 'SELECT count(*) AS c FROM __drizzle_migrations'),
+      );
+      assert.deepEqual(again, Exit.succeed(3));
+    } finally {
+      temp.cleanup();
+    }
+  });
+
+  const refusedUpgrade = (tag: string, seed: (db: Database.Database) => void) => {
+    const temp = tempDatabase(tag);
+    try {
+      populateAt0001(temp.file, temp.dir, seed);
+      const connection = openDatabase({ databasePath: temp.file });
+      try {
+        const db = connection.db;
+        assert.throws(
+          () => migrateToLatest(db),
+          (error) => error instanceof MigrationFailedError,
+        );
+        // Enforcement is restored, and the rebuild and its history row rolled back.
+        assert.equal(one<{ foreign_keys: number }>(db, 'PRAGMA foreign_keys').foreign_keys, 1);
+        assert.equal(count(db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 2);
+        assert.equal(count(db, `SELECT count(*) AS c FROM sqlite_master WHERE name = 'files'`), 0);
+        assert.doesNotMatch(
+          one<{ sql: string }>(db, `SELECT sql FROM sqlite_master WHERE name = 'nodes'`).sql,
+          /'file'/u,
+        );
+        assert.equal(
+          count(db, `SELECT count(*) AS c FROM sqlite_master WHERE type = 'trigger'`),
+          4,
+        );
+      } finally {
+        connection.close();
+      }
+      // Through the layer, the same refusal is a migration failure.
+      const exit = throughLayer(temp.file, () => undefined);
+      assert.ok(
+        Exit.isFailure(exit) &&
+          exit.cause._tag === 'Fail' &&
+          exit.cause.error instanceof MigrationFailedError,
+      );
+    } finally {
+      temp.cleanup();
+    }
+  };
+
+  test('a broken reference fails the upgrade and leaves the database as it was', () => {
+    refusedUpgrade('upgrade-fk', (db) => {
+      db.pragma('foreign_keys = OFF');
+      db.prepare(
+        `INSERT INTO archive_causes (node_id, owner, reason, created_at) VALUES (9999, 'user', 'direct', 1)`,
+      ).run();
+      db.pragma('foreign_keys = ON');
+    });
+  });
+
+  test('a stale search index fails the upgrade and leaves the database as it was', () => {
+    refusedUpgrade('upgrade-fts', (db) => {
+      // An index entry for content `nodes` does not hold: what a hand-issued write leaves behind.
+      db.prepare(
+        `INSERT INTO nodes_fts(rowid, title, description, body_text) VALUES (9999, 'ghost', '', '')`,
+      ).run();
+    });
   });
 });

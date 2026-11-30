@@ -1,0 +1,7 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+--attach /nonexistent/raphael/a.pdf: the file does not exist.
+The change was not sent.
+hint: Run "raphael create --help" for usage.

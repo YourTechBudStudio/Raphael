@@ -1,7 +1,10 @@
+import type { Readable } from 'node:stream';
+
 import type { RouteDescriptor } from '@raphael/contracts';
 import type { Effect } from 'effect';
 
 import type { Db } from '../database/index.ts';
+import type { FileStorage } from '../file-storage/index.ts';
 import type { TransportError } from './errors.ts';
 
 /**
@@ -32,15 +35,67 @@ export interface OperationFailure {
   readonly diagnostic?: OperationDiagnostic;
 }
 
-export interface OperationRoute {
+/** Everything an operation may require from the server's runtime. */
+export type OperationEnv = Db | FileStorage;
+
+/**
+ * What an upload operation receives from the host. The host validated the headers' shape; the
+ * operation owns what they mean. `body` is the request itself, unbuffered: the operation reads it but
+ * never destroys it, because the host owns the connection.
+ */
+export interface UploadInput {
+  readonly body: Readable;
+  /** The validated `Content-Length`. */
+  readonly sizeBytes: number;
+  readonly contentType: string | undefined;
+  readonly contentDisposition: string | undefined;
+}
+
+/** What a download operation hands the host: the headers' facts, and a body the host streams. */
+export interface OpenedFile {
+  readonly fileName: string;
+  readonly mediaType: string;
+  readonly sizeBytes: number;
+  readonly body: Readable;
+}
+
+interface RouteCommon {
   readonly descriptor: RouteDescriptor;
   /** A fixed, caller-independent name for this route. The only route identity a log ever carries. */
   readonly label: string;
-  /** 201 for a single-entity creation; 200 for reads and verification. */
+  /** 201 for a single-entity creation or an upload; 200 for reads and verification. */
   readonly successStatus: 200 | 201;
+}
+
+/** A JSON request answered with a JSON envelope. The operation does no network I/O. */
+export interface JsonRoute extends RouteCommon {
+  readonly kind: 'json';
   /**
    * Runs the operation against an undecoded body. The body is JSON that parsed; nothing has inspected
    * its shape, because the capability below owns the only decode.
    */
-  readonly run: (body: unknown) => Effect.Effect<unknown, OperationFailure, Db>;
+  readonly run: (body: unknown) => Effect.Effect<unknown, OperationFailure, OperationEnv>;
 }
+
+/**
+ * A raw byte body answered with a JSON envelope. `signal` aborts when the connection goes away or the
+ * finalize window expires; the host never interrupts the operation and answers from its exit.
+ */
+export interface UploadRoute extends RouteCommon {
+  readonly kind: 'upload';
+  readonly run: (
+    input: UploadInput,
+    signal: AbortSignal,
+  ) => Effect.Effect<unknown, OperationFailure, OperationEnv>;
+}
+
+/** A JSON request answered with bytes. `signal` aborts when the connection goes away. */
+export interface DownloadRoute extends RouteCommon {
+  readonly kind: 'download';
+  readonly run: (
+    body: unknown,
+    signal: AbortSignal,
+  ) => Effect.Effect<OpenedFile, OperationFailure, OperationEnv>;
+}
+
+export type OperationRoute = JsonRoute | UploadRoute | DownloadRoute;

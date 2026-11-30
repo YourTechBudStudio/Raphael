@@ -456,6 +456,30 @@ describe('an edit after a server switch', () => {
 
     assert.equal(useUnsentState.getState().rows.length, 0, 'nothing for the new server to send');
   });
+
+  it('keeps nothing for a file, so opening and closing one queues no edit', async () => {
+    await discardAllUnsent();
+    resumeUnsent();
+    queryClient.clear();
+    connect(3);
+    const file = {
+      ...node,
+      id: 43,
+      kind: 'file',
+      slug: 'report.pdf',
+      title: 'report.pdf',
+      body: { format: 'tiptap', value: { type: 'doc', content: [] } },
+      file: { fileName: 'report.pdf', mediaType: 'application/pdf', sizeBytes: 3 },
+    };
+    queryClient.setQueryData(nodeKey(3, file.id), file);
+
+    // What an editor's close flushes: the snapshot it opened with, unchanged.
+    await writeEdit(file.id, { body: file.body.value });
+    assert.equal(useUnsentState.getState().rows.length, 0, 'an unchanged close queues nothing');
+    // Not even a title: every outbox send carries a body, which a file refuses.
+    await writeEdit(file.id, { title: 'Renamed' });
+    assert.equal(useUnsentState.getState().rows.length, 0, 'a file edit is never queued');
+  });
 });
 
 describe('a switch that does not happen', () => {

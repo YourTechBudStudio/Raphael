@@ -55,6 +55,7 @@ import {
   asSentence,
   describeTitleRejection,
   type ArchiveCause,
+  type FileDescriptor,
   type NodeEntity,
   type NodeFilterInput,
   type NodeSummary,
@@ -90,6 +91,15 @@ import { HELP_RULES, dashValueRule } from '../../shared/help-rules.ts';
 import { forTerminal, forTerminalBlock, writeLine } from '../../shared/output.ts';
 import { stateLabel } from '../../shared/state-words.ts';
 import { renderSuccess, type Success } from '../../shared/success.ts';
+import {
+  attachmentContext,
+  planAttachments,
+  planFiles,
+  preflightAttach,
+  uploadAttachments,
+  type AttachmentPlan,
+} from '../files/attach.ts';
+import { closeAll } from '../files/local.ts';
 import {
   CREATE_TARGETS,
   RESOURCE_TYPE,
@@ -151,7 +161,7 @@ const revisionOption = textOption(
   'Revision read previously. When omitted, it is read just before sending.',
   { whole: POSITIVE, example: '8' },
 );
-const returnFormatOption = textOption(
+export const returnFormatOption = textOption(
   'return-format',
   'format',
   `Returned body: ${BODY_FORMATS.join(' or ')}. Requires --json.`,
@@ -174,14 +184,14 @@ const slugOption = textOption(
  * wording says what clearing or replacing does and that a body needs the revision.
  */
 type FieldVerb = 'create' | 'update';
-const descriptionOption = (verb: FieldVerb): CommandOption =>
+export const descriptionOption = (verb: FieldVerb): CommandOption =>
   textOption(
     'description',
     'text',
     `Description, at most ${DESCRIPTION_MAX_CODE_POINTS} characters.${verb === 'update' ? ' An empty string clears it.' : ''}`,
     { changes: true, example: 'Notes from the review' },
   );
-const tagOption = (verb: FieldVerb): CommandOption =>
+export const tagOption = (verb: FieldVerb): CommandOption =>
   textOption(
     'tag',
     'tag',
@@ -257,8 +267,34 @@ const fieldFlags = {
   limit: '--limit',
   orderBy: '--order-by',
   active: '--active',
+  attach: '--attach',
+  removeAttachments: '--remove-attachment',
+  upload: '<file>',
 } satisfies Partial<Record<RequestField, string>>;
 const example = (...argv: string[]) => ({ argv });
+
+export const metadataOption = textOption(
+  'metadata',
+  'json|@file',
+  'JSON object set once at create. @- is refused.',
+  { example: '{"source":"cli"}', leadingDash: false },
+);
+
+/** The flags that add files to a note, on create and update alike. */
+const attachOptions = (verb: FieldVerb): readonly CommandOption[] => [
+  textOption(
+    'attach',
+    'file',
+    `Upload a local file and place it in the ${verb === 'create' ? 'new ' : ''}note.`,
+    { multiple: true, changes: true, example: './spec.pdf' },
+  ),
+  textOption(
+    'attach-upload',
+    'id',
+    'Place an upload a failed attempt reported, without uploading it again.',
+    { multiple: true, changes: true, whole: POSITIVE, example: '41' },
+  ),
+];
 
 /** The contract's sentence for a missing title, the one the server sends for the same rule. */
 const TITLE_REQUIRED = asSentence(describeTitleRejection({ reason: 'title_required' }));
@@ -275,6 +311,8 @@ export const CREATE_DEFINITION: CommandDefinition = {
   behavior: [
     `Types: ${CREATE_TARGETS.join(', ')}. A full path supplies both parent and slug. The parent must already exist.`,
     `Areas and projects require --title. ${HELP_RULES.derivedTitle} Metadata is set once, at create.`,
+    'A note can take files: --attach uploads each one first, then the note and all its files are created together, or none of them is. A note created with files and no title from --title, the body or the description is named after its slug.',
+    'When a create with --attach is refused, the uploads it stored are reported; pass them with --attach-upload to retry without uploading again. To place a file in an area or project, use `raphael file add`.',
   ],
   constraints: [
     'See `raphael help addressing` for containment and slug rules. A taken slug, including one reserved by an archived item, is refused.',
@@ -290,11 +328,9 @@ export const CREATE_DEFINITION: CommandDefinition = {
     slugOption,
     descriptionOption('create'),
     tagOption('create'),
-    textOption('metadata', 'json|@file', 'JSON object set once at create. @- is refused.', {
-      example: '{"source":"cli"}',
-      leadingDash: false,
-    }),
+    metadataOption,
     ...bodyOptions('create'),
+    ...attachOptions('create'),
     returnFormatOption,
     ...commonOptions,
   ],
@@ -314,9 +350,10 @@ export const CREATE_DEFINITION: CommandDefinition = {
       '--tag',
       'reviewed',
     ),
+    example('create', 'resource.note', '/work/raphael/spec', '--attach', './spec.pdf'),
   ],
   prints:
-    'The created item with its id, path and revision. A warning on stderr names Markdown not stored as written. JSON carries `entity`.',
+    'The created item with its id, path and revision, and how many files it holds when it has any. A warning on stderr names Markdown not stored as written. JSON carries `entity`.',
   next: 'raphael list / -r',
   seeAlso: ['addressing', 'content', 'update'],
   fieldFlags,
@@ -333,6 +370,7 @@ export const UPDATE_DEFINITION: CommandDefinition = {
   behavior: [
     'Give at least one change. Tags replace the complete tag list; --no-tags clears it. A renamed title does not change the path.',
     'A body replacement requires the revision you read. Other changes may read and pin the current id and revision for you. Conflicts are never retried automatically.',
+    "--attach and --attach-upload place files in a note, and --remove-attachment archives one of its files by id. Each advances the note's revision; changing one of its files directly does not.",
   ],
   constraints: [
     'Metadata is set once, at create. --active and --inactive apply only to projects.',
@@ -349,6 +387,13 @@ export const UPDATE_DEFINITION: CommandDefinition = {
     flagOption('no-tags', 'Clear all tags.', { changes: true }),
     flagOption('active', 'Mark the project active.', { changes: true }),
     flagOption('inactive', 'Mark the project inactive.', { changes: true }),
+    ...attachOptions('update'),
+    textOption('remove-attachment', 'id', 'Archive this file of the note.', {
+      multiple: true,
+      changes: true,
+      whole: POSITIVE,
+      example: '43',
+    }),
     updateRevisionOption,
     returnFormatOption,
     ...commonOptions,
@@ -357,6 +402,14 @@ export const UPDATE_DEFINITION: CommandDefinition = {
     example('update', '/work/raphael/api-design', '--body', '# Revised design', '--revision', '8'),
     example('update', '/work/raphael', '--tag', 'reviewed', '--tag', 'contracts'),
     example('update', '--id', '42', '--title', 'Contract review', '--description', ''),
+    example(
+      'update',
+      '/work/raphael/spec',
+      '--attach',
+      './diagram.png',
+      '--remove-attachment',
+      '43',
+    ),
   ],
   prints:
     'The item with its path and revision, and the path it had when --slug changed it. When every value given matches what is stored it reads Unchanged and the revision is kept. JSON carries `entity`, `changed` and `previousPath`.',
@@ -374,7 +427,7 @@ export const MOVE_DEFINITION: CommandDefinition = {
     'raphael move --id <id> <destination> [options]',
   ],
   behavior: [
-    'An existing destination area or project receives the item with its current slug. Otherwise the last path segment supplies a new slug and its parent must exist.',
+    'An existing destination area or project receives the item with its current slug, and so does an existing destination note when the item is a file. Otherwise the last path segment supplies a new slug and its parent must exist.',
     'Everything inside moves with it. Nothing is overwritten. A directly archived item must be restored first; an item archived only through a parent can move to an active parent.',
   ],
   options: [idOption, revisionOption, ...commonOptions],
@@ -508,7 +561,8 @@ export const GET_DEFINITION: CommandDefinition = {
   writes: false,
   usage: ['raphael get <path> [options]', 'raphael get --id <id> [options]'],
   behavior: [
-    'Read one area, project, or note, including its body, tags, metadata and archive causes. Markdown export is best effort; see `raphael help content`.',
+    'Read one area, project, note or file, including its body, tags, metadata and archive causes. A note lists the files it holds; a file shows its name, media type and size. Markdown export is best effort; see `raphael help content`.',
+    "To save a file's bytes, use `raphael file get`.",
   ],
   options: [idOption, returnFormatOption, ...commonOptions],
   examples: [
@@ -662,7 +716,7 @@ const POINTED_OPTIONS = {
   list: optionsNamed(LIST_DEFINITION, ['order-by', 'recursive']),
 };
 
-const parserContext = { otherCommands: POINTED_OPTIONS };
+export const parserContext = { otherCommands: POINTED_OPTIONS };
 
 /** One filter, written as it is typed after --filter. */
 const filterExample = (filter: Partial<Record<FilterKey, unknown>>): string =>
@@ -682,7 +736,7 @@ const listingContext = {
   },
 };
 
-const returnedFormat = (parsed: ParsedArgs, command: string) => {
+export const returnedFormat = (parsed: ParsedArgs, command: string) => {
   const format = choiceOption(parsed, 'return-format', command, BODY_FORMATS);
   if (format !== undefined && !booleanOption(parsed, 'json'))
     throw new UsageError('--return-format requires --json.', command);
@@ -705,11 +759,11 @@ const succeeded = (context: CommandContext, success: Success): ExitCode =>
  * same node differently. The qualified form is what the create command accepts, so what is printed back
  * is a token that could be typed again.
  */
-const qualifiedType = (entity: Pick<NodeEntity | NodeSummary, 'type' | 'kind'>): string =>
+export const qualifiedType = (entity: Pick<NodeEntity | NodeSummary, 'type' | 'kind'>): string =>
   entity.kind === null ? entity.type : `${entity.type}.${entity.kind}`;
 
 /** The command that shows an item, as the caller addressed it. */
-const getCommand = (subject: Subject): string =>
+export const getCommand = (subject: Subject): string =>
   'path' in subject
     ? `raphael get ${shellArg(forTerminal(subject.path))}`
     : `raphael get --id ${subject.id}`;
@@ -752,7 +806,10 @@ const moveChecks = (
  * A value is escaped by the caller when it is server text; a missing or empty one prints `-`, so every
  * field is always present and a reader never has to infer a value from an absent line.
  */
-const fields = (entries: ReadonlyArray<readonly [string, string]>, indent = '  '): string[] => {
+export const fields = (
+  entries: ReadonlyArray<readonly [string, string]>,
+  indent = '  ',
+): string[] => {
   const width = Math.max(...entries.map(([name]) => name.length)) + 2;
   return entries.map(
     ([name, value]) => `${indent}${`${name}:`.padEnd(width)}${value === '' ? EMPTY_FIELD : value}`,
@@ -774,7 +831,7 @@ const needsQuotes = (text: string): boolean =>
  * Free text as a field value: as it is, unless it could be read back as something else. Titles in
  * rows and headlines are printed the same way, so two titles never print alike.
  */
-const textField = (text: string): string =>
+export const textField = (text: string): string =>
   needsQuotes(text) ? forTerminal(JSON.stringify(text)) : text;
 
 const parentLabel = (parentId: number | null): string =>
@@ -812,8 +869,27 @@ const causeLines = (nodeId: number, causes: readonly ArchiveCause[], indent: str
   });
 
 /** An item's path as the server computed it. The CLI always asks; `-` only if a server did not say. */
-const pathLabel = (item: Pick<NodeSummary, 'path'>): string =>
+export const pathLabel = (item: Pick<NodeSummary, 'path'>): string =>
   item.path === undefined ? '-' : forTerminal(item.path);
+
+/** A size as it reads beside a file: `1 byte`, `2048 bytes`. */
+export const sizeLabel = (bytes: number): string => `${bytes} ${bytes === 1 ? 'byte' : 'bytes'}`;
+
+/**
+ * What a file holds, as fields: one rendering for `get` and `file add`, so the two cannot come to
+ * describe the same file differently.
+ */
+export const fileFields = (file: FileDescriptor): ReadonlyArray<readonly [string, string]> => [
+  ['name', textField(file.fileName)],
+  ['type', forTerminal(file.mediaType)],
+  ['size', sizeLabel(file.sizeBytes)],
+];
+
+/** The files a note holds, in id order: `12 (a.pdf), 13 (b.png)`, or `-` when it holds none. */
+const attachmentsLabel = (attachments: readonly NodeSummary[]): string =>
+  attachments
+    .map((file) => `${file.id} (${textField(file.file?.fileName ?? file.title)})`)
+    .join(', ');
 
 /** Where a write moved an item from, as a field after its path: only when the path did change. */
 const wasField = (
@@ -1082,7 +1158,7 @@ const scopePageFrom = (
 };
 
 /** How a selector was typed: `<path>` or `--id`. Request fields name it as `target`. */
-const selectorFlags = (subject: Subject): Partial<Record<string, string>> => ({
+export const selectorFlags = (subject: Subject): Partial<Record<string, string>> => ({
   target: 'path' in subject ? '<path>' : '--id',
 });
 
@@ -1155,6 +1231,15 @@ export const runCreate = async (
   }
 
   const titleFlag = stringOption(parsed, 'title');
+  // Files go only into a note, and only a note's title may then fall back to its slug.
+  const attaching = wasGiven(parsed, 'attach') || wasGiven(parsed, 'attach-upload');
+  if (attaching && (target.type !== 'resource' || target.kind !== 'note')) {
+    throw new UsageError(
+      `--attach and --attach-upload place files in a note; ${typeToken} cannot hold them here.`,
+      'create',
+      `To place a file in an area or project, use "raphael file add <parent> <file>".`,
+    );
+  }
 
   const parentId = stringOption(parsed, 'parent-id');
   const slugFlag = stringOption(parsed, 'slug');
@@ -1220,7 +1305,10 @@ export const runCreate = async (
         'create',
       );
     }
-    if (derived.title === undefined) {
+    // AC2: a note created with files may have nothing to take a title from, and is then named after
+    // its slug. Without files, the refusal stands.
+    const named = derived.title ?? (attaching ? slug : undefined);
+    if (named === undefined) {
       throw new UsageError(
         body === undefined
           ? `--title: ${TITLE_REQUIRED} No body was given to take one from, and no description.${pipedStdinNote(context)}`
@@ -1228,7 +1316,7 @@ export const runCreate = async (
         'create',
       );
     }
-    title = derived.title;
+    title = named;
   }
 
   validateTitle(title, 'create');
@@ -1251,18 +1339,59 @@ export const runCreate = async (
       ? { ...common, type: target.type, kind: target.kind }
       : { ...common, type: target.type };
 
-  checkRequestSize(request, 'create', decodeCreateRequest);
-  const result = await create(context.transport(), request, context.signal);
+  const plan = await planAttachments(parsed, 'create');
+  try {
+    return await sendCreate(context, plan, request, { path, parent, slug, degraded });
+  } finally {
+    await closeAll(planFiles(plan));
+  }
+};
+
+/** What a create's failure and success say, beyond the request itself. */
+interface CreateScene {
+  readonly path: string | undefined;
+  readonly parent: { id: number } | { path: string };
+  readonly slug: string;
+  readonly degraded: ReturnType<typeof degradedConstructs>;
+}
+
+/** The size preflight, the uploads and the one create, with the files still open. */
+const sendCreate = async (
+  context: CommandContext,
+  plan: AttachmentPlan,
+  request: Record<string, unknown>,
+  { path, parent, slug, degraded }: CreateScene,
+): Promise<ExitCode> => {
+  const preflight = preflightAttach(plan);
+  checkRequestSize(
+    preflight === undefined ? request : { ...request, attach: preflight },
+    'create',
+    decodeCreateRequest,
+  );
+  const byPath = path !== undefined;
+  const scene: RequestContext = {
+    ...(byPath ? { subject: { path } } : {}),
+    parent,
+    slug,
+    flags: {
+      parent: byPath ? '<path>' : '--parent-id',
+      slug: byPath ? '<path>' : '--slug',
+    },
+  };
+  const transport = context.transport();
+  const uploads = await uploadAttachments(context, transport, plan, scene);
+  if (!uploads.ok) return uploads.exit;
+  const attach = uploads.attach;
+  const result = await create(
+    transport,
+    (attach === undefined ? request : { ...request, attach }) as Parameters<typeof create>[1],
+    context.signal,
+  );
   if (!result.ok) {
-    const byPath = path !== undefined;
+    const uploaded = attach?.slice(plan.attach?.uploadIds.length ?? 0) ?? [];
     return failed(context, result.failure, {
-      ...(byPath ? { subject: { path } } : {}),
-      parent,
-      slug,
-      flags: {
-        parent: byPath ? '<path>' : '--parent-id',
-        slug: byPath ? '<path>' : '--slug',
-      },
+      ...attachmentContext(plan, uploaded),
+      ...scene,
       // A listing pages, so it may not show the new item; its parent's path and the slug always do.
       ...('path' in parent
         ? { check: getCommand({ path: path ?? childPath(parent.path, slug) }) }
@@ -1274,6 +1403,7 @@ export const runCreate = async (
   }
 
   const { entity } = result.value;
+  const files = entity.attachments?.length ?? 0;
   return succeeded(context, {
     data: { entity },
     lines: () => [
@@ -1281,6 +1411,7 @@ export const runCreate = async (
       ...fields([
         ['path', pathLabel(entity)],
         ['revision', String(entity.revision)],
+        ...(files > 0 ? ([['files', String(files)]] as const) : []),
       ]),
     ],
     warnings:
@@ -1416,19 +1547,70 @@ export const runUpdate = async (
     bodyReading(context),
   );
   const degraded = degradedConstructs(body, strict, 'update');
-  const changes = {
-    ...(title === undefined ? {} : { title }),
-    ...(description === undefined ? {} : { description }),
-    ...(slug === undefined ? {} : { slug }),
-    ...(body === undefined ? {} : { body }),
-    ...(tags === undefined ? {} : { tags }),
-    ...(active === undefined ? {} : { active }),
-    ...(format === undefined ? {} : { format }),
-    includePaths: true,
-  };
+  const plan = await planAttachments(parsed, 'update');
+  try {
+    return await sendUpdate(context, plan, {
+      target,
+      revisionFlag,
+      changesBody,
+      slug,
+      degraded,
+      changes: {
+        ...(title === undefined ? {} : { title }),
+        ...(description === undefined ? {} : { description }),
+        ...(slug === undefined ? {} : { slug }),
+        ...(body === undefined ? {} : { body }),
+        ...(tags === undefined ? {} : { tags }),
+        ...(active === undefined ? {} : { active }),
+        ...(format === undefined ? {} : { format }),
+        ...(plan.removeAttachments === undefined
+          ? {}
+          : { removeAttachments: plan.removeAttachments }),
+        includePaths: true,
+      },
+      active,
+    });
+  } finally {
+    await closeAll(planFiles(plan));
+  }
+};
+
+interface UpdateScene {
+  readonly target: Selector;
+  readonly revisionFlag: number | undefined;
+  readonly changesBody: boolean;
+  readonly slug: string | undefined;
+  readonly degraded: ReturnType<typeof degradedConstructs>;
+  /** Every change but `attach`, which exists only once the uploads have. */
+  readonly changes: Record<string, unknown>;
+  readonly active: boolean | undefined;
+}
+
+/** The preflights, the pin, the uploads and the one update, with the files still open. */
+const sendUpdate = async (
+  context: CommandContext,
+  plan: AttachmentPlan,
+  { target, revisionFlag, changesBody, slug, degraded, changes, active }: UpdateScene,
+): Promise<ExitCode> => {
+  const preflight = preflightAttach(plan);
+  const planned = preflight === undefined ? changes : { ...changes, attach: preflight };
+  // Every size refusal comes before the first upload. Without --revision the pin is preflighted,
+  // and so is the update with a placeholder revision no real one is wider than.
   if (revisionFlag !== undefined)
-    checkRequestSize({ target, revision: revisionFlag, ...changes }, 'update', decodeUpdateRequest);
-  else checkRequestSize({ target }, 'update', decodeGetRequest);
+    checkRequestSize({ target, revision: revisionFlag, ...planned }, 'update', decodeUpdateRequest);
+  else {
+    checkRequestSize({ target }, 'update', decodeGetRequest);
+    if (plan.attach !== undefined || plan.removeAttachments !== undefined) {
+      // The write goes to whatever the pin returns, which is an id however the target was typed.
+      for (const sent of [target, { id: Number.MAX_SAFE_INTEGER }]) {
+        checkRequestSize(
+          { target: sent, revision: Number.MAX_SAFE_INTEGER, ...planned },
+          'update',
+          decodeUpdateRequest,
+        );
+      }
+    }
+  }
   const transport = context.transport();
   const request: RequestContext = {
     subject: target,
@@ -1444,13 +1626,28 @@ export const runUpdate = async (
   const pinned = await pinRevision(context, transport, target, revisionFlag, request);
   if ('exit' in pinned) return pinned.exit;
 
-  const writeRequest = { target: pinned.sendTo, revision: pinned.revision, ...changes };
+  const uploads = await uploadAttachments(context, transport, plan, request);
+  if (!uploads.ok) return uploads.exit;
+  const { attach } = uploads;
+
+  const writeRequest = {
+    target: pinned.sendTo,
+    revision: pinned.revision,
+    ...changes,
+    ...(attach === undefined ? {} : { attach }),
+  };
   checkRequestSize(writeRequest, 'update', decodeUpdateRequest);
-  const result = await update(transport, writeRequest, context.signal);
+  const result = await update(
+    transport,
+    writeRequest as Parameters<typeof update>[1],
+    context.signal,
+  );
 
   if (!result.ok) {
+    const uploaded = attach?.slice(plan.attach?.uploadIds.length ?? 0) ?? [];
     return failed(context, result.failure, {
       ...request,
+      ...attachmentContext(plan, uploaded),
       revision: { sent: pinned.revision, given: revisionFlag !== undefined, required: changesBody },
       // A new slug sent by path renames the item, so the check reads the path it would now have.
       check: getCommand(
@@ -1812,6 +2009,12 @@ export const runGet = async (
         ['tags', entity.tags.map(tagLabel).join(', ')],
         ['description', textField(entity.description)],
         ['metadata', forTerminal(JSON.stringify(entity.metadata))],
+        // What only some kinds have: a file's own facts, and the files a note holds (`-` for none,
+        // so the line never has to be inferred from its absence).
+        ...(entity.file === undefined ? [] : fileFields(entity.file)),
+        ...(entity.attachments === undefined
+          ? []
+          : ([['files', attachmentsLabel(entity.attachments)]] as const)),
       ] as const;
       const labelled = fields(entries);
       // The causes sit directly under `archived`.

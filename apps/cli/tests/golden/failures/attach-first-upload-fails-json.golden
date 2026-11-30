@@ -1,0 +1,5 @@
+==== exit ====
+6
+==== stdout ====
+==== stderr ====
+{"ok":false,"command":"update","error":{"code":"file_storage_unavailable","category":"retryable","message":"The server's file storage failed, so nothing was stored. This happened while uploading a.pdf; any upload that reached the server stays unlinked and is removed automatically.","hint":"Run the command again in a moment; trying again is safe.","exitCode":6,"status":503,"target":{"path":"/work/spec"},"applied":false,"retryable":true,"serverMessage":"The server's sentence for file_storage_unavailable.","connection":{"endpoint":"http://raphael.invalid","source":"saved_login","configFile":"/stub/raphael/config.json"}}}

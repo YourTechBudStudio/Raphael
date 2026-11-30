@@ -32,9 +32,12 @@
     "@raphael/content": "workspace:*",
     "@raphael/contracts": "workspace:*",
     "@raphael/fs-trust": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "mime-types": "3.0.2",
+    "undici": "8.10.0"
   },
   "devDependencies": {
+    "@types/mime-types": "^3.0.1",
     "@types/node": "catalog:",
     "@yourtechbudstudio/raphael-typescript-config": "workspace:*",
     "esbuild": "catalog:",

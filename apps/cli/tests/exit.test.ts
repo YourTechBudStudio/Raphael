@@ -47,6 +47,9 @@ describe('the exit-code table', () => {
       route_not_found: 5,
       method_not_allowed: 5,
       storage_busy: 6,
+      upload_unavailable: 4,
+      file_missing: 3,
+      file_storage_unavailable: 6,
       // Never "retryable": a write the server could not complete may have been applied.
       internal_error: 'server_fault',
     });

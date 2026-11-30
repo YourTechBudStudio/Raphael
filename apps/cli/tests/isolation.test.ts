@@ -48,7 +48,7 @@ after(() => {
 const HOOK = `
 import { registerHooks } from 'node:module';
 
-const FORBIDDEN = ['@raphael/backend', 'better-sqlite3', 'drizzle-orm', 'express'];
+const FORBIDDEN = ['@raphael/backend', 'better-sqlite3', 'drizzle-orm', 'express', 'undici'];
 
 registerHooks({
   resolve(specifier, context, nextResolve) {

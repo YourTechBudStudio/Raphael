@@ -20,7 +20,7 @@ import { favorites } from './schema.ts';
 import { windowFragment } from './scope-page.ts';
 import { raise, unwrapFailure } from './storage-failures.ts';
 import { orm, readTransaction, writeTransaction, type Orm } from './store.ts';
-import type { NodeType, StoredNode, StoredPageSummary } from './types.ts';
+import type { NodeIdentity, NodeType, StoredPageSummary } from './types.ts';
 
 const ADD = 'favorites.add';
 const REMOVE = 'favorites.remove';
@@ -172,7 +172,7 @@ const decodedRequest = (
 };
 
 /** The marked item as it stands after the change, so an answer can name what it marked. */
-const summaryOf = (handle: Orm, node: StoredNode, includePaths: boolean, operation: string) =>
+const summaryOf = (handle: Orm, node: NodeIdentity, includePaths: boolean, operation: string) =>
   summaryProjection(
     loadSummary(handle, { id: node.id }, 'target', operation),
     effectiveCauses(handle, node, operation).length > 0,

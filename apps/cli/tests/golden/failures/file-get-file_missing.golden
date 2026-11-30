@@ -1,0 +1,7 @@
+==== exit ====
+3
+==== stdout ====
+==== stderr ====
+--id 12 exists, but its bytes are not in the server's current storage.
+hint: Check the server's storage configuration: it may have changed since the file was stored.
+code: file_missing (404)

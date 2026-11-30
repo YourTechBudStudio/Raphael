@@ -1,0 +1,9 @@
+==== exit ====
+4
+==== stdout ====
+==== stderr ====
+--attach-upload 7 is not available: it does not exist, is already attached, or has been removed after staying unlinked.
+Nothing was changed.
+Not linked by this command: upload 41 (a.pdf). To retry without uploading again, use --attach-upload 41 in place of --attach. An upload is removed once it has stayed unlinked for 24 hours after it was uploaded.
+hint: Attach that file again with --attach <file> in place of --attach-upload 7.
+code: upload_unavailable (409)

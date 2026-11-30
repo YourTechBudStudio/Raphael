@@ -3,7 +3,6 @@ import { SUPPORTED_HEADING_LEVELS, SUPPORTED_MARKS, SUPPORTED_NODES } from '@rap
 import { REQUEST_MAX_BYTES } from '@raphael/contracts';
 import {
   BODY_FORMATS,
-  CONTAINER_TYPES,
   DESCRIPTION_MAX_CODE_POINTS,
   DOCUMENT_MAX_DEPTH,
   DOCUMENT_MAX_NODES,
@@ -18,7 +17,7 @@ import {
   NODE_ORDER_FIELDS,
   NODE_TYPES,
   ORDER_DIRECTIONS,
-  PARENTAGE,
+  PLACEMENT,
   RESOURCE_KINDS,
   SCOPES_MAX_COUNT,
   SEARCH_PUNCTUATION_RULE,
@@ -33,6 +32,7 @@ import {
   TITLE_MAX_CODE_POINTS,
   USER_ARCHIVE_OWNER,
   type NodeType,
+  type PlacementClass,
 } from '@raphael/contracts/nodes';
 
 export const typeLabel = (type: NodeType): string =>
@@ -45,22 +45,22 @@ export const typeLabel = (type: NodeType): string =>
 export const dashValueRule = (flag: string, example: string, what: string): string =>
   `A value that starts with -, such as ${what}, must be joined to its flag with =, as in \`${example}\`; otherwise it is read as another option and refused.${flag === '--body' ? ' A longer body is easier as a file or a pipe: `--body @list.md` or `--body @-`.' : ''}`;
 
+/** Every placement class whose `PLACEMENT` list is not empty, the root aside: what can be a parent. */
+const HOLDERS = (Object.entries(PLACEMENT) as [string, readonly PlacementClass[]][])
+  .filter(([parent, children]) => parent !== 'root' && children.length > 0)
+  .map(([parent]) => parent);
+
 export const HELP_RULES = {
-  types: `Types: ${NODE_TYPES.flatMap((type) => typeLabel(type).split(', ')).join(', ')}. Items that can hold children: ${CONTAINER_TYPES.join(', ')}.`,
-  // One sentence per parent, and per kind for a resource, so each starts with its own article.
-  containment: Object.entries(PARENTAGE)
-    .flatMap(([parent, children]) =>
-      (parent === 'root'
-        ? ['The root (/)']
-        : typeLabel(parent as NodeType)
-            .split(', ')
-            .map((label) => `${/^[aeiou]/u.test(label) ? 'An' : 'A'} ${label}`)
-      ).map((name) =>
-        children.length === 0
-          ? `${name} cannot hold children.`
-          : `${name} can directly hold: ${children.map(typeLabel).join(', ')}.`,
-      ),
-    )
+  types: `Types: ${NODE_TYPES.flatMap((type) => typeLabel(type).split(', ')).join(', ')}. Items that can hold children: ${HOLDERS.join(', ')}.`,
+  // One sentence per placement class, so each starts with its own article.
+  containment: (Object.entries(PLACEMENT) as [string, readonly PlacementClass[]][])
+    .map(([parent, children]) => {
+      const name =
+        parent === 'root' ? 'The root (/)' : `${/^[aeiou]/u.test(parent) ? 'An' : 'A'} ${parent}`;
+      return children.length === 0
+        ? `${name} cannot hold children.`
+        : `${name} can directly hold: ${children.join(', ')}.`;
+    })
     .join('\n'),
   slug: `${SLUG_GRAMMAR_DESCRIPTION}. A slug may contain at most ${SLUG_MAX_CODE_POINTS} Unicode characters.`,
   fields: `Titles are required and may contain at most ${TITLE_MAX_CODE_POINTS} characters after trimming. Descriptions may contain at most ${DESCRIPTION_MAX_CODE_POINTS} characters. Give each tag its own --tag: ${TAG_MIN_CODE_POINTS}–${TAG_MAX_CODE_POINTS} characters per tag, at most ${TAGS_MAX_COUNT} tags. Tags are trimmed and NFC-normalized, are case-sensitive, and must not repeat or contain commas. Metadata is a JSON object set once at create: at most ${METADATA_MAX_TOP_LEVEL_KEYS} top-level keys, ${METADATA_MAX_DEPTH} levels deep, ${METADATA_MAX_KEY_CODE_POINTS} characters per key, and ${METADATA_MAX_SERIALIZED_BYTES} serialized UTF-8 bytes.`,

@@ -26,13 +26,17 @@ const OPERATIONS = [
   'listFavorites',
   'listNodes',
   'moveNode',
+  'openFile',
   'removeFavorite',
   'restoreNode',
   'searchNodes',
   'updateNode',
+  'uploadFile',
 ] as const;
 
 const ERROR_CONTRACT = [
+  'FileMissing',
+  'FileStorageUnavailable',
   'InternalFailure',
   'InvalidInput',
   'InvalidParent',
@@ -41,12 +45,27 @@ const ERROR_CONTRACT = [
   'RevisionConflict',
   'SlugConflict',
   'UnsupportedContent',
+  'UploadUnavailable',
   'toPublicError',
+] as const;
+
+/** Collection: the one deleter of stored bytes, run by `serve` and runnable by a composing runtime. */
+const COLLECTION = [
+  'COLLECTION_BATCH',
+  'COLLECTION_INTERVAL',
+  'collectUnlinkedFiles',
+  'runCollection',
 ] as const;
 
 const COMPOSITION = [
   'DatabaseUnavailableError',
   'Db',
+  'FileStorage',
+  // The configured store, so a composing runtime (or a test) can run collection against it.
+  'fileStorageLayer',
+  'ObjectMissing',
+  'StorageFailure',
+  'filesDirectoryFor',
   'MigrationHistoryError',
   'layer',
   'migrationsFolder',
@@ -61,6 +80,9 @@ const RUNTIME = [
   'CONFIGURED_PORT_RANGE',
   'ConfigurationError',
   'consoleLogger',
+  'S3Credentials',
+  'S3_ACCESS_KEY_VARIABLE',
+  'S3_SECRET_KEY_VARIABLE',
   'loadConfiguration',
   'resolveOptions',
   'serve',
@@ -70,12 +92,15 @@ const RUNTIME = [
 ] as const;
 
 test('the nodes capability publishes its operations and its error contract, and no storage detail', () => {
-  assert.deepEqual([...Object.keys(capability)].sort(), [...OPERATIONS, ...ERROR_CONTRACT].sort());
+  assert.deepEqual(
+    [...Object.keys(capability)].sort(),
+    [...OPERATIONS, ...COLLECTION, ...ERROR_CONTRACT].sort(),
+  );
 });
 
 test('the package root adds composition and runtime primitives, and still no storage detail', () => {
   assert.deepEqual(
     [...Object.keys(packageRoot)].sort(),
-    [...OPERATIONS, ...ERROR_CONTRACT, ...COMPOSITION, ...RUNTIME].sort(),
+    [...OPERATIONS, ...COLLECTION, ...ERROR_CONTRACT, ...COMPOSITION, ...RUNTIME].sort(),
   );
 });

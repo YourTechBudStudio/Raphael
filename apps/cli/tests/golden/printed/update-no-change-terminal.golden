@@ -2,6 +2,6 @@
 2
 ==== stdout ====
 ==== stderr ====
-Give at least one change: --title, --description, --slug, --body, --body-literal, --tag, --no-tags, --active, --inactive.
+Give at least one change: --title, --description, --slug, --body, --body-literal, --tag, --no-tags, --active, --inactive, --attach, --attach-upload, --remove-attachment.
 The change was not sent.
 hint: Run "raphael update --help" for usage.

@@ -131,6 +131,42 @@ const CASES: Readonly<Record<string, Case>> = {
   'help-unknown': { argv: ['help', 'xyzzy'] },
   // A correction the CLI knows is given as the whole command to run.
   'create-kind-as-type': { argv: ['create', 'note', '/work/x', '--body', 'hi'] },
+  // Files go only into a note, are bounded and repeat-free per list, and are checked before any
+  // request; the file commands are a group of their own.
+  'create-attach-on-area': {
+    argv: ['create', 'area', '/work/x', '--title', 'X', '--attach', 'a.pdf'],
+  },
+  'create-attach-upload-repeated': {
+    argv: ['create', 'resource.note', '/work/x', '--attach-upload', '4', '--attach-upload', '4'],
+  },
+  'create-attach-upload-not-id': {
+    argv: ['create', 'resource.note', '/work/x', '--attach-upload', 'a.pdf'],
+  },
+  'update-remove-attachment-repeated': {
+    argv: ['update', '/work/x', '--remove-attachment', '9', '--remove-attachment', '9'],
+  },
+  'create-attach-missing': {
+    argv: ['create', 'resource.note', '/work/x', '--attach', '/nonexistent/raphael/a.pdf'],
+  },
+  'create-attach-directory': { argv: ['create', 'resource.note', '/work/x', '--attach', '/'] },
+  'file-get-json-to-stdout': {
+    argv: ['file', 'get', '/work/a.pdf', '--output', '-', '--json'],
+    text: true,
+  },
+  'file-get-force-to-stdout': {
+    argv: ['file', 'get', '/work/a.pdf', '--output', '-', '--force'],
+    text: true,
+  },
+  'file-get-path-and-id': { argv: ['file', 'get', '/work/a.pdf', '--id', '4'] },
+  'file-add-no-file': { argv: ['file', 'add', '/work'] },
+  'file-unknown-subcommand': { argv: ['file', 'gte', '/work/a.pdf'] },
+  'file-other-subcommand': { argv: ['file', 'download', '/work/a.pdf'] },
+  'server-unknown-subcommand': { argv: ['server', 'start'] },
+  // A file is not created from fields, so neither spelling is a create target nor a suggestion,
+  // while a bare resource still suggests the one kind create makes.
+  'create-file-kind': { argv: ['create', 'file', '/work/x.pdf'] },
+  'create-resource-file': { argv: ['create', 'resource.file', '/work/x.pdf'] },
+  'create-bare-resource': { argv: ['create', 'resource', '/work/x', '--body', 'hi'] },
   'unknown-option': { argv: ['create', 'area', '/work/x', '--titel', 'X'] },
   'unknown-option-joined': { argv: ['create', 'area', '/work/x', '--titel=X'] },
   'path-not-canonical': { argv: ['get', '/Work'] },

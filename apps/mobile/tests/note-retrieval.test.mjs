@@ -60,6 +60,7 @@ const withServer = async (body) => {
             database: {
               databasePath: path.join(dir, 'raphael.db'),
             },
+            storage: { backend: 'disk' },
           },
           credential: ApiCredential.fromKey(KEY),
           release: '0.0.0-test',

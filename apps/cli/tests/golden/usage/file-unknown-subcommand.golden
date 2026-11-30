@@ -1,0 +1,6 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+"file gte" is not a command. The file commands are file add and file get.
+hint: Run "raphael file --help" for usage.

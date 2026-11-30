@@ -319,7 +319,7 @@ describe('pull to refresh', () => {
 });
 
 describe('the request that actually goes out', () => {
-  it('is the root recursive resource list, newest first, for Home', async () => {
+  it('is the root recursive note list, newest first, for Home', async () => {
     const { transport, requests } = stubTransport([listAnswer([1])]);
     const client = freshClient();
     const handle = drive(client, notePagesOptions(1, transport, feedDescriptor, true));
@@ -328,7 +328,7 @@ describe('the request that actually goes out', () => {
     assert.deepEqual(requests[0], {
       scopes: [{ path: '/' }],
       recursive: true,
-      filter: { type: 'resource' },
+      filter: { type: 'resource', kind: 'note' },
       orderBy: [{ field: 'updatedAt', direction: 'desc' }],
       skip: 0,
       limit: 50,

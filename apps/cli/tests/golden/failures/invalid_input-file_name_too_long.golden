@@ -1,0 +1,7 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+A file name may contain at most 200 characters.
+hint: Run "raphael get --help" for usage.
+code: invalid_input (400)

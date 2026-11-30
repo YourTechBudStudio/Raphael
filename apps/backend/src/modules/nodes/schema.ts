@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   check,
   foreignKey,
+  index,
   integer,
   primaryKey,
   sqliteTable,
@@ -19,18 +20,22 @@ const positiveSafeInteger = (column: string) =>
     `typeof(${column}) = 'integer' AND ${column} > 0 AND ${column} <= ${MAX_SAFE_DB_INTEGER}`,
   );
 
-/** A column that must hold a non-negative, integral, exactly-representable epoch-millisecond value. */
-const safeEpochMillis = (column: string) =>
+/** A column that must hold a non-negative, integral, exactly-representable value. */
+const nonNegativeSafeInteger = (column: string) =>
   sql.raw(
     `typeof(${column}) = 'integer' AND ${column} >= 0 AND ${column} <= ${MAX_SAFE_DB_INTEGER}`,
   );
+
+/** A column that must hold a non-negative, integral, exactly-representable epoch-millisecond value. */
+const safeEpochMillis = nonNegativeSafeInteger;
 
 /**
  * The common node table (ADR 0007). `parent_type` duplicates the parent's type so a CHECK can judge the
  * pairing, and the composite foreign key keeps it honest.
  *
- * The identity trigger and `nodes_fts` live only in `drizzle/0001_triggers_and_seed.sql`. A generated
- * rebuild of `nodes` would drop those triggers, so such a change must be hand-authored.
+ * The identity trigger and `nodes_fts` live only in `drizzle/0001_triggers_and_seed.sql` (recreated by
+ * `0002_files.sql`). A generated rebuild of `nodes` would drop those triggers, so such a change must be
+ * hand-authored.
  */
 export const nodes = sqliteTable(
   'nodes',
@@ -78,7 +83,7 @@ export const nodes = sqliteTable(
     // A resource has a kind, a container does not, and a present kind is one core admits.
     check(
       'nodes_kind_valid',
-      sql`(type = 'resource') = (kind IS NOT NULL) AND (kind IS NULL OR kind IN ('note'))`,
+      sql`(type = 'resource') = (kind IS NOT NULL) AND (kind IS NULL OR kind IN ('note', 'file'))`,
     ),
     // Only a project can be active.
     check('nodes_active_valid', sql`active IN (0, 1) AND (active = 0 OR type = 'project')`),
@@ -92,11 +97,14 @@ export const nodes = sqliteTable(
     // Never NULL: SQLite treats a NULL CHECK result as satisfied.
     check('nodes_parent_pair', sql`(parent_id IS NULL) = (parent_type IS NULL)`),
     check('nodes_root_is_area', sql`parent_type IS NOT NULL OR type = 'area'`),
+    // The row-local half of placement: a resource parent holds only files. That a resource parent is
+    // a note, and not a file, is not row-local, so core enforces it (`canPlace`).
     check(
       'nodes_allowed_parentage',
       sql`parent_type IS NULL
         OR (parent_type = 'area' AND type IN ('area', 'project', 'resource'))
-        OR (parent_type = 'project' AND type = 'resource')`,
+        OR (parent_type = 'project' AND type = 'resource')
+        OR (parent_type = 'resource' AND type = 'resource' AND kind = 'file')`,
     ),
     check('nodes_not_self_parent', sql`parent_id IS NULL OR parent_id <> id`),
 
@@ -137,3 +145,47 @@ export const favorites = sqliteTable('favorites', {
     .primaryKey()
     .references(() => nodes.id, { onDelete: 'restrict' }),
 });
+
+/**
+ * One row per upload: where its bytes are stored and what they are (ADR 0008). The id is the upload
+ * ID; `AUTOINCREMENT` means one is never reused after collection. A row is unlinked until a file node
+ * claims it, and collection marks and deletes only rows that stayed unlinked. A row records no store:
+ * the configured store is assumed to hold every file's bytes.
+ *
+ * `file-store.ts` is the only module that names this table.
+ */
+export const files = sqliteTable(
+  'files',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    nodeId: integer('node_id').references(() => nodes.id, { onDelete: 'restrict' }),
+    /** 32 random hex characters, never a path. */
+    storageKey: text('storage_key').notNull(),
+    fileName: text('file_name').notNull(),
+    mediaType: text('media_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    createdAt: integer('created_at').notNull(),
+    /** Set when collection marks the row for deletion. */
+    markedAt: integer('marked_at'),
+  },
+  (t) => [
+    unique('files_node_unique').on(t.nodeId),
+    unique('files_storage_key_unique').on(t.storageKey),
+    // For the sweep, which reads only unlinked rows by age.
+    index('files_unlinked_age')
+      .on(t.createdAt)
+      .where(sql`node_id IS NULL`),
+    check('files_id_safe', positiveSafeInteger('id')),
+    check(
+      'files_storage_key_shape',
+      sql`length(storage_key) = 32 AND storage_key NOT GLOB '*[^0-9a-f]*'`,
+    ),
+    check('files_file_name_present', sql`length(file_name) > 0`),
+    check('files_media_type_present', sql`length(media_type) > 0`),
+    check('files_size_safe', nonNegativeSafeInteger('size_bytes')),
+    check('files_created_at_safe', safeEpochMillis('created_at')),
+    check('files_marked_at_safe', sql`marked_at IS NULL OR (${safeEpochMillis('marked_at')})`),
+    // A linked row can never be marked, and a marked row can never be linked.
+    check('files_link_or_mark', sql`node_id IS NULL OR marked_at IS NULL`),
+  ],
+);

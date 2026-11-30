@@ -13,7 +13,7 @@ import {
   type UpdateRequestInput,
 } from '@raphael/contracts/nodes';
 
-import { parentIdOf, type UnsentRow } from './row.ts';
+import { parentIdOf, sentKind, type UnsentRow } from './row.ts';
 import type { UnsentStore } from './store.ts';
 import { needsLookup, transition, type Answer, type Step, type SyncOutcome } from './transition.ts';
 
@@ -109,7 +109,7 @@ export const createRunner = (ports: RunnerPorts): Runner => {
     return ports.create(
       transport,
       row.nodeType === 'resource'
-        ? { type: 'resource', kind: row.kind ?? 'note', ...common }
+        ? { type: 'resource', kind: sentKind(row) ?? 'note', ...common }
         : { type: row.nodeType, ...common },
     );
   };

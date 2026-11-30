@@ -1,0 +1,8 @@
+==== exit ====
+4
+==== stdout ====
+==== stderr ====
+a.pdf: its name gives an address already taken in /work by file 12. The uploaded file was not placed; it stays unlinked and is removed automatically.
+Nothing was changed.
+hint: Run "raphael get --id 12" to see what holds it, or rename the file.
+code: slug_conflict (409)

@@ -12,16 +12,40 @@ import { CONNECTION_ROUTES, PROTOCOL_VERSION } from '@raphael/contracts/connecti
 import { version } from '../../src/distribution.ts';
 import { run } from '../../src/main.ts';
 import type { Connected, ConnectionInfo } from '../../src/shared/command.ts';
+import type { ByteWrite } from '../../src/shared/output.ts';
+
+/**
+ * A `Streams.bytes` that keeps every chunk, for harnesses that build their own streams. Writes
+ * settle at once, as on a reader that keeps up; a case about a slow or failing reader builds its own.
+ */
+export const byteCollector = (): {
+  readonly bytes: (chunk: Uint8Array) => Promise<ByteWrite>;
+  readonly collected: () => Buffer;
+} => {
+  const chunks: Uint8Array[] = [];
+  return {
+    bytes: async (chunk) => {
+      chunks.push(chunk);
+      return 'written';
+    },
+    collected: () => Buffer.concat(chunks),
+  };
+};
 
 export interface Ran {
   readonly code: number | null;
   readonly stdout: string;
   readonly stderr: string;
+  /** What `Streams.bytes` received, for `file get --output -`. Empty for every other command. */
+  readonly bytes?: Buffer;
 }
 
 export interface StubRequest {
   readonly url: string;
+  /** The decoded JSON body, or null for an upload, whose body is a stream of the file's bytes. */
   readonly body: unknown;
+  /** An upload's headers, as sent. */
+  readonly headers?: Headers;
 }
 
 export interface StubServer {
@@ -80,7 +104,14 @@ export const stubServer = (
       apiKey: STUB_KEY,
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
       fetch: async (url, init) => {
-        const request: StubRequest = { url, body: JSON.parse(String(init.body)) as unknown };
+        const request: StubRequest =
+          typeof init.body === 'string'
+            ? { url, body: JSON.parse(init.body) as unknown }
+            : {
+                url,
+                body: null,
+                headers: new Headers(init.headers as ConstructorParameters<typeof Headers>[0]),
+              };
         requests.push(request);
         if (init.signal !== null && init.signal !== undefined) {
           const { signal } = init;
@@ -120,12 +151,15 @@ export interface RunOptions {
   readonly onSignal?: (signal: 'SIGINT' | 'SIGTERM', handler: () => void) => () => void;
   /** Which streams count as terminals. Neither, unless a case says otherwise, as under a harness. */
   readonly terminal?: { readonly stdin?: boolean; readonly stdout?: boolean };
+  /** Where relative paths resolve, and where `file get` saves by default. */
+  readonly cwd?: string;
 }
 
 /** Run the CLI's entry function with captured streams. */
 export const runCli = async (argv: readonly string[], options: RunOptions = {}): Promise<Ran> => {
   let stdout = '';
   let stderr = '';
+  const sink = byteCollector();
   const code = await run(argv, {
     streams: {
       out: (text) => {
@@ -134,10 +168,11 @@ export const runCli = async (argv: readonly string[], options: RunOptions = {}):
       err: (text) => {
         stderr += text;
       },
+      bytes: sink.bytes,
     },
     environment: options.environment ?? {},
     platform: options.platform ?? process.platform,
-    cwd: process.cwd(),
+    cwd: options.cwd ?? process.cwd(),
     // Remote commands watch for signals; none arrives unless a case delivers one.
     onSignal: options.onSignal ?? (() => () => {}),
     exit: () => {
@@ -149,5 +184,5 @@ export const runCli = async (argv: readonly string[], options: RunOptions = {}):
       stdout: options.terminal?.stdout ?? false,
     },
   });
-  return { code, stdout, stderr };
+  return { code, stdout, stderr, bytes: sink.collected() };
 };

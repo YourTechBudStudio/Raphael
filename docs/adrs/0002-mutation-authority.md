@@ -20,7 +20,7 @@ Alternatively, extensions may allow local changes and synchronize them through p
 
 Update, move, archive, and restore require the target's current revision. Core validates that revision and current lifecycle, hierarchy, and uniqueness constraints atomically with the mutation. Conflicts reject the entire operation; callers reconcile rather than blindly retry, for example by overwriting against the current revision after review. Descendant effects are core-owned and do not require caller-supplied descendant revisions.
 
-Callers supply the title and slug on creation. A retry after a lost response resubmits the same slug, so a committed first attempt surfaces as a sibling slug collision ([ADR 0004](./0004-canonical-data-and-addressing.md)) that the client can recognize as its own.
+Callers supply the title and slug on creation. File nodes are the exception: core derives both from the uploaded file name ([ADR 0008](./0008-file-resources-and-stored-bytes.md)), and a resent file create finds its upload already claimed. A retry after a lost response resubmits the same slug, so a committed first attempt surfaces as a sibling slug collision ([ADR 0004](./0004-canonical-data-and-addressing.md)) that the client can recognize as its own.
 
 Post-commit hooks are durable and retryable, with possible repeated execution. Core supplies stable invocation identity; extensions must tolerate replay. Exhausted retries remain diagnosable and do not undo the commit. This durability guarantee does not apply to pre-mutation or search hooks.
 

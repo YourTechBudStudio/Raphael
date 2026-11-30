@@ -8,6 +8,7 @@ import { failureFromThrown } from '../src/main.ts';
 import { ConfigError, type ConfigReason } from '../src/modules/connection/config.ts';
 import { connectionFailure } from '../src/modules/connection/failures.ts';
 import { ConnectionError, type ConnectionReason } from '../src/modules/connection/remote.ts';
+import { describeSaveFailure, type DestinationFailure } from '../src/modules/files/commands.ts';
 import { START_FAILED, configurationFailure, startupFailure } from '../src/modules/server/serve.ts';
 import { UsageError } from '../src/shared/args.ts';
 import { newSession, type Session } from '../src/shared/command.ts';
@@ -215,6 +216,26 @@ const collect = (): Seen => {
   ]) {
     record(seen, startupFailure({ ...at, stage: 'database', code }));
   }
+  // The storage stage: a disk directory that could not be created, and a failure with no system code.
+  record(
+    seen,
+    startupFailure({ ...at, stage: 'storage', code: 'EACCES', filesDirectory: '/srv/files' }),
+  );
+  record(
+    seen,
+    startupFailure({ ...at, stage: 'storage', code: undefined, filesDirectory: '/srv/files' }),
+  );
+  for (const reason of ['permissive_mode', 'symlink', 'foreign_owner', 'not_directory']) {
+    record(
+      seen,
+      startupFailure({
+        ...at,
+        stage: 'storage',
+        code: `files_directory_${reason}`,
+        filesDirectory: '/srv/files',
+      }),
+    );
+  }
   record(seen, START_FAILED);
   for (const reason of [
     'config_unreadable',
@@ -226,10 +247,20 @@ const collect = (): Seen => {
     'env_too_large',
     'api_key_missing',
     'api_key_unsendable',
+    'storage_credentials_missing',
     'option_invalid',
   ] as const) {
     record(seen, configurationFailure({ reason, message: 'm' }, []));
   }
+
+  // `file get`'s destination: already there, or not writable, to a path or to standard output.
+  const destinations: readonly DestinationFailure[] = [
+    { ok: false, kind: 'exists', path: '/tmp/a.pdf' },
+    { ok: false, kind: 'write', path: '/tmp/a.pdf', code: 'ENOSPC' },
+    { ok: false, kind: 'write', path: '/tmp/a.pdf', code: 'EPERM', noHardLinks: true },
+    { ok: false, kind: 'write', path: null, code: undefined },
+  ];
+  for (const failure of destinations) record(seen, describeSaveFailure(failure, ['file', 'get']));
 
   return seen;
 };

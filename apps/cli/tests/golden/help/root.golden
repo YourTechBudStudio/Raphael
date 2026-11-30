@@ -22,6 +22,7 @@ Read:
   path               Print an item’s current full path.
   list               List children of one or more paths or ids.
   search             Search all descendants by text.
+  file get           Save a stored file's bytes.
   help               Read command help and cross-command guidance.
 
 Write:
@@ -32,6 +33,8 @@ Write:
   restore            Remove an item’s own archive cause.
   favorite           Add an area or project to favorites.
   unfavorite         Remove an area or project from favorites.
+  file               Place local files in Raphael and save stored ones.
+  file add           Upload a local file into an area, project or note.
 
 Setup:
   status             Check the connection: which server, from where, and whether
@@ -45,12 +48,13 @@ Setup:
 What things are:
   An area holds ongoing work. A project holds work with an outcome. A note holds
     content.
-  Types: area, project, resource.note. Items that can hold children: area,
-    project.
+  Types: area, project, resource.note, resource.file. Items that can hold
+    children: area, project, resource.note.
   The root (/) can directly hold: area.
-  An area can directly hold: area, project, resource.note.
-  A project can directly hold: resource.note.
-  A resource.note cannot hold children.
+  An area can directly hold: area, project, resource.note, resource.file.
+  A project can directly hold: resource.note, resource.file.
+  A resource.note can directly hold: resource.file.
+  A resource.file cannot hold children.
   Address an item by absolute path or stable id; a revision protects a write
     from concurrent edits.
 

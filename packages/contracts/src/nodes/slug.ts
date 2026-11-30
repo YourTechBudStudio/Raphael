@@ -5,16 +5,17 @@ import { codePointLength } from '../shared/json.ts';
 export const SLUG_MAX_CODE_POINTS = 100;
 
 export const SLUG_GRAMMAR_DESCRIPTION =
-  'NFC lowercase Unicode letter or number tokens joined by single hyphens; combining marks may follow the first letter or number in each token';
+  'NFC lowercase Unicode letter or number tokens joined by single hyphens or periods; combining marks may follow the first letter or number in each token';
 
 /**
- * A canonical slug is one or more tokens joined by single hyphens. A token starts with a Unicode
+ * A canonical slug is one or more tokens joined by a single hyphen or period. A token starts with a Unicode
  * letter or number and may continue with letters, numbers, and combining marks, so scripts that need
  * combining marks are addressable without a leading mark ever standing alone.
  */
-const CANONICAL_SLUG = /^[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:-[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*$/u;
+const CANONICAL_SLUG = /^[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-.][\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*$/u;
 
-const NON_SLUG_RUN = /[^\p{L}\p{N}\p{M}]+/gu;
+/** Captured, so a split alternates tokens (even indexes) and the separator runs between them. */
+const NON_SLUG_RUN = /([^\p{L}\p{N}\p{M}]+)/u;
 const LEADING_MARKS = /^\p{M}+/u;
 
 /**
@@ -86,23 +87,31 @@ export interface SlugDerivationFailure {
  *
  * NFKC first, so compatibility forms such as full-width characters collapse onto their ordinary
  * equivalents; then a locale-independent lowercase, so the same title never depends on the caller's
- * locale; then every run of other characters becomes one separator; then NFC, which is what gets
- * stored and compared. Failure is a deliberate result rather than an empty slug or an invented
+ * locale; then every run of other characters becomes one separator, a period when the run holds one
+ * and a hyphen otherwise, with the runs around a token that turns out empty counted as one run; then
+ * NFC, which is what gets stored and compared. Failure is a deliberate result rather than an empty slug or an invented
  * fallback name: the agreed recovery is that the person changes the title.
  *
  * Sharing this function does not move policy out of core. Core decides when derivation happens,
  * rejects collisions, and owns what is saved.
  */
 export const deriveSlug = (title: string): Either.Either<string, SlugDerivationFailure> => {
-  const slug = title
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(NON_SLUG_RUN, '-')
-    .split('-')
-    .map((token) => token.replace(LEADING_MARKS, ''))
-    .filter((token) => token.length > 0)
-    .join('-')
-    .normalize('NFC');
+  const parts = title.normalize('NFKC').toLowerCase().split(NON_SLUG_RUN);
+  let slug = '';
+  // Whether any run since the last kept token held a period. Runs around a dropped token merge.
+  let period = false;
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index] ?? '';
+    if (index % 2 === 1) {
+      period ||= part.includes('.');
+      continue;
+    }
+    const token = part.replace(LEADING_MARKS, '');
+    if (token.length === 0) continue;
+    slug = slug.length === 0 ? token : `${slug}${period ? '.' : '-'}${token}`;
+    period = false;
+  }
+  slug = slug.normalize('NFC');
 
   if (slug.length === 0) return Either.left({ reason: 'slug_underivable' });
   if (codePointLength(slug) > SLUG_MAX_CODE_POINTS) return Either.left({ reason: 'slug_too_long' });

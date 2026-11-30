@@ -1,0 +1,19 @@
+==== exit ====
+0
+==== stdout ====
+resource.file 306: spec.pdf
+  path:        /work/platform/raphael/output-contract/spec.pdf
+  slug:        spec.pdf
+  parent:      305
+  revision:    3
+  updated:     2026-10-19T10:42:07.123Z
+  active:      -
+  archived:    no
+  favorite:    no
+  tags:        -
+  description: -
+  metadata:    {}
+  name:        spec.pdf
+  type:        application/pdf
+  size:        2048 bytes
+==== stderr ====

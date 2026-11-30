@@ -25,6 +25,7 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1179.0",
     "@raphael/content": "workspace:*",
     "@raphael/contracts": "workspace:*",
     "@raphael/fs-trust": "workspace:*",

@@ -22,6 +22,7 @@ Read:
   path               Print an item’s current full path.
   list               List children of one or more paths or ids.
   search             Search all descendants by text.
+  file get           Save a stored file's bytes.
   help               Read command help and cross-command guidance.
 
 Write:
@@ -32,6 +33,8 @@ Write:
   restore            Remove an item’s own archive cause.
   favorite           Add an area or project to favorites.
   unfavorite         Remove an area or project from favorites.
+  file               Place local files in Raphael and save stored ones.
+  file add           Upload a local file into an area, project or note.
 
 Setup:
   status             Check the connection: which server, from where, and whether
@@ -45,12 +48,13 @@ Setup:
 What things are:
   An area holds ongoing work. A project holds work with an outcome. A note holds
     content.
-  Types: area, project, resource.note. Items that can hold children: area,
-    project.
+  Types: area, project, resource.note, resource.file. Items that can hold
+    children: area, project, resource.note.
   The root (/) can directly hold: area.
-  An area can directly hold: area, project, resource.note.
-  A project can directly hold: resource.note.
-  A resource.note cannot hold children.
+  An area can directly hold: area, project, resource.note, resource.file.
+  A project can directly hold: resource.note, resource.file.
+  A resource.note can directly hold: resource.file.
+  A resource.file cannot hold children.
   Address an item by absolute path or stable id; a revision protects a write
     from concurrent edits.
 
@@ -106,6 +110,14 @@ line break starts a new line; a soft line break reads as a space. With no such
 line, the description's first line that is not blank is used. Either is trimmed
 and cut at 200 characters. Metadata is set once, at create.
 
+A note can take files: --attach uploads each one first, then the note and all
+its files are created together, or none of them is. A note created with files
+and no title from --title, the body or the description is named after its slug.
+
+When a create with --attach is refused, the uploads it stored are reported; pass
+them with --attach-upload to retry without uploading again. To place a file in
+an area or project, use `raphael file add`.
+
 Rules:
   See `raphael help addressing` for containment and slug rules. A taken slug,
     including one reserved by an archived item, is refused.
@@ -140,6 +152,11 @@ Options:
       --strict
           Refuse a Markdown body with constructs Raphael cannot store as
           written. See `raphael help content`.
+      --attach <file>
+          Upload a local file and place it in the new note. Repeatable.
+      --attach-upload <id>
+          Place an upload a failed attempt reported, without uploading it again.
+          Repeatable.
       --return-format <format>
           Returned body: markdown or tiptap. Requires --json. Default: markdown.
       --json
@@ -152,10 +169,12 @@ Examples:
   raphael create project /work/raphael --title Raphael
   raphael create resource.note /work/raphael/api-design --body '# API design'
   raphael create resource.note --parent-id 42 --slug review --title Review --tag reviewed
+  raphael create resource.note /work/raphael/spec --attach ./spec.pdf
 
 Prints:
-  The created item with its id, path and revision. A warning on stderr names
-  Markdown not stored as written. JSON carries `entity`.
+  The created item with its id, path and revision, and how many files it holds
+  when it has any. A warning on stderr names Markdown not stored as written.
+  JSON carries `entity`.
 
 Next: raphael list / -r
 
@@ -174,6 +193,10 @@ it. A renamed title does not change the path.
 A body replacement requires the revision you read. Other changes may read and
 pin the current id and revision for you. Conflicts are never retried
 automatically.
+
+--attach and --attach-upload place files in a note, and --remove-attachment
+archives one of its files by id. Each advances the note's revision; changing one
+of its files directly does not.
 
 Rules:
   Metadata is set once, at create. --active and --inactive apply only to
@@ -215,6 +238,13 @@ Options:
           Mark the project active.
       --inactive
           Mark the project inactive.
+      --attach <file>
+          Upload a local file and place it in the note. Repeatable.
+      --attach-upload <id>
+          Place an upload a failed attempt reported, without uploading it again.
+          Repeatable.
+      --remove-attachment <id>
+          Archive this file of the note. Repeatable.
       --revision <n>
           Revision read previously. Required to replace the body; for other
           changes, an omitted revision is read just before sending.
@@ -229,6 +259,7 @@ Examples:
   raphael update /work/raphael/api-design --body '# Revised design' --revision 8
   raphael update /work/raphael --tag reviewed --tag contracts
   raphael update --id 42 --title 'Contract review' --description ''
+  raphael update /work/raphael/spec --attach ./diagram.png --remove-attachment 43
 
 Prints:
   The item with its path and revision, and the path it had when --slug changed
@@ -246,8 +277,9 @@ Usage: raphael move <path> <destination> [options]
 
 Move an item while keeping its id.
 
-An existing destination area or project receives the item with its current slug.
-Otherwise the last path segment supplies a new slug and its parent must exist.
+An existing destination area or project receives the item with its current slug,
+and so does an existing destination note when the item is a file. Otherwise the
+last path segment supplies a new slug and its parent must exist.
 
 Everything inside moves with it. Nothing is overwritten. A directly archived
 item must be restored first; an item archived only through a parent can move to
@@ -468,8 +500,11 @@ Usage: raphael get <path> [options]
 
 Read one item and its current revision.
 
-Read one area, project, or note, including its body, tags, metadata and archive
-causes. Markdown export is best effort; see `raphael help content`.
+Read one area, project, note or file, including its body, tags, metadata and
+archive causes. A note lists the files it holds; a file shows its name, media
+type and size. Markdown export is best effort; see `raphael help content`.
+
+To save a file's bytes, use `raphael file get`.
 
 Options:
       --id <id>
@@ -543,10 +578,10 @@ Rules:
   --order-by accepts slug, updatedAt, id with asc or desc; for example
     `--order-by updatedAt:desc`.
   --filter accepts a JSON object with keys type, kind, tags. Allowed type
-    values: area, project, resource. Allowed kind values: note. Each value is a
-    scalar or {"$in":[...]}; sibling keys are ANDed. Tags match at least one
-    supplied tag, with exact case after trimming and NFC normalization. A kind
-    does not imply a type.
+    values: area, project, resource. Allowed kind values: note, file. Each value
+    is a scalar or {"$in":[...]}; sibling keys are ANDed. Tags match at least
+    one supplied tag, with exact case after trimming and NFC normalization. A
+    kind does not imply a type.
 
 Options:
       --id <id>
@@ -609,10 +644,10 @@ Rules:
     skips results. At most 10 paths or ids may be searched or listed in one
     request.
   --filter accepts a JSON object with keys type, kind, tags. Allowed type
-    values: area, project, resource. Allowed kind values: note. Each value is a
-    scalar or {"$in":[...]}; sibling keys are ANDed. Tags match at least one
-    supplied tag, with exact case after trimming and NFC normalization. A kind
-    does not imply a type.
+    values: area, project, resource. Allowed kind values: note, file. Each value
+    is a scalar or {"$in":[...]}; sibling keys are ANDed. Tags match at least
+    one supplied tag, with exact case after trimming and NFC normalization. A
+    kind does not imply a type.
   A value that starts with -, such as a query, must be joined to its flag with
     =, as in `--query=-draft`; otherwise it is read as another option and
     refused.
@@ -691,6 +726,117 @@ Prints:
 Next: raphael list /
 
 See also: raphael help connecting
+
+---
+
+Usage: raphael file <subcommand> [options]
+
+Place local files in Raphael and save stored ones.
+
+Use `raphael file add` to place a file in an area, project or note, and
+`raphael file get` to save one. To attach files while creating or updating a
+note, use --attach.
+
+Options:
+  -h, --help
+          Show help.
+
+Examples:
+  raphael file add --help
+  raphael file get --help
+
+Prints:
+  Help for the file commands.
+
+Next: raphael file add --help
+
+See also: raphael help content
+
+---
+
+Usage: raphael file add <parent> <file> [options]
+       raphael file add --parent-id <id> <file> [options]
+
+Upload a local file into an area, project or note.
+
+The file's name becomes its title and its slug; rename it afterwards with
+`raphael update`. Its body cannot be edited.
+
+The file is uploaded first, then placed. If placing it is refused, the upload is
+left unlinked and removed automatically; run the command again to upload it
+again.
+
+Options:
+      --parent-id <id>
+          Parent id instead of a parent path.
+      --description <text>
+          Description, at most 4000 characters.
+      --tag <tag>
+          Repeat for each tag; at most 25 tags of 50 characters. Commas are
+          refused. Repeatable.
+      --metadata <json|@file>
+          JSON object set once at create. @- is refused.
+      --return-format <format>
+          Returned body: markdown or tiptap. Requires --json. Default: markdown.
+      --json
+          Print the result as one JSON document.
+  -h, --help
+          Show help.
+
+Examples:
+  raphael file add /work/clients ./contract.pdf
+  raphael file add /work/raphael/spec ./diagram.png --tag design
+  raphael file add --parent-id 42 ./contract.pdf --json
+
+Prints:
+  The placed file with its id, path, revision, name, media type and size. JSON
+  carries `entity`.
+
+Next: raphael file get --id 42
+
+See also: raphael help addressing; raphael help content
+
+---
+
+Usage: raphael file get <path|id> [--output <path>|-] [--force] [options]
+       raphael file get --id <id> [--output <path>|-] [--force] [options]
+
+Save a stored file's bytes.
+
+Saves into the current directory under the file's original name, made safe to
+write, or to --output. An existing file is never replaced without --force.
+
+The download is written beside the destination under a hidden temporary name and
+moved into place only when complete, so a failure never leaves a partial file at
+the destination.
+
+With --output -, the bytes go to standard output and status to standard error.
+
+Options:
+      --id <id>
+          Address by stable id instead of path.
+      --output <path|->
+          Save here instead, or - for standard output. Cannot be - with --json.
+      --force
+          Replace an existing file at the destination.
+      --json
+          Print the result as one JSON document.
+  -h, --help
+          Show help.
+
+Examples:
+  raphael file get /work/clients/contract.pdf
+  raphael file get 42 --output ./signed.pdf --force
+  raphael file get --id 42 --output -
+
+Prints:
+  Nothing on standard output, unless --output - sends the bytes there. Saved
+  <path> (<size>) goes to standard error. JSON carries `file` with path,
+  fileName, mediaType and sizeBytes.
+
+Next: raphael get --id 42
+
+See also: raphael help addressing
 
 ---
 
@@ -940,17 +1086,18 @@ changed as an item. A path changes when an item or an ancestor moves or changes
 slug; its positive integer id stays the same. --id is repeatable only on list
 and search.
 
-Types: area, project, resource.note. Items that can hold children: area,
-project.
+Types: area, project, resource.note, resource.file. Items that can hold
+children: area, project, resource.note.
 
 The root (/) can directly hold: area.
-An area can directly hold: area, project, resource.note.
-A project can directly hold: resource.note.
-A resource.note cannot hold children.
+An area can directly hold: area, project, resource.note, resource.file.
+A project can directly hold: resource.note, resource.file.
+A resource.note can directly hold: resource.file.
+A resource.file cannot hold children.
 
-NFC lowercase Unicode letter or number tokens joined by single hyphens;
-combining marks may follow the first letter or number in each token. A slug may
-contain at most 100 Unicode characters.
+NFC lowercase Unicode letter or number tokens joined by single hyphens or
+periods; combining marks may follow the first letter or number in each token. A
+slug may contain at most 100 Unicode characters.
 
 Create with a full path, or with --parent-id and --slug. The final path segment
 is the new slug. Parent items must already exist. Renaming a title does not
@@ -972,8 +1119,8 @@ For list: --order-by accepts slug, updatedAt, id with asc or desc; for example
 --order-by.
 
 --filter accepts a JSON object with keys type, kind, tags. Allowed type values:
-area, project, resource. Allowed kind values: note. Each value is a scalar or
-{"$in":[...]}; sibling keys are ANDed. Tags match at least one supplied tag,
+area, project, resource. Allowed kind values: note, file. Each value is a scalar
+or {"$in":[...]}; sibling keys are ANDed. Tags match at least one supplied tag,
 with exact case after trimming and NFC normalization. A kind does not imply a
 type.
 
@@ -1119,16 +1266,16 @@ The result footer and runnable next-page command go to standard error, never
 standard output. Empty-result notes, warnings, hints, prompts and failures also
 go to standard error. Warnings appear in warnings[] on JSON successes as
 {code, message}, plus constructs for markdown_degraded. Codes:
-durability_unconfirmed: login saved the key, but the filesystem did not confirm
-the write is durable. environment_overrides: login saved the key, but
-RAPHAEL_ENDPOINT or RAPHAEL_API_KEY is set: with both, remote commands use them
-instead; with one alone, remote commands refuse to run. environment_still_set:
-logout removed the saved login, but RAPHAEL_ENDPOINT or RAPHAEL_API_KEY is still
-set: with both, remote commands use them; with one alone, remote commands refuse
-to run. version_skew: status found a server of another release that speaks the
-same protocol. markdown_degraded: create or update did not store some Markdown
-as written; constructs lists them by name. Closing a pipe early does not turn a
-completed command into a failure.
+durability_unconfirmed: login saved the key, or file get saved the file, but the
+filesystem did not confirm the write is durable. environment_overrides: login
+saved the key, but RAPHAEL_ENDPOINT or RAPHAEL_API_KEY is set: with both, remote
+commands use them instead; with one alone, remote commands refuse to run.
+environment_still_set: logout removed the saved login, but RAPHAEL_ENDPOINT or
+RAPHAEL_API_KEY is still set: with both, remote commands use them; with one
+alone, remote commands refuse to run. version_skew: status found a server of
+another release that speaks the same protocol. markdown_degraded: create or
+update did not store some Markdown as written; constructs lists them by name.
+Closing a pipe early does not turn a completed command into a failure.
 
 JSON failures leave stdout empty and print exactly one document to stderr:
 {"ok":false,"command":"get","error":{...}}. The only other text stderr can then
@@ -1136,11 +1283,12 @@ hold is for a person at a terminal: login's prompts, and the note that --body @-
 is reading from one. command is the command as typed (help for every help form),
 or null when none was recognized. error always has code, category, message,
 hint, exitCode, applied and retryable. Optional fields include status, field,
-target, serverMessage, details, and connection {endpoint, source, configFile}
-once a connection was resolved. category is the word for exitCode: failed for 1,
-usage for 2, not_found for 3, conflict for 4, not_configured for 5, retryable
-for 6, outcome_unknown for 7, interrupted for 130 and 143. code is a server code
-or one of this CLI's: usage, cancelled, interrupted, invalid_request,
+target, serverMessage, details, retryUploads (see `raphael help exit-codes`),
+and connection {endpoint, source, configFile} once a connection was resolved.
+category is the word for exitCode: failed for 1, usage for 2, not_found for 3,
+conflict for 4, not_configured for 5, retryable for 6, outcome_unknown for 7,
+interrupted for 130 and 143. code is a server code or one of this CLI's: usage,
+cancelled, interrupted, output_exists, output_failed, invalid_request,
 unexpected, not_configured, unsupported_platform, no_home,
 relative_xdg_config_home, relative_home, directory_unusable,
 directory_uncreatable, file_unusable, file_unreadable, file_too_large,
@@ -1150,13 +1298,14 @@ api_key_missing, api_key_unsendable, timeout_out_of_range, unreachable,
 blocked_port, not_http, connection_lost, timeout, incompatible_protocol,
 not_raphael, bad_response, http_status, port_in_use, listen_denied,
 host_unavailable, listen_failed, database_in_use, database_newer,
-database_unusable, start_failed, option_invalid, config_unreadable,
-config_too_large, config_malformed, config_unsafe, config_invalid,
-env_unreadable, env_too_large; `raphael help exit-codes` gives each one's exit
-codes and meaning. For a server's answer, details carries what the server
-reported, each field optional: field, index, reason, limit, currentRevision,
-blocking, parentType, childType, location, element; blocking is {id, type}. For
-incompatible_protocol, details is
+database_unusable, storage_unusable, storage_credentials_missing, start_failed,
+option_invalid, config_unreadable, config_too_large, config_malformed,
+config_unsafe, config_invalid, env_unreadable, env_too_large;
+`raphael help exit-codes` gives each one's exit codes and meaning. For a
+server's answer, details carries what the server reported, each field optional:
+field, index, reason, limit, currentRevision, blocking, parentType, childType,
+parentKind, childKind, location, element; blocking is {id, type, kind}, with
+kind only on a resource. For incompatible_protocol, details is
 {serverProtocol, serverVersion, cliProtocol, cliVersion}, with null for what the
 server did not say, and serverCode when its answer carried a code of its own.
 applied is false when no change was applied, true when known applied, and null
@@ -1274,170 +1423,205 @@ codes. A code listed nowhere here comes from a newer server, and its exitCode
 still applies. Choose a recovery from exitCode; use the code to tell causes
 apart.
 
+When a create or update with --attach is refused, or stops before sending after
+storing an upload, the failure lists the uploads it did not link: a line on
+stderr, and retryUploads [{id, file}] in JSON, where file is the path as typed
+or null for an --attach-upload id. They are candidates, not promises: an upload
+is removed once it has stayed unlinked for 24 hours after it was uploaded, so
+retry soon with --attach-upload. A candidate that is gone fails
+upload_unavailable; attach that file again with --attach. After exit 7 no
+candidates are listed, because the write may have linked them.
+
 Server codes:
-  invalid_input             Exit 2. The server refused a value in the request
-                            because a rule refuses it, or could not read the
-                            request at all.
-  unauthorized              Exit 5. The server did not accept the API key.
-  node_not_found            Exit 3. Nothing exists at the path or id given, or
-                            at the parent or destination named.
-  route_not_found           Exit 5. The server has no such operation: it runs
-                            another version of Raphael, or is not Raphael.
-  method_not_allowed        Exit 5. The server does not take the operation as it
-                            was sent: it runs another version of Raphael, or is
-                            not Raphael.
-  slug_conflict             Exit 4. An item already holds that slug in that
-                            place, possibly an archived one.
-  revision_conflict         Exit 4. The item changed after the revision given
-                            was read.
-  node_archived             Exit 4. The item, or a container above it, is
-                            archived, so it cannot be changed that way.
-  payload_too_large         Exit 2. The request is larger than the server
-                            accepts.
-  unsupported_media_type    Exit 2. The server cannot read the request's content
-                            type, charset or encoding.
-  invalid_parent            Exit 4. The item cannot go there: that parent cannot
-                            hold its type, or the move would put it inside
-                            itself.
-  unsupported_content       Exit 2. The body has an element, style, attribute or
-                            link that the server does not store.
-  storage_busy              Exit 6. The server's database was busy and nothing
-                            was applied; trying again may work.
-  internal_error            Exit 1, or 7 when a write may have been applied. The
-                            server failed for a reason of its own; after a
-                            write, the change may or may not have been applied.
+  invalid_input                Exit 2. The server refused a value in the request
+                               because a rule refuses it, or could not read the
+                               request at all.
+  unauthorized                 Exit 5. The server did not accept the API key.
+  node_not_found               Exit 3. Nothing exists at the path or id given,
+                               or at the parent or destination named.
+  route_not_found              Exit 5. The server has no such operation: it runs
+                               another version of Raphael, or is not Raphael.
+  method_not_allowed           Exit 5. The server does not take the operation as
+                               it was sent: it runs another version of Raphael,
+                               or is not Raphael.
+  slug_conflict                Exit 4. An item already holds that slug in that
+                               place, possibly an archived one.
+  revision_conflict            Exit 4. The item changed after the revision given
+                               was read.
+  node_archived                Exit 4. The item, or a container above it, is
+                               archived, so it cannot be changed that way.
+  payload_too_large            Exit 2. The request is larger than the server
+                               accepts.
+  unsupported_media_type       Exit 2. The server cannot read the request's
+                               content type, charset or encoding.
+  invalid_parent               Exit 4. The item cannot go there: that parent
+                               cannot hold its type, or the move would put it
+                               inside itself.
+  unsupported_content          Exit 2. The body has an element, style, attribute
+                               or link that the server does not store.
+  storage_busy                 Exit 6. The server's database was busy and
+                               nothing was applied; trying again may work.
+  upload_unavailable           Exit 4. An upload named in the request does not
+                               exist, is already attached, or has expired.
+  file_missing                 Exit 3. The file exists, but its bytes are not in
+                               the server's current storage.
+  file_storage_unavailable     Exit 6. The server's file storage failed and
+                               nothing was changed; trying again may work.
+  internal_error               Exit 1, or 7 when a write may have been applied.
+                               The server failed for a reason of its own; after
+                               a write, the change may or may not have been
+                               applied.
 
 Codes from this CLI:
-  usage                     Exit 2. The command as typed was refused before
-                            anything was sent: an unknown command or option, a
-                            missing or malformed value, or input the rules
-                            refuse.
-  cancelled                 Exit 2. A login prompt was cancelled; nothing was
-                            saved.
-  interrupted               Exit 130 or 143. SIGINT or SIGTERM stopped the
-                            command. After a write was sent, applied is null:
-                            read before retrying.
-  invalid_request           Exit 2. The request failed the client's own check,
-                            so it was not sent.
-  unexpected                Exit 1 or 7. A fault in this CLI. Exit 7 when a
-                            write had already been sent, otherwise 1. Run it
-                            again with RAPHAEL_DEBUG=1 to see where it failed.
-  not_configured            Exit 5. There is no saved login, and
-                            RAPHAEL_ENDPOINT and RAPHAEL_API_KEY are not set.
-  unsupported_platform      Exit 5. Saved logins are not supported on this
-                            platform; set RAPHAEL_ENDPOINT and RAPHAEL_API_KEY
-                            instead.
-  no_home                   Exit 5. XDG_CONFIG_HOME is not set, and HOME is
-                            empty, or unset on an account with no home
-                            directory, so there is no place for a saved login.
-                            An unset HOME otherwise falls back to the account's
-                            home directory.
-  relative_xdg_config_home  Exit 5. XDG_CONFIG_HOME is not an absolute path.
-  relative_home             Exit 5. HOME is not an absolute path.
-  directory_unusable        Exit 5. The directory for the saved login, or a
-                            directory above it, cannot be inspected, is not a
-                            directory, or is not private to you.
-  directory_uncreatable     Exit 5. The directory for the saved login could not
-                            be created.
-  file_unusable             Exit 5. The saved login file is a link, not a
-                            regular file, or readable by other users.
-  file_unreadable           Exit 5. The saved login file could not be read.
-  file_too_large            Exit 5. The saved login file is larger than a saved
-                            login can be.
-  file_malformed            Exit 5. The saved login file is not JSON with an
-                            endpoint and an API key.
-  write_failed              Exit 5. login could not save, or logout could not
-                            remove, the saved login file.
-  incomplete_environment    Exit 5. Only one of RAPHAEL_ENDPOINT and
-                            RAPHAEL_API_KEY is set; set both or neither.
-  malformed                 Exit 2 or 5. The server address is not a URL. Exit 2
-                            for an address typed at login, 5 otherwise.
-  unsupported_scheme        Exit 2 or 5. The server address does not start with
-                            http:// or https://. Exit 2 for an address typed at
-                            login, 5 otherwise.
-  credentials_in_url        Exit 2 or 5. The server address carries a user name
-                            or password. Exit 2 for an address typed at login, 5
-                            otherwise.
-  query_not_allowed         Exit 2 or 5. The server address has a part after
-                            "?". Exit 2 for an address typed at login, 5
-                            otherwise.
-  fragment_not_allowed      Exit 2 or 5. The server address has a part after
-                            "#". Exit 2 for an address typed at login, 5
-                            otherwise.
-  api_key_missing           Exit 2 or 5. No API key: none was given at login
-                            (exit 2), the saved login has none, or the server
-                            has none configured (exit 5).
-  api_key_unsendable        Exit 2 or 5. The API key cannot be sent in a request
-                            header. Exit 2 for a key given at login, 5 for a
-                            saved, environment or server key.
-  timeout_out_of_range      Exit 5. RAPHAEL_TIMEOUT is not a whole number of
-                            seconds in the allowed range.
-  unreachable               Exit 5 or 6. Could not connect to the server, so
-                            nothing was sent. Exit 5 when the secure connection
-                            could not be set up or the server's certificate is
-                            not trusted, which retrying cannot change; otherwise
-                            6.
-  blocked_port              Exit 5. The address uses a port that requests are
-                            never sent to, so nothing was sent.
-  not_http                  Exit 5 or 7. Something answered at the address, but
-                            not in HTTP. Exit 7 when a write may have been sent,
-                            otherwise 5.
-  connection_lost           Exit 5, 6 or 7. The connection failed after the
-                            request was sent. Exit 7 for a write, 5 when the
-                            secure connection failed, otherwise 6.
-  timeout                   Exit 6 or 7. No answer within the timeout
-                            (RAPHAEL_TIMEOUT). Exit 7 when a write may have been
-                            sent, otherwise 6.
-  incompatible_protocol     Exit 5 or 7. The server speaks another protocol
-                            version; details names both sides. Exit 7 when a
-                            write may have been applied, otherwise 5; after a
-                            write answered with a redirect or a bare 3xx or 4xx
-                            status, applied is null with exit 5.
-  not_raphael               Exit 5 or 7. The address does not answer as a
-                            Raphael server. Exit 7 when a write may have been
-                            applied, otherwise 5; after a write answered with a
-                            redirect or a bare 3xx or 4xx status, applied is
-                            null with exit 5.
-  bad_response              Exit 1, 5 or 7. The answer could not be read, or was
-                            a redirect or a status the command does not expect.
-                            Exit 7 for an unreadable success after a write, 1
-                            for one on a read, otherwise 5; after a write,
-                            applied is null, because something in front of the
-                            server may have forwarded it.
-  http_status               Exit 1, 5 or 7. The answer was a bare HTTP status
-                            with no Raphael error, often from a proxy. For a 5xx
-                            status: exit 7 after a write, 1 on a read. Otherwise
-                            5; after a write, applied is null, because a proxy
-                            may have forwarded it.
-  port_in_use               Exit 5. The port is already in use.
-  listen_denied             Exit 5. This user may not listen on that port.
-  host_unavailable          Exit 5. The host is not an address on this machine.
-  listen_failed             Exit 1. The server could not listen for another
-                            reason the error names.
-  database_in_use           Exit 5. Another process, such as another Raphael
-                            server, is using the database.
-  database_newer            Exit 5. The database was migrated by a newer or
-                            different Raphael release.
-  database_unusable         Exit 1 or 5. The database could not be opened or
-                            created. Exit 1 when the cause is not a setting,
-                            such as a broken installation, otherwise 5.
-  start_failed              Exit 1. The server could not start for a reason of
-                            its own.
-  option_invalid            Exit 2. A server serve flag has a value the server
-                            cannot use.
-  config_unreadable         Exit 5. The server configuration file could not be
-                            read.
-  config_too_large          Exit 5. The server configuration file is too large.
-  config_malformed          Exit 5. The server configuration file is empty or
-                            not valid YAML.
-  config_unsafe             Exit 5. The server configuration file uses YAML that
-                            is not read literally: an anchor, an alias, a tag,
-                            or more than one document.
-  config_invalid            Exit 5. A server setting has a value the server
-                            cannot use.
-  env_unreadable            Exit 5. The .env file the server reads could not be
-                            read.
-  env_too_large             Exit 5. The .env file the server reads is too large.
+  usage                        Exit 2. The command as typed was refused before
+                               anything was sent: an unknown command or option,
+                               a missing or malformed value, or input the rules
+                               refuse.
+  cancelled                    Exit 2. A login prompt was cancelled; nothing was
+                               saved.
+  interrupted                  Exit 130 or 143. SIGINT or SIGTERM stopped the
+                               command. After a write was sent, applied is null:
+                               read before retrying.
+  output_exists                Exit 2. file get would replace an existing file
+                               without --force. Nothing was written; the
+                               existing file is unchanged.
+  output_failed                Exit 1. file get could not write the downloaded
+                               file, or its standard output failed. No partial
+                               file is left at the destination.
+  invalid_request              Exit 2. The request failed the client's own
+                               check, so it was not sent.
+  unexpected                   Exit 1 or 7. A fault in this CLI. Exit 7 when a
+                               write had already been sent, otherwise 1. Run it
+                               again with RAPHAEL_DEBUG=1 to see where it
+                               failed.
+  not_configured               Exit 5. There is no saved login, and
+                               RAPHAEL_ENDPOINT and RAPHAEL_API_KEY are not set.
+  unsupported_platform         Exit 5. Saved logins are not supported on this
+                               platform; set RAPHAEL_ENDPOINT and
+                               RAPHAEL_API_KEY instead.
+  no_home                      Exit 5. XDG_CONFIG_HOME is not set, and HOME is
+                               empty, or unset on an account with no home
+                               directory, so there is no place for a saved
+                               login. An unset HOME otherwise falls back to the
+                               account's home directory.
+  relative_xdg_config_home     Exit 5. XDG_CONFIG_HOME is not an absolute path.
+  relative_home                Exit 5. HOME is not an absolute path.
+  directory_unusable           Exit 5. The directory for the saved login, or a
+                               directory above it, cannot be inspected, is not a
+                               directory, or is not private to you.
+  directory_uncreatable        Exit 5. The directory for the saved login could
+                               not be created.
+  file_unusable                Exit 5. The saved login file is a link, not a
+                               regular file, or readable by other users.
+  file_unreadable              Exit 5. The saved login file could not be read.
+  file_too_large               Exit 5. The saved login file is larger than a
+                               saved login can be.
+  file_malformed               Exit 5. The saved login file is not JSON with an
+                               endpoint and an API key.
+  write_failed                 Exit 5. login could not save, or logout could not
+                               remove, the saved login file.
+  incomplete_environment       Exit 5. Only one of RAPHAEL_ENDPOINT and
+                               RAPHAEL_API_KEY is set; set both or neither.
+  malformed                    Exit 2 or 5. The server address is not a URL.
+                               Exit 2 for an address typed at login, 5
+                               otherwise.
+  unsupported_scheme           Exit 2 or 5. The server address does not start
+                               with http:// or https://. Exit 2 for an address
+                               typed at login, 5 otherwise.
+  credentials_in_url           Exit 2 or 5. The server address carries a user
+                               name or password. Exit 2 for an address typed at
+                               login, 5 otherwise.
+  query_not_allowed            Exit 2 or 5. The server address has a part after
+                               "?". Exit 2 for an address typed at login, 5
+                               otherwise.
+  fragment_not_allowed         Exit 2 or 5. The server address has a part after
+                               "#". Exit 2 for an address typed at login, 5
+                               otherwise.
+  api_key_missing              Exit 2 or 5. No API key: none was given at login
+                               (exit 2), the saved login has none, or the server
+                               has none configured (exit 5).
+  api_key_unsendable           Exit 2 or 5. The API key cannot be sent in a
+                               request header. Exit 2 for a key given at login,
+                               5 for a saved, environment or server key.
+  timeout_out_of_range         Exit 5. RAPHAEL_TIMEOUT is not a whole number of
+                               seconds in the allowed range.
+  unreachable                  Exit 5 or 6. Could not connect to the server, so
+                               nothing was sent. Exit 5 when the secure
+                               connection could not be set up or the server's
+                               certificate is not trusted, which retrying cannot
+                               change; otherwise 6.
+  blocked_port                 Exit 5. The address uses a port that requests are
+                               never sent to, so nothing was sent.
+  not_http                     Exit 5 or 7. Something answered at the address,
+                               but not in HTTP. Exit 7 when a write may have
+                               been sent, otherwise 5.
+  connection_lost              Exit 5, 6 or 7. The connection failed after the
+                               request was sent. Exit 7 for a write, 5 when the
+                               secure connection failed, otherwise 6.
+  timeout                      Exit 6 or 7. No answer within the timeout
+                               (RAPHAEL_TIMEOUT). Exit 7 when a write may have
+                               been sent, otherwise 6.
+  incompatible_protocol        Exit 5 or 7. The server speaks another protocol
+                               version; details names both sides. Exit 7 when a
+                               write may have been applied, otherwise 5; after a
+                               write answered with a redirect or a bare 3xx or
+                               4xx status, applied is null with exit 5.
+  not_raphael                  Exit 5 or 7. The address does not answer as a
+                               Raphael server. Exit 7 when a write may have been
+                               applied, otherwise 5; after a write answered with
+                               a redirect or a bare 3xx or 4xx status, applied
+                               is null with exit 5.
+  bad_response                 Exit 1, 5 or 7. The answer could not be read, or
+                               was a redirect or a status the command does not
+                               expect. Exit 7 for an unreadable success after a
+                               write, 1 for one on a read, otherwise 5; after a
+                               write, applied is null, because something in
+                               front of the server may have forwarded it.
+  http_status                  Exit 1, 5 or 7. The answer was a bare HTTP status
+                               with no Raphael error, often from a proxy. For a
+                               5xx status: exit 7 after a write, 1 on a read.
+                               Otherwise 5; after a write, applied is null,
+                               because a proxy may have forwarded it.
+  port_in_use                  Exit 5. The port is already in use.
+  listen_denied                Exit 5. This user may not listen on that port.
+  host_unavailable             Exit 5. The host is not an address on this
+                               machine.
+  listen_failed                Exit 1. The server could not listen for another
+                               reason the error names.
+  database_in_use              Exit 5. Another process, such as another Raphael
+                               server, is using the database.
+  database_newer               Exit 5. The database was migrated by a newer or
+                               different Raphael release.
+  database_unusable            Exit 1 or 5. The database could not be opened or
+                               created. Exit 1 when the cause is not a setting,
+                               such as a broken installation, otherwise 5.
+  storage_unusable             Exit 1 or 5. The file store could not be opened:
+                               for disk, its files directory beside the database
+                               could not be created or is not private to this
+                               user. Exit 1 when the cause is not a setting,
+                               otherwise 5.
+  storage_credentials_missing  Exit 5. storage.backend is s3 and
+                               RAPHAEL_S3_ACCESS_KEY_ID or
+                               RAPHAEL_S3_SECRET_ACCESS_KEY is missing or empty.
+  start_failed                 Exit 1. The server could not start for a reason
+                               of its own.
+  option_invalid               Exit 2. A server serve flag has a value the
+                               server cannot use.
+  config_unreadable            Exit 5. The server configuration file could not
+                               be read.
+  config_too_large             Exit 5. The server configuration file is too
+                               large.
+  config_malformed             Exit 5. The server configuration file is empty or
+                               not valid YAML.
+  config_unsafe                Exit 5. The server configuration file uses YAML
+                               that is not read literally: an anchor, an alias,
+                               a tag, or more than one document.
+  config_invalid               Exit 5. A server setting has a value the server
+                               cannot use.
+  env_unreadable               Exit 5. The .env file the server reads could not
+                               be read.
+  env_too_large                Exit 5. The .env file the server reads is too
+                               large.
 
 Examples:
   raphael get /work --json

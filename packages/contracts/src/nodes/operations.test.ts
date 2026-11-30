@@ -17,7 +17,11 @@ import {
   TITLE_MAX_CODE_POINTS,
   formatUpdatedAt,
 } from './fields.ts';
+import { ATTACHMENTS_MAX_COUNT } from './files.ts';
 import {
+  FILE_ROUTES,
+  decodeDownloadRequest,
+  decodeUploadResponse,
   CreateRequest,
   CreateResponse,
   GetPathResponse,
@@ -61,7 +65,9 @@ const right = <A>(result: Either.Either<A, unknown>): A => {
   return result.right;
 };
 
+/** A note embeds its attachments, so a note fixture carries an empty list unless it names one. */
 const entity = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  ...(overrides['kind'] === 'note' ? { attachments: [] } : {}),
   id: 42,
   type: 'project',
   kind: null,
@@ -1115,7 +1121,9 @@ test('every field named a change is one, and every other field is not', () => {
             ? 'backend'
             : field === 'active'
               ? true
-              : 'Backend';
+              : field === 'attach' || field === 'removeAttachments'
+                ? [3]
+                : 'Backend';
     assert.equal(
       Either.isRight(decodeUpdateRequest(update({ [field]: value }))),
       true,
@@ -1387,4 +1395,158 @@ test('a path appears only as a usable entity path', () => {
     right(decodeGetResponse({ entity: entity({ path: '/work/backend' }) })).entity.path,
     '/work/backend',
   );
+});
+
+const fileSummary = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: 77,
+  type: 'resource',
+  kind: 'file',
+  parentId: 42,
+  slug: 'spec.pdf',
+  revision: 1,
+  title: 'spec.pdf',
+  description: '',
+  tags: [],
+  active: false,
+  archived: false,
+  isFavorite: false,
+  updatedAt: '2026-10-19T10:42:07.123Z',
+  file: { fileName: 'spec.pdf', mediaType: 'application/pdf', sizeBytes: 12 },
+  ...overrides,
+});
+
+test('a resource create dispatches on its kind, and an unknown kind reports as a note', () => {
+  const file = right(
+    decodeCreateRequest({ type: 'resource', kind: 'file', parent: { path: '/work' }, upload: 5 }),
+  );
+  assert.equal(file.type === 'resource' && file.kind, 'file');
+  // A file has no title, slug or body of its own: strict decoding refuses each.
+  for (const extra of [{ title: 'x' }, { slug: 'x' }, { body: { value: 'x' } }, { attach: [1] }]) {
+    assert.equal(
+      Either.isLeft(
+        decodeCreateRequest({
+          type: 'resource',
+          kind: 'file',
+          parent: { path: '/work' },
+          upload: 5,
+          ...extra,
+        }),
+      ),
+      true,
+      JSON.stringify(extra),
+    );
+  }
+  assert.equal(
+    Either.isLeft(decodeCreateRequest({ type: 'resource', kind: 'file', parent: { id: 1 } })),
+    true,
+    'a file create names its upload',
+  );
+
+  const note = right(
+    decodeCreateRequest(create({ type: 'resource', kind: 'note', attach: [5, 6] })),
+  );
+  assert.deepEqual(note.type === 'resource' && note.kind === 'note' && note.attach, [5, 6]);
+
+  const unknown = decodeCreateRequest(create({ type: 'resource', kind: 'sketch' }));
+  assert.ok(Either.isLeft(unknown));
+  assert.ok(unknown.left.issues.some((issue) => issue.path[0] === 'kind'));
+  assert.equal(
+    unknown.left.issues.some((issue) => issue.path[0] === 'upload'),
+    false,
+    'the note member, not the file member, reports',
+  );
+});
+
+test('each attachment list is bounded on its own and refuses repeats', () => {
+  const full = Array.from({ length: ATTACHMENTS_MAX_COUNT }, (_, index) => index + 1);
+  const over = [...full, ATTACHMENTS_MAX_COUNT + 1];
+  const note = (extra: Record<string, unknown>) =>
+    decodeCreateRequest(create({ type: 'resource', kind: 'note', ...extra }));
+  assert.equal(Either.isRight(note({ attach: full })), true);
+  assert.equal(Either.isLeft(note({ attach: over })), true);
+  assert.equal(Either.isLeft(note({ attach: [1, 1] })), true);
+  assert.equal(Either.isRight(note({ attach: [] })), true);
+  assert.equal(Either.isLeft(note({ attach: [0] })), true, 'an upload id is positive');
+
+  const updating = (extra: Record<string, unknown>) =>
+    decodeUpdateRequest({ target: { id: 1 }, revision: 1, ...extra });
+  // Independent bounds: each list may hold the maximum in the same request.
+  assert.equal(Either.isRight(updating({ attach: full, removeAttachments: full })), true);
+  assert.equal(Either.isLeft(updating({ removeAttachments: over })), true);
+  assert.equal(Either.isLeft(updating({ removeAttachments: [2, 2] })), true);
+  // The same id in both lists is not a repeat: they name different things.
+  assert.equal(Either.isRight(updating({ attach: [2], removeAttachments: [2] })), true);
+  // An explicit empty list is a change field that was given.
+  assert.equal(Either.isRight(updating({ attach: [] })), true);
+  assert.equal(Either.isRight(updating({ removeAttachments: [] })), true);
+});
+
+test('a file summary carries its descriptor, and nothing else does', () => {
+  const page = (items: unknown[]) =>
+    decodeListResponse({ items, skip: 0, limit: 10, hasMore: false, archivedLeftOut: false });
+  assert.equal(Either.isRight(page([fileSummary()])), true);
+  const { file: _file, ...bare } = fileSummary();
+  assert.equal(Either.isLeft(page([bare])), true, 'a file without its descriptor');
+  assert.equal(
+    Either.isLeft(page([fileSummary({ kind: 'note', slug: 'spec' })])),
+    true,
+    'a note with a descriptor',
+  );
+  assert.equal(
+    Either.isLeft(
+      page([fileSummary({ file: { fileName: 'a', mediaType: 'b/c', sizeBytes: -1 } })]),
+    ),
+    true,
+  );
+});
+
+test('a note entity carries its attachments, and only a note does', () => {
+  const note = (attachments: unknown) =>
+    decodeGetResponse({
+      entity: entity({
+        type: 'resource',
+        kind: 'note',
+        ...(attachments === undefined ? {} : { attachments }),
+      }),
+    });
+  const { attachments: _none, ...bare } = entity({ type: 'resource', kind: 'note' });
+  assert.equal(Either.isLeft(decodeGetResponse({ entity: bare })), true, 'a note must carry them');
+  assert.equal(Either.isRight(note([])), true);
+  assert.deepEqual(
+    right(note([fileSummary(), fileSummary({ id: 78, slug: 'b.png' })])).entity.attachments?.map(
+      (child) => child.id,
+    ),
+    [77, 78],
+  );
+  assert.equal(Either.isLeft(note([fileSummary({ parentId: 9 })])), true, 'held by another note');
+  assert.equal(
+    Either.isLeft(note([{ ...fileSummary({ kind: 'note', slug: 'x' }), file: undefined }])),
+    true,
+    'a note inside a note',
+  );
+
+  assert.equal(Either.isLeft(decodeGetResponse({ entity: entity({ attachments: [] }) })), true);
+  const file = entity({
+    type: 'resource',
+    kind: 'file',
+    file: { fileName: 'a.pdf', mediaType: 'application/pdf', sizeBytes: 1 },
+  });
+  assert.equal(Either.isRight(decodeGetResponse({ entity: file })), true);
+  assert.equal(
+    Either.isLeft(decodeGetResponse({ entity: { ...file, attachments: [] } })),
+    true,
+    'a file embeds nothing',
+  );
+});
+
+test('the file routes and their decoders', () => {
+  assert.deepEqual(FILE_ROUTES, {
+    upload: { method: 'POST', path: '/api/files/upload' },
+    download: { method: 'POST', path: '/api/files/get' },
+  });
+  assert.equal(Either.isRight(decodeDownloadRequest({ target: { path: '/work/spec.pdf' } })), true);
+  assert.equal(Either.isLeft(decodeDownloadRequest({ target: { id: 1 }, extra: 1 })), true);
+  const upload = { id: 4, fileName: 'a.pdf', mediaType: 'application/pdf', sizeBytes: 0 };
+  assert.equal(Either.isRight(decodeUploadResponse({ upload })), true);
+  assert.equal(Either.isLeft(decodeUploadResponse({ upload: { ...upload, id: 0 } })), true);
 });

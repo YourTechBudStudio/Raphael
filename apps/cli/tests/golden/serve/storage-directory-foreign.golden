@@ -1,0 +1,6 @@
+==== exit ====
+5
+==== stdout ====
+==== stderr ====
+The files directory "/srv/files" belongs to another user.
+hint: Run the server as that user, or move the database with --database or database.path.

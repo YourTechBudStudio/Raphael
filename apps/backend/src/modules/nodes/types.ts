@@ -1,21 +1,29 @@
-import { NODE_TYPES, type NodeType, type ResourceKind } from '@raphael/contracts/nodes';
+import {
+  NODE_TYPES,
+  type NodeType,
+  type Placeable,
+  type ResourceKind,
+} from '@raphael/contracts/nodes';
 
-export type { NodeType, ResourceKind };
+export type { NodeType, Placeable, ResourceKind };
 
 const NODE_TYPE_SET: ReadonlySet<string> = new Set(NODE_TYPES);
 
 export const isNodeType = (value: string): value is NodeType => NODE_TYPE_SET.has(value);
 
-/** A resolved node, as path resolution produces it. No `kind`: no parentage rule needs one. */
-export interface StoredNode {
+/** Where a node is: what ancestry walks, paths and lifecycle checks need. */
+export interface NodeIdentity {
   readonly id: number;
   readonly type: NodeType;
   readonly parentId: number | null;
   readonly slug: string;
 }
 
+/** A resolved node, as path resolution produces it, with the kind placement judges it by. */
+export type StoredNode = NodeIdentity & Placeable;
+
 /** What a list page needs. Bodies and metadata are deliberately not selected for a listing. */
-export interface StoredSummary extends StoredNode {
+export interface StoredSummary extends NodeIdentity {
   readonly kind: string | null;
   readonly revision: number;
   readonly title: string;
@@ -27,6 +35,10 @@ export interface StoredSummary extends StoredNode {
   readonly isFavorite: number;
   /** Milliseconds since the epoch. */
   readonly updatedAt: number;
+  /** A file's stored content, from `file-store.ts::fileDescriptorColumns`; `null` on anything else. */
+  readonly fileName: string | null;
+  readonly mediaType: string | null;
+  readonly sizeBytes: number | null;
 }
 
 /** A page row, with the `archived` flag only the page statement can compute. */
@@ -38,6 +50,8 @@ export interface StoredPageSummary extends StoredSummary {
 export interface EffectiveCause {
   readonly originId: number;
   readonly originType: NodeType;
+  /** The origin's resource kind, or `null` for a container. Internal: the wire origin has none. */
+  readonly originKind: ResourceKind | null;
   readonly originTitle: string;
   readonly owner: string;
   readonly reason: string;

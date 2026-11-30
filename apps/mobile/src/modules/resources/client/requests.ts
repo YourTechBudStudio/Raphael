@@ -40,8 +40,12 @@ export const NEWEST_FIRST: NodeOrderBy = [{ field: 'updatedAt', direction: 'desc
 /** Every note on the server, wherever it sits. */
 export const ROOT_SCOPE: ScopeSelector = { path: ROOT_PATH };
 
-/** The one node type this capability ever asks for. */
-const RESOURCE_FILTER = 'resource';
+/**
+ * The one kind of item this capability ever asks for. A resource may also be a file, and files would
+ * otherwise fill a page's slots before the post-decode guard drops them, so a populated feed could read
+ * as empty or page past notes the person never saw.
+ */
+const NOTE_FILTER = { type: 'resource', kind: 'note' } as const;
 
 /**
  * Everything that makes one page of notes the page it is.
@@ -104,7 +108,7 @@ export const containerDescriptor = (
 export const noteListRequest = (descriptor: NoteListDescriptor): ListRequestInput => ({
   scopes: [descriptor.parent],
   recursive: descriptor.recursive,
-  filter: { type: RESOURCE_FILTER },
+  filter: { ...NOTE_FILTER },
   ...(descriptor.orderBy === null
     ? {}
     : { orderBy: descriptor.orderBy.map((clause) => ({ ...clause })) }),
@@ -131,7 +135,7 @@ export const noteListKey = (
     descriptor.recursive,
     // A constant, and named anyway: the key says what was asked for, so a later feed that asks a
     // different question cannot land on an answer read under this one.
-    RESOURCE_FILTER,
+    { ...NOTE_FILTER },
     descriptor.orderBy === null ? null : descriptor.orderBy.map((clause) => ({ ...clause })),
     descriptor.skip,
     descriptor.limit,

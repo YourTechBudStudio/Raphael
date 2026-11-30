@@ -1,0 +1,7 @@
+==== exit ====
+6
+==== stdout ====
+==== stderr ====
+The server could not read the stored bytes of /work just now. Nothing was changed.
+hint: Run the command again in a moment; trying again is safe.
+code: file_storage_unavailable (503)

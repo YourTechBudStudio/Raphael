@@ -203,11 +203,13 @@ const loginAddress = (host: string, port: number): string => {
 };
 
 interface StartupDetails {
-  readonly stage: 'listen' | 'database';
+  readonly stage: 'listen' | 'database' | 'storage';
   readonly code: string | undefined;
   readonly host: string;
   readonly port: number;
   readonly databasePath: string;
+  /** Where the disk store keeps file bytes, from the backend's own rule. Read for the storage stage. */
+  readonly filesDirectory?: string;
   readonly cause: unknown;
 }
 
@@ -268,6 +270,55 @@ export const startupFailure = (details: StartupDetails): Failure => {
           EXIT_FAILURE,
         );
     }
+  }
+  if (details.stage === 'storage') {
+    // The database opened, so the only setting in play is where it lives: the disk store keeps its
+    // files beside it. Anything without a system code is not a setting, like the database's default.
+    if (code?.startsWith('files_directory_') === true && details.filesDirectory !== undefined) {
+      // Each reason has its own recovery. Only a directory this user owns is fixed with chmod: on a
+      // link, chmod would change the link's target and leave the link refused.
+      const directory = `"${forTerminal(details.filesDirectory)}"`;
+      const elsewhere = 'move the database with --database or database.path';
+      switch (code) {
+        case 'files_directory_permissive_mode':
+          return failure(
+            'storage_unusable',
+            `The files directory ${directory} is open to other users.`,
+            `Run "chmod ${PRIVATE_DIRECTORY_MODE.toString(8)} ${shellArg(details.filesDirectory)}", or ${elsewhere}.`,
+          );
+        case 'files_directory_symlink':
+          return failure(
+            'storage_unusable',
+            `The files directory ${directory} is a symbolic link. Raphael does not store files through a link.`,
+            `Replace the link with a directory of your own, moving its files into it, or ${elsewhere}.`,
+          );
+        case 'files_directory_foreign_owner':
+          return failure(
+            'storage_unusable',
+            `The files directory ${directory} belongs to another user.`,
+            `Run the server as that user, or ${elsewhere}.`,
+          );
+        default:
+          return failure(
+            'storage_unusable',
+            `The files directory ${directory} is not a directory.`,
+            `Move it aside, or ${elsewhere}.`,
+          );
+      }
+    }
+    if (code !== undefined && details.filesDirectory !== undefined) {
+      return failure(
+        'storage_unusable',
+        `The files directory "${forTerminal(details.filesDirectory)}" could not be created (${forTerminal(code)}).`,
+        'Make that path a directory you can write, or move the database with --database or database.path.',
+      );
+    }
+    return failure(
+      'storage_unusable',
+      `The file store could not be opened: ${causeMessage(details.cause)}`,
+      'Reinstall raphael if this persists, or run it again with RAPHAEL_DEBUG=1 to see where it failed.',
+      EXIT_FAILURE,
+    );
   }
   // SQLite's extended codes (SQLITE_CANTOPEN_ISDIR, SQLITE_CORRUPT_INDEX) are read as their family.
   switch (code?.match(/^SQLITE_[A-Z]+/u)?.[0] ?? code) {
@@ -358,6 +409,12 @@ const causeMessage = (cause: unknown): string => {
   if (line === '') return 'the system gave no reason.';
   return /[.!?]$/u.test(line) ? line : `${line}.`;
 };
+
+/** The mode the files directory should have: usable by its owner only. */
+const PRIVATE_DIRECTORY_MODE = 0o700;
+
+/** The mode the key's file should have: readable and writable by its owner only. */
+const OWNER_ONLY_MODE = 0o600;
 
 /** Whether a file's group or other users may read it. Unknown counts as no: this only warns. */
 const readableByOthers = (path: string): boolean => {
@@ -482,6 +539,9 @@ export const runServe = async (
         backend.serve({
           options: configuration.options,
           credential: configuration.credential,
+          ...(configuration.storageCredentials === undefined
+            ? {}
+            : { storageCredentials: configuration.storageCredentials }),
           release: version(),
           ...(migrations === undefined ? {} : { migrationsFolder: migrations }),
         }),
@@ -497,7 +557,12 @@ export const runServe = async (
         const code = renderFailure(
           streams,
           dependencies.session,
-          startupFailure({ ...error, stage: error.stage, cause: error.cause }),
+          startupFailure({
+            ...error,
+            stage: error.stage,
+            cause: error.cause,
+            filesDirectory: backend.filesDirectoryFor(error.databasePath),
+          }),
         );
         if (dependencies.debug === true) writeLine(streams.err, String(running.cause));
         return code;
@@ -533,7 +598,7 @@ export const runServe = async (
         : []),
       ...(keySource.file !== undefined && readableByOthers(keySource.file)
         ? [
-            `warning: Other users of this machine can read ${forTerminal(keySource.file)}, which holds the key. Run "chmod 600 ${forTerminal(keySource.file)}".`,
+            `warning: Other users of this machine can read ${forTerminal(keySource.file)}, which holds the key. Run "chmod ${OWNER_ONLY_MODE.toString(8)} ${forTerminal(keySource.file)}".`,
           ]
         : []),
       ...(everywhere

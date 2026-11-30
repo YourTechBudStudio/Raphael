@@ -15,6 +15,7 @@
  */
 
 import { fstatSync, writeSync } from 'node:fs';
+import type { Writable } from 'node:stream';
 
 /**
  * Render server-provided text inside a single structured line.
@@ -59,9 +60,34 @@ const escapeWith = (pattern: RegExp, value: string): string =>
     return `\\u${code.toString(16).padStart(4, '0')}`;
   });
 
+/** How one chunk written to standard output settled. */
+export type ByteWrite = 'written' | 'closed' | 'failed' | 'aborted';
+
 export interface Streams {
   readonly out: (text: string) => void;
   readonly err: (text: string) => void;
+  /**
+   * Write raw bytes to standard output, for `file get --output -`. Settles once the chunk's own write
+   * has: `written` when it was handed to the system, `closed` when the reader went away, `failed` for
+   * any other error (said once on stderr), and `aborted` when `signal` fired first. The next chunk is
+   * written only after this one settles, which is all the backpressure a transfer needs.
+   */
+  readonly bytes: (chunk: Uint8Array, signal: AbortSignal) => Promise<ByteWrite>;
+}
+
+/**
+ * Set when a byte write gave up on standard output while its chunk was still queued: the transfer
+ * was interrupted or failed and has been reported as such. The final flush then does not wait behind
+ * bytes a stalled reader may never take.
+ */
+let stdoutAbandoned = false;
+
+/** The process streams `guardedProcessStreams` guards. Tests pass their own; production passes nothing. */
+export interface ProcessStreams {
+  readonly stdout: Writable;
+  readonly stderr: Writable;
+  /** Standard output is a regular file, written with `writeSync` on descriptor 1. */
+  readonly stdoutIsFile: boolean;
 }
 
 /**
@@ -82,7 +108,13 @@ export interface Streams {
  * Installed once, by the entry point. Tests substitute their own streams so nothing is captured by
  * intercepting globals.
  */
-export const guardedProcessStreams = (): Streams => {
+export const guardedProcessStreams = (
+  { stdout, stderr, stdoutIsFile }: ProcessStreams = {
+    stdout: process.stdout,
+    stderr: process.stderr,
+    stdoutIsFile: isRegularFile(1),
+  },
+): Streams => {
   const closed = { out: false, err: false };
   let noted = false;
   // A reader that left is not news. Anything else is, and stderr is the only place to say it.
@@ -90,34 +122,84 @@ export const guardedProcessStreams = (): Streams => {
     closed.out = true;
     if (noted || code === 'EPIPE' || closed.err) return;
     noted = true;
-    process.stderr.write(`Could not write the output (${code ?? 'unknown error'}).\n`);
+    stderr.write(`Could not write the output (${code ?? 'unknown error'}).\n`);
   };
-  process.stdout.on('error', (error: NodeJS.ErrnoException) => outputFailed(error.code));
-  process.stderr.on('error', () => {
+  stdout.on('error', (error: NodeJS.ErrnoException) => outputFailed(error.code));
+  stderr.on('error', () => {
     closed.err = true;
   });
-  const toFile = isRegularFile(1);
+  /** Write to the file on descriptor 1 in full, or say why not. */
+  const writeFile = (bytes: Uint8Array): boolean => {
+    let offset = 0;
+    try {
+      while (offset < bytes.length) {
+        const written = writeSync(1, bytes, offset);
+        if (written <= 0) {
+          outputFailed('a short write');
+          return false;
+        }
+        offset += written;
+      }
+      return true;
+    } catch (error) {
+      outputFailed((error as NodeJS.ErrnoException).code);
+      return false;
+    }
+  };
   return {
     out: (text) => {
       if (closed.out) return;
-      if (!toFile) {
-        process.stdout.write(text);
+      if (!stdoutIsFile) {
+        stdout.write(text);
         return;
       }
-      const bytes = Buffer.from(text, 'utf8');
-      let offset = 0;
-      try {
-        while (offset < bytes.length) {
-          const written = writeSync(1, bytes, offset);
-          if (written <= 0) return outputFailed('a short write');
-          offset += written;
-        }
-      } catch (error) {
-        outputFailed((error as NodeJS.ErrnoException).code);
-      }
+      writeFile(Buffer.from(text, 'utf8'));
     },
     err: (text) => {
-      if (!closed.err) process.stderr.write(text);
+      if (!closed.err) stderr.write(text);
+    },
+    bytes: (chunk, signal) => {
+      if (closed.out) return Promise.resolve('closed');
+      if (signal.aborted) return Promise.resolve('aborted');
+      if (stdoutIsFile) return Promise.resolve(writeFile(chunk) ? 'written' : 'failed');
+      // Settled by the chunk's own callback, never by `write`'s return value: `true` says only that
+      // the buffer is below its mark, and this chunk can still fail afterwards.
+      return new Promise<ByteWrite>((settle) => {
+        let settled = false;
+        const finish = (outcome: ByteWrite, queued: boolean): void => {
+          if (settled) return;
+          settled = true;
+          stdout.off('close', onClose);
+          signal.removeEventListener('abort', onAbort);
+          if (queued && (outcome === 'aborted' || outcome === 'failed')) stdoutAbandoned = true;
+          settle(outcome);
+        };
+        const onClose = (): void => finish('closed', false);
+        const onAbort = (): void => finish('aborted', true);
+        stdout.once('close', onClose);
+        signal.addEventListener('abort', onAbort, { once: true });
+        try {
+          stdout.write(chunk, (error?: Error | null) => {
+            if (error === undefined || error === null) return finish('written', false);
+            const code = (error as NodeJS.ErrnoException).code;
+            if (code === 'EPIPE' || closed.out) {
+              closed.out = true;
+              return finish('closed', false);
+            }
+            outputFailed(code);
+            finish('failed', false);
+          });
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code === 'EPIPE' || closed.out) {
+            closed.out = true;
+            finish('closed', false);
+          } else {
+            outputFailed(code);
+            finish('failed', false);
+          }
+        }
+      });
     },
   };
 };
@@ -137,7 +219,7 @@ const isRegularFile = (descriptor: number): boolean => {
  */
 export const flushProcessStreams = async (): Promise<void> => {
   const flushed = (stream: NodeJS.WriteStream): Promise<void> =>
-    stream.destroyed || stream.writableEnded
+    stream.destroyed || stream.writableEnded || (stream === process.stdout && stdoutAbandoned)
       ? Promise.resolve()
       : new Promise((resolveFlush) => {
           try {

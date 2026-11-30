@@ -268,7 +268,7 @@ export const loadConfig = (location: ConfigLocation): StoredConfig => {
             ? `"${file}" is owned by uid ${rejection.uid}, not by you.`
             : `"${file}" is not a regular file.`,
       rejection.reason === 'permissive_mode'
-        ? `Run "chmod 600 ${file}", or run "raphael login" again.`
+        ? `Run "chmod ${CONFIG_FILE_MODE.toString(8)} ${file}", or run "raphael login" again.`
         : rejection.reason === 'not_regular_file'
           ? `Move "${file}" out of the way, then run "raphael login".`
           : rejection.reason === 'symlink_rejected'

@@ -6,7 +6,12 @@
  * just the wait for headers. The fetch implementation is injected, so each client states what it uses.
  */
 
-import { decodeApiErrorEnvelope, type Decoder } from '@raphael/contracts';
+import {
+  UPLOAD_FINALIZE_WINDOW_MS,
+  decodeApiErrorEnvelope,
+  type Decoder,
+  type RouteDescriptor,
+} from '@raphael/contracts';
 import {
   AUTHORIZATION_HEADER,
   authorizationHeaderValue,
@@ -22,6 +27,7 @@ import {
   type EndpointRejection,
 } from './endpoint.ts';
 import {
+  BodyFailure,
   fail,
   succeed,
   type ClientFailure,
@@ -30,8 +36,17 @@ import {
   type OperationEffect,
 } from './failure.ts';
 
-/** The whole exchange, not just the wait for headers. */
+/**
+ * The configured deadline. For a JSON request it bounds the whole exchange, not just the wait for
+ * headers; for a file transfer it bounds inactivity instead, so a file's size never depends on it.
+ */
 export const DEFAULT_TIMEOUT_MS = 15_000;
+/**
+ * How long an upload waits for its answer once every byte has gone: the server's own finalization
+ * window, plus a margin for the answer's way back. A healthy but slow storage completion is not a
+ * stall.
+ */
+export const UPLOAD_ANSWER_WAIT_MS = UPLOAD_FINALIZE_WINDOW_MS + 30_000;
 const MIN_TIMEOUT_MS = 1_000;
 const MAX_TIMEOUT_MS = 120_000;
 
@@ -56,6 +71,10 @@ export interface Transport {
   readonly timeoutMs: number;
   /** Internal: capabilities call `invoke`, callers never do. */
   readonly invoke: <A>(call: OperationCall<A>) => Promise<ClientResult<A>>;
+  /** Internal: stream a file's bytes as a request body. Effect `write`. */
+  readonly upload: <A>(call: UploadCall<A>) => Promise<ClientResult<A>>;
+  /** Internal: ask for a file and receive its bytes as a stream. Effect `read`. */
+  readonly download: (call: DownloadCall) => Promise<ClientResult<DownloadAnswer>>;
 }
 
 export interface OperationCall<A> {
@@ -71,6 +90,46 @@ export interface OperationCall<A> {
   /** The status a successful answer must carry. Anything else is not a success. */
   readonly successStatus: number;
   readonly signal?: AbortSignal;
+}
+
+/**
+ * A request whose body is a file's bytes. The deadline restarts on every chunk pulled; once the body
+ * has ended, the wait for the answer is `UPLOAD_ANSWER_WAIT_MS`.
+ */
+export interface UploadCall<A> {
+  readonly route: RouteDescriptor;
+  /** The file's own headers: `content-type` and `content-disposition`. */
+  readonly headers: Readonly<Record<string, string>>;
+  /** Read once, by the transport. Cancelled if the exchange ends before it does. */
+  readonly body: ReadableStream<Uint8Array>;
+  /** Sent as `content-length`. A body of any other length fails the request. */
+  readonly sizeBytes: number;
+  readonly decode: Decoder<A>;
+  readonly successStatus: number;
+  readonly signal?: AbortSignal;
+}
+
+/** A request for a file's bytes. Its deadline covers the wait for headers, then each read. */
+export interface DownloadCall {
+  readonly route: RouteDescriptor;
+  /** JSON, already decoded by the capability. */
+  readonly body: unknown;
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * A `200` whose body has not been read. The caller calls exactly one of `body` or `discard`; either
+ * way the exchange is released once, whatever ends it.
+ */
+export interface DownloadAnswer {
+  readonly headers: Headers;
+  /**
+   * The body as exactly `sizeBytes` bytes. It errors only with a `BodyFailure`. Called at most once,
+   * and only instead of `discard`.
+   */
+  readonly body: (sizeBytes: number) => ReadableStream<Uint8Array>;
+  /** Releases the response without reading it: cancels the body and clears the timer. Never rejects. */
+  readonly discard: () => Promise<void>;
 }
 
 /**
@@ -108,6 +167,10 @@ export const createTransport = (options: TransportOptions): Transport | Transpor
     timeoutMs: timeout,
     invoke: <A>(call: OperationCall<A>): Promise<ClientResult<A>> =>
       dispatch(fetchImpl, endpoint, authorization, timeout, call),
+    upload: <A>(call: UploadCall<A>): Promise<ClientResult<A>> =>
+      upload(fetchImpl, endpoint, authorization, timeout, call),
+    download: (call: DownloadCall): Promise<ClientResult<DownloadAnswer>> =>
+      download(fetchImpl, endpoint, authorization, timeout, call),
   };
 };
 
@@ -305,6 +368,135 @@ const redirectOriginOf = (response: Response, requestUrl: string): string | unde
   }
 };
 
+/**
+ * What every exchange shares, whatever its body: the caller's abort, one restartable deadline, and
+ * the reading of a failed `fetch`. One per request; `release` ends it and runs once.
+ */
+interface Exchange {
+  /** Aborts the `fetch` on the deadline or the caller's abort. */
+  readonly signal: AbortSignal;
+  readonly callerAborted: () => boolean;
+  readonly timedOut: () => boolean;
+  /** Start the deadline over, `ms` from now. */
+  readonly arm: (ms: number) => void;
+  /** Stop the deadline without ending the exchange. */
+  readonly disarm: () => void;
+  /** Clear the deadline and stop listening to the caller. Idempotent. */
+  readonly release: () => void;
+  /**
+   * A failed `fetch`, or a failed read after it. A timeout or a cancellation cannot say how far the
+   * request got, so neither claims it was not sent. `answerStarted` is set once a status has arrived,
+   * after which nothing can have been unsent.
+   */
+  readonly failed: <A>(error: unknown, answerStarted: boolean) => ClientResult<A>;
+}
+
+const openExchange = (effect: OperationEffect, signal: AbortSignal | undefined): Exchange => {
+  // A function rather than a property test: `aborted` flips while this code is suspended.
+  const callerAborted = (): boolean => signal?.aborted ?? false;
+  // `AbortSignal.timeout` and `AbortSignal.any` are not dependable on every runtime this targets.
+  const controller = new AbortController();
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let released = false;
+  const disarm = (): void => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  const onCallerAbort = (): void => controller.abort();
+  signal?.addEventListener('abort', onCallerAbort, { once: true });
+
+  return {
+    signal: controller.signal,
+    callerAborted,
+    timedOut: () => timedOut,
+    arm: (ms) => {
+      disarm();
+      if (released) return;
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, ms);
+    },
+    disarm,
+    release: () => {
+      if (released) return;
+      released = true;
+      disarm();
+      signal?.removeEventListener('abort', onCallerAbort);
+    },
+    failed: <A>(error: unknown, answerStarted: boolean): ClientResult<A> => {
+      if (timedOut) {
+        return fail({
+          kind: 'timeout',
+          effect,
+          delivery: 'unknown',
+          message: 'The server did not answer in time.',
+        });
+      }
+      if (callerAborted()) {
+        return fail({
+          kind: 'cancelled',
+          effect,
+          delivery: 'unknown',
+          message: 'The request was cancelled.',
+        });
+      }
+      const cause = causeOf(error);
+      const diagnostic = systemErrorOf(error);
+      return fail({
+        kind: 'network',
+        effect,
+        delivery: !answerStarted && neverSent(error) ? 'not_sent' : 'unknown',
+        message: 'The server could not be reached.',
+        ...(cause === undefined ? {} : { cause }),
+        ...(diagnostic === undefined ? {} : { diagnostic }),
+      });
+    },
+  };
+};
+
+const cancelledBeforeSending = <A>(effect: OperationEffect): ClientResult<A> =>
+  fail({
+    kind: 'cancelled',
+    effect,
+    delivery: 'not_sent',
+    message: 'The request was cancelled before it was sent.',
+  });
+
+/** The redirect refusal: following one would replay the credential at an address the server chose. */
+const redirected = <A>(
+  effect: OperationEffect,
+  response: Response,
+  url: string,
+): ClientResult<A> => {
+  const redirectOrigin = redirectOriginOf(response, url);
+  return fail({
+    ...badResponse(
+      effect,
+      'The server redirected the request. Point the endpoint at the final address.',
+      response.status,
+    ),
+    ...(redirectOrigin === undefined ? {} : { redirectOrigin }),
+  });
+};
+
+/** Read a whole JSON answer under the exchange's deadline and judge it as `call` expects. */
+const readAnswer = async <A>(
+  exchange: Exchange,
+  response: Response,
+  call: Pick<OperationCall<A>, 'effect' | 'decode' | 'successStatus'>,
+): Promise<ClientResult<A>> => {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch (error) {
+    // The status arrived and the body did not: the server had the request, and its answer was lost.
+    return exchange.failed(error, true);
+  }
+  return readResponse(response, text, call);
+};
+
 const dispatch = async <A>(
   fetchImpl: FetchLike,
   endpoint: Endpoint,
@@ -324,62 +516,12 @@ const dispatch = async <A>(
       message: 'The request could not be serialized.',
     });
   }
+  if (call.signal?.aborted === true) return cancelledBeforeSending(effect);
 
-  // A function rather than a property test: `aborted` flips while this code is suspended.
-  const callerAborted = (): boolean => call.signal?.aborted ?? false;
-  if (callerAborted()) {
-    return fail({
-      kind: 'cancelled',
-      effect,
-      delivery: 'not_sent',
-      message: 'The request was cancelled before it was sent.',
-    });
-  }
-
-  // `AbortSignal.timeout` and `AbortSignal.any` are not dependable on every runtime this targets.
-  const controller = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-  const onCallerAbort = (): void => controller.abort();
-  call.signal?.addEventListener('abort', onCallerAbort, { once: true });
-
-  // A timeout or a cancellation cannot say how far the request got, so neither claims it was not sent.
-  // `answerStarted` is set once a status has arrived, after which nothing can have been unsent.
-  const exchangeFailed = (error: unknown, answerStarted: boolean): ClientResult<A> => {
-    if (timedOut) {
-      return fail({
-        kind: 'timeout',
-        effect,
-        delivery: 'unknown',
-        message: 'The server did not answer in time.',
-      });
-    }
-    if (callerAborted()) {
-      return fail({
-        kind: 'cancelled',
-        effect,
-        delivery: 'unknown',
-        message: 'The request was cancelled.',
-      });
-    }
-    const cause = causeOf(error);
-    const diagnostic = systemErrorOf(error);
-    return fail({
-      kind: 'network',
-      effect,
-      delivery: !answerStarted && neverSent(error) ? 'not_sent' : 'unknown',
-      message: 'The server could not be reached.',
-      ...(cause === undefined ? {} : { cause }),
-      ...(diagnostic === undefined ? {} : { diagnostic }),
-    });
-  };
-
+  const exchange = openExchange(effect, call.signal);
+  exchange.arm(timeoutMs);
   try {
     let response: Response;
-    let text: string;
     const url = routeUrl(endpoint, call.route.path);
     try {
       response = await fetchImpl(url, {
@@ -390,37 +532,319 @@ const dispatch = async <A>(
           accept: 'application/json',
         },
         body: payload,
-        // Following a redirect would replay the credential at an address the server chose.
         redirect: 'manual',
         credentials: 'omit',
-        signal: controller.signal,
+        signal: exchange.signal,
       });
     } catch (error) {
-      return exchangeFailed(error, false);
+      return exchange.failed(error, false);
     }
-    if (isRedirect(response)) {
-      const redirectOrigin = redirectOriginOf(response, url);
-      return fail({
-        ...badResponse(
-          effect,
-          'The server redirected the request. Point the endpoint at the final address.',
-          response.status,
-        ),
-        ...(redirectOrigin === undefined ? {} : { redirectOrigin }),
-      });
-    }
-    try {
-      text = await response.text();
-    } catch (error) {
-      // The status arrived and the body did not: the server had the request, and its answer was lost.
-      return exchangeFailed(error, true);
-    }
-    return readResponse(response, text, call);
+    if (isRedirect(response)) return redirected(effect, response, url);
+    return await readAnswer(exchange, response, call);
   } finally {
-    clearTimeout(timer);
-    call.signal?.removeEventListener('abort', onCallerAbort);
+    exchange.release();
   }
 };
+
+/**
+ * A file transfer's body could not be what the request declared. It errors the request body, so it
+ * reaches the caller as `fetch`'s rejection and is classified like any other failed exchange.
+ */
+class UploadLengthMismatch extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UploadLengthMismatch';
+  }
+}
+
+/**
+ * Stream a file's bytes as the request body.
+ *
+ * One reader owns the caller's body, so the transport, not `fetch`, decides when it is cancelled.
+ * Every chunk pulled restarts the deadline; the end of the body switches it to the wait for the
+ * server's finalization. An answer that arrives before the body has ended wins: the server decided
+ * without the rest, so the rest is cancelled and its length is no longer checked.
+ */
+const upload = async <A>(
+  fetchImpl: FetchLike,
+  endpoint: Endpoint,
+  authorization: string,
+  timeoutMs: number,
+  call: UploadCall<A>,
+): Promise<ClientResult<A>> => {
+  const effect: OperationEffect = 'write';
+  if (call.signal?.aborted === true) {
+    call.body.cancel().catch(() => undefined);
+    return cancelledBeforeSending(effect);
+  }
+
+  const exchange = openExchange(effect, call.signal);
+  const source = call.body.getReader();
+  // Ended, failed or cancelled: there is nothing left to release.
+  let sourceSettled = false;
+  let answered = false;
+  let sent = 0;
+  const releaseSource = (): void => {
+    if (sourceSettled) return;
+    sourceSettled = true;
+    source.cancel().catch(() => undefined);
+  };
+
+  const counted = new ReadableStream<Uint8Array>(
+    {
+      pull: async (controller) => {
+        if (answered) return controller.close();
+        exchange.arm(timeoutMs);
+        let next: ReadableStreamReadResult<Uint8Array>;
+        try {
+          next = await source.read();
+        } catch (error) {
+          sourceSettled = true;
+          return controller.error(error);
+        }
+        if (answered) return controller.close();
+        if (next.done) {
+          sourceSettled = true;
+          if (sent !== call.sizeBytes) {
+            return controller.error(
+              new UploadLengthMismatch(
+                `The file ended after ${sent} of its ${call.sizeBytes} bytes.`,
+              ),
+            );
+          }
+          exchange.arm(UPLOAD_ANSWER_WAIT_MS);
+          return controller.close();
+        }
+        sent += next.value.byteLength;
+        if (sent > call.sizeBytes) {
+          releaseSource();
+          return controller.error(
+            new UploadLengthMismatch(`The file is longer than its ${call.sizeBytes} bytes.`),
+          );
+        }
+        controller.enqueue(next.value);
+      },
+      cancel: () => releaseSource(),
+    },
+    { highWaterMark: 0 },
+  );
+
+  exchange.arm(timeoutMs);
+  try {
+    let response: Response;
+    const url = routeUrl(endpoint, call.route.path);
+    try {
+      response = await fetchImpl(url, {
+        method: call.route.method,
+        headers: {
+          ...call.headers,
+          [AUTHORIZATION_HEADER]: authorization,
+          'content-length': String(call.sizeBytes),
+          accept: 'application/json',
+        },
+        body: counted,
+        // A streamed request body: sent as it is pulled, and the answer may come before it ends.
+        duplex: 'half',
+        redirect: 'manual',
+        credentials: 'omit',
+        signal: exchange.signal,
+      } as RequestInit);
+    } catch (error) {
+      return exchange.failed(error, false);
+    }
+    answered = true;
+    releaseSource();
+    // The answer itself is small JSON; reading it is bounded by the ordinary deadline again.
+    exchange.arm(timeoutMs);
+    if (isRedirect(response)) return redirected(effect, response, url);
+    return await readAnswer(exchange, response, { ...call, effect });
+  } finally {
+    exchange.release();
+    releaseSource();
+  }
+};
+
+/** Never consulted: only a non-`200` download answer is read as JSON. */
+const noJsonSuccess: Decoder<never> = () => {
+  throw new Error('A download success is not read as JSON.');
+};
+
+/**
+ * Ask for a file. A `200` comes back unread, as a `DownloadAnswer`; anything else is read as the JSON
+ * error it should be, exactly as `dispatch` reads it.
+ */
+const download = async (
+  fetchImpl: FetchLike,
+  endpoint: Endpoint,
+  authorization: string,
+  timeoutMs: number,
+  call: DownloadCall,
+): Promise<ClientResult<DownloadAnswer>> => {
+  const effect: OperationEffect = 'read';
+  let payload: string;
+  try {
+    payload = JSON.stringify(call.body);
+  } catch {
+    return fail({
+      kind: 'invalid_request',
+      effect,
+      delivery: 'not_sent',
+      message: 'The request could not be serialized.',
+    });
+  }
+  if (call.signal?.aborted === true) return cancelledBeforeSending(effect);
+
+  const exchange = openExchange(effect, call.signal);
+  exchange.arm(timeoutMs);
+  const url = routeUrl(endpoint, call.route.path);
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      method: call.route.method,
+      headers: {
+        [AUTHORIZATION_HEADER]: authorization,
+        'content-type': 'application/json',
+      },
+      body: payload,
+      redirect: 'manual',
+      credentials: 'omit',
+      signal: exchange.signal,
+    });
+  } catch (error) {
+    const failed = exchange.failed<DownloadAnswer>(error, false);
+    exchange.release();
+    return failed;
+  }
+  if (isRedirect(response) || response.status !== 200) {
+    try {
+      if (isRedirect(response)) {
+        response.body?.cancel().catch(() => undefined);
+        return redirected(effect, response, url);
+      }
+      return await readAnswer(exchange, response, {
+        effect,
+        decode: noJsonSuccess,
+        successStatus: 200,
+      });
+    } finally {
+      exchange.release();
+    }
+  }
+  // From here the deadline runs only while a read is pending.
+  exchange.disarm();
+  return succeed(answerOf(exchange, response, timeoutMs));
+};
+
+const bodyFailure = (
+  kind: ClientFailure['kind'],
+  message: string,
+  extra: Pick<ClientFailure, 'cause' | 'diagnostic'> = {},
+): BodyFailure =>
+  new BodyFailure({ kind, effect: 'read', delivery: 'answered', status: 200, message, ...extra });
+
+/** Why a read of a body that had begun failed: the deadline, the caller, or the connection. */
+const readFailure = (exchange: Exchange, error: unknown): BodyFailure => {
+  if (exchange.timedOut()) {
+    return bodyFailure('timeout', 'The server stopped sending the file.');
+  }
+  if (exchange.callerAborted()) return bodyFailure('cancelled', 'The download was cancelled.');
+  const cause = causeOf(error);
+  const diagnostic = systemErrorOf(error);
+  return bodyFailure('network', 'The connection was lost while the file was downloading.', {
+    ...(cause === undefined ? {} : { cause }),
+    ...(diagnostic === undefined ? {} : { diagnostic }),
+  });
+};
+
+/**
+ * A `200` whose body is owned by one reader, with no transform in between: a transform would pass
+ * the raw upstream error through rather than a `BodyFailure`.
+ *
+ * Release runs once, on whichever terminal path comes first: a clean end, a failure, the consumer's
+ * cancel, or `discard`. It clears the deadline, stops listening to the caller, and cancels the
+ * upstream unless it ended cleanly. A cancel that rejects is swallowed, so release never replaces the
+ * outcome it follows.
+ */
+const answerOf = (exchange: Exchange, response: Response, timeoutMs: number): DownloadAnswer => {
+  const upstream = response.body;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let upstreamEnded = false;
+  let released: Promise<void> | undefined;
+  const release = (): Promise<void> => {
+    if (released !== undefined) return released;
+    exchange.release();
+    const target = reader ?? upstream;
+    released =
+      upstreamEnded || target === null
+        ? Promise.resolve()
+        : target.cancel().then(
+            () => undefined,
+            () => undefined,
+          );
+    return released;
+  };
+
+  const body = (sizeBytes: number): ReadableStream<Uint8Array> => {
+    reader = upstream?.getReader();
+    let received = 0;
+    const failWith = (
+      controller: ReadableStreamDefaultController<Uint8Array>,
+      failure: BodyFailure,
+    ): void => {
+      void release();
+      controller.error(failure);
+    };
+    return new ReadableStream<Uint8Array>(
+      {
+        pull: async (controller) => {
+          if (reader === undefined) {
+            upstreamEnded = true;
+            if (sizeBytes === 0) {
+              void release();
+              return controller.close();
+            }
+            return failWith(controller, lengthFailure(0, sizeBytes));
+          }
+          exchange.arm(timeoutMs);
+          let next: ReadableStreamReadResult<Uint8Array>;
+          try {
+            next = await reader.read();
+          } catch (error) {
+            exchange.disarm();
+            if (released !== undefined) return;
+            return failWith(controller, readFailure(exchange, error));
+          }
+          exchange.disarm();
+          // The consumer cancelled while this read was pending; the stream is already closed.
+          if (released !== undefined) return;
+          if (next.done) {
+            upstreamEnded = true;
+            if (received !== sizeBytes) {
+              return failWith(controller, lengthFailure(received, sizeBytes));
+            }
+            void release();
+            return controller.close();
+          }
+          received += next.value.byteLength;
+          if (received > sizeBytes) return failWith(controller, lengthFailure(received, sizeBytes));
+          controller.enqueue(next.value);
+        },
+        cancel: () => release(),
+      },
+      { highWaterMark: 0 },
+    );
+  };
+
+  return { headers: response.headers, body, discard: release };
+};
+
+const lengthFailure = (received: number, declared: number): BodyFailure =>
+  bodyFailure(
+    'bad_response',
+    received > declared
+      ? `The server sent more than the ${declared} bytes it declared for the file.`
+      : `The server's answer ended after ${received} of the ${declared} bytes it declared for the file.`,
+  );
 
 /** `redirect: 'manual'` can surface a redirect as an opaque response with status 0. */
 const isRedirect = (response: Response): boolean =>
@@ -438,7 +862,7 @@ const parseJson = (text: string): { readonly value: unknown } | undefined => {
 const readResponse = <A>(
   response: Response,
   text: string,
-  call: OperationCall<A>,
+  call: Pick<OperationCall<A>, 'effect' | 'decode' | 'successStatus'>,
 ): ClientResult<A> => {
   const { status } = response;
   const parsed = parseJson(text);

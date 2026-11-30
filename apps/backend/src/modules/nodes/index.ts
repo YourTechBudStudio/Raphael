@@ -4,6 +4,14 @@
  */
 
 export { archiveNode, restoreNode } from './archive.ts';
+export {
+  COLLECTION_BATCH,
+  COLLECTION_INTERVAL,
+  collectUnlinkedFiles,
+  runCollection,
+  type CollectionReport,
+  type DeferredRow,
+} from './collection.ts';
 export { createNode } from './create.ts';
 export { addFavorite, listFavorites, removeFavorite } from './favorites.ts';
 export { getNode } from './get.ts';
@@ -12,8 +20,12 @@ export { listNodes } from './list.ts';
 export { moveNode } from './move.ts';
 export { searchNodes } from './search.ts';
 export { updateNode } from './update.ts';
+export { uploadFile } from './upload.ts';
+export { openFile } from './download.ts';
 
 export {
+  FileMissing,
+  FileStorageUnavailable,
   InternalFailure,
   InvalidInput,
   InvalidParent,
@@ -22,6 +34,7 @@ export {
   RevisionConflict,
   SlugConflict,
   UnsupportedContent,
+  UploadUnavailable,
   toPublicError,
   type InvalidInputReason,
   type NodeError,

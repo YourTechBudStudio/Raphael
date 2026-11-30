@@ -1,0 +1,6 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+--force replaces a file; --output - writes to standard output.
+hint: Run "raphael file get --help" for usage.

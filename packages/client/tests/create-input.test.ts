@@ -10,7 +10,7 @@ import type { CreateRequestInput } from '@raphael/contracts/nodes';
 type Assert<T extends true> = T;
 
 type Container = Extract<CreateRequestInput, { readonly type: 'area' | 'project' }>;
-type Note = Extract<CreateRequestInput, { readonly type: 'resource' }>;
+type Note = Extract<CreateRequestInput, { readonly type: 'resource'; readonly kind: 'note' }>;
 
 type Optional<T, K extends keyof T> = object extends Pick<T, K> ? true : false;
 

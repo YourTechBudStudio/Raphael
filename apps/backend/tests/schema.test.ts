@@ -73,7 +73,8 @@ describe('parentage', () => {
     );
   });
 
-  test('resources hold no children', () => {
+  test('a resource holds only files, and only a note can hold one', () => {
+    // A note under a note: the row-local rule refuses any non-file child of a resource.
     rejects(
       () =>
         insertNode(db, {
@@ -84,6 +85,32 @@ describe('parentage', () => {
         }),
       /nodes_allowed_parentage/,
     );
+    // A file under a note is the one resource-held child.
+    insertNode(db, {
+      type: 'resource',
+      kind: 'file',
+      parentId: resource,
+      parentType: 'resource',
+      slug: 'held.pdf',
+    });
+    const held = one<{ id: number }>(db, 'SELECT id FROM nodes WHERE slug = ?', 'held.pdf').id;
+    // A note under a file is refused by the same rule.
+    rejects(
+      () =>
+        insertNode(db, { type: 'resource', parentId: held, parentType: 'resource', slug: 'bad' }),
+      /nodes_allowed_parentage/,
+    );
+    // That the parent is a note and not a file is not row-local, so core enforces it (`canPlace`);
+    // storage alone accepts a file under a file.
+    insertNode(db, {
+      type: 'resource',
+      kind: 'file',
+      parentId: held,
+      parentType: 'resource',
+      slug: 'core-refuses-this',
+    });
+    db.prepare('DELETE FROM nodes WHERE slug = ?').run('core-refuses-this');
+    db.prepare('DELETE FROM nodes WHERE slug = ?').run('held.pdf');
   });
 
   test('a parent_type that misstates the parent is refused by the composite foreign key', () => {
@@ -693,6 +720,10 @@ describe('the migrated schema, stated explicitly', () => {
         `SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name`,
       ).map((o) => `${o.type}:${o.name}`);
       assert.deepEqual(objects, [
+        // The upload rows' unique node link, unique storage key, and the sweep's partial age index.
+        'index:files_node_unique',
+        'index:files_storage_key_unique',
+        'index:files_unlinked_age',
         'index:nodes_id_type',
         'index:nodes_root_slug',
         'index:nodes_sibling_slug',
@@ -703,6 +734,8 @@ describe('the migrated schema, stated explicitly', () => {
         // Favorites, one row per favorited node. Its primary key is the only index it needs, and it
         // adds nothing to `nodes`.
         'table:favorites',
+        // Upload rows: where a file's bytes are stored and what they are.
+        'table:files',
         'table:nodes',
         // One virtual table and the four shadow tables FTS5 creates to back it. They are the storage
         // an external-content index needs and are not addressed directly by anything we write.
@@ -747,6 +780,16 @@ describe('the migrated schema, stated explicitly', () => {
         'nodes_title_present',
         'nodes_type_supported',
         'nodes_updated_at_safe',
+      ]);
+      assert.deepEqual(named('files'), [
+        'files_created_at_safe',
+        'files_file_name_present',
+        'files_id_safe',
+        'files_link_or_mark',
+        'files_marked_at_safe',
+        'files_media_type_present',
+        'files_size_safe',
+        'files_storage_key_shape',
       ]);
       assert.deepEqual(named('archive_causes'), [
         'archive_causes_created_at_safe',
@@ -807,5 +850,75 @@ describe('the migrated schema, stated explicitly', () => {
         ],
       );
     });
+  });
+});
+
+describe('upload rows', () => {
+  const key = (n: number) => n.toString(16).padStart(32, '0');
+  const record = (values: {
+    storageKey: string;
+    nodeId?: number | null;
+    markedAt?: number | null;
+  }) =>
+    db
+      .prepare(
+        `INSERT INTO files (node_id, storage_key, file_name, media_type, size_bytes, created_at, marked_at)
+         VALUES (?, ?, 'a.pdf', 'application/pdf', 3, 1700000000000, ?)`,
+      )
+      .run(values.nodeId ?? null, values.storageKey, values.markedAt ?? null);
+
+  test('a row links at most one node, and a node holds at most one row', () => {
+    insertNode(db, {
+      type: 'resource',
+      kind: 'file',
+      parentId: WORK,
+      parentType: 'area',
+      slug: 'f.pdf',
+    });
+    const file = one<{ id: number }>(db, 'SELECT id FROM nodes WHERE slug = ?', 'f.pdf').id;
+    record({ storageKey: key(1), nodeId: file });
+    rejects(
+      () => record({ storageKey: key(2), nodeId: file }),
+      /UNIQUE constraint failed: files.node_id/,
+    );
+    rejects(() => record({ storageKey: key(1) }), /UNIQUE constraint failed: files.storage_key/);
+    // A linked node cannot be deleted out from under its row.
+    rejects(
+      () => db.prepare('DELETE FROM nodes WHERE id = ?').run(file),
+      /FOREIGN KEY constraint failed/,
+    );
+    rejects(() => record({ storageKey: key(3), nodeId: 999_999 }), /FOREIGN KEY constraint failed/);
+  });
+
+  test('a linked row is never marked, and a marked row is never linked', () => {
+    record({ storageKey: key(4), markedAt: 1_700_000_000_001 });
+    rejects(
+      () => db.prepare('UPDATE files SET node_id = ? WHERE storage_key = ?').run(WORK, key(4)),
+      /files_link_or_mark/,
+    );
+  });
+
+  test('stored facts are bounded', () => {
+    rejects(() => record({ storageKey: 'not-hex' }), /files_storage_key_shape/);
+    rejects(
+      () =>
+        db
+          .prepare(
+            `INSERT INTO files (storage_key, file_name, media_type, size_bytes, created_at)
+             VALUES (?, 'a', 'b/c', -1, 0)`,
+          )
+          .run(key(5)),
+      /files_size_safe/,
+    );
+    rejects(
+      () =>
+        db
+          .prepare(
+            `INSERT INTO files (storage_key, file_name, media_type, size_bytes, created_at)
+             VALUES (?, '', 'b/c', 0, 0)`,
+          )
+          .run(key(6)),
+      /files_file_name_present/,
+    );
   });
 });

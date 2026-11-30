@@ -1,0 +1,7 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+"file" is not something Raphael can create. Give area, project or resource.note.
+The change was not sent.
+hint: Use "raphael file add <parent> <file>".

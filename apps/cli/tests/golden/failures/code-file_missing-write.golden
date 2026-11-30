@@ -1,0 +1,8 @@
+==== exit ====
+3
+==== stdout ====
+==== stderr ====
+/work exists, but its bytes are not in the server's current storage.
+Nothing was changed.
+hint: Check the server's storage configuration: it may have changed since the file was stored.
+code: file_missing (404)

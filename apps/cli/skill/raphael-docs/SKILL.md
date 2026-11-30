@@ -5,7 +5,7 @@ description: Work in the user's Raphael second brain through the raphael CLI. Ca
 
 # Raphael
 
-Raphael is the user's second brain: areas for ongoing responsibilities, projects for bounded outcomes, and notes holding the content that serves them. You reach it through the `raphael` CLI. Read only the reference the action needs; links are relative to this file.
+Raphael is the user's second brain: areas for ongoing responsibilities, projects for bounded outcomes, notes holding the content that serves them, and files kept in an area, project or note. You reach it through the `raphael` CLI. Read only the reference the action needs; links are relative to this file.
 
 `raphael help <command>` and `raphael help <topic>` are the contract for flags, limits, output and exit codes, and they win when this skill disagrees with them. The user's instructions win over this skill's conventions. Pass `--json` whenever you parse a result.
 
@@ -18,5 +18,6 @@ Before filing or reorganizing anything, look at the user's existing structure (`
 | Look up context before answering, planning or doing work                            | [Find](references/find.md)         |
 | Edit a body, title, description, tags, slug or project state                        | [Change](references/change.md)     |
 | Move, archive or restore items; finish a project; favorites                         | [Organize](references/organize.md) |
+| Keep, attach, read or replace a file                                                | [Files](references/files.md)       |
 | A command failed, or a write's outcome is unclear                                   | [Recover](references/recover.md)   |
 | Choosing a home is still unclear, or the user asks to distill or act on their notes | [Method](references/method.md)     |

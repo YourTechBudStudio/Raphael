@@ -1,0 +1,6 @@
+==== exit ====
+5
+==== stdout ====
+==== stderr ====
+The files directory "<tmp>/linked/files" is a symbolic link. Raphael does not store files through a link.
+hint: Replace the link with a directory of your own, moving its files into it, or move the database with --database or database.path.

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
 
 import { CONNECTION_ROUTES, PROTOCOL_VERSION } from '@raphael/contracts/connection';
-import { NODE_ROUTES } from '@raphael/contracts/nodes';
+import { FILE_ROUTES, NODE_ROUTES, encodeContentDisposition } from '@raphael/contracts/nodes';
 
 import { version } from '../src/distribution.ts';
 import { REMOTE_COMMAND_NAMES } from '../src/main.ts';
@@ -81,8 +84,35 @@ const ANSWERS: Readonly<Record<string, unknown>> = {
   ]),
 };
 
+/** The bytes the stub serves for every download. */
+const FILE_BYTES = Buffer.from('file bytes\n');
+
+/** A local file to add, and a place to save downloads, removed afterwards. */
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'raphael-streams-')));
+const LOCAL_FILE = join(scratch, 'notes.txt');
+writeFileSync(LOCAL_FILE, 'local bytes\n');
+after(() => rmSync(scratch, { recursive: true, force: true }));
+
 const answer = (request: StubRequest): Response => {
   const path = new URL(request.url).pathname;
+  if (path === FILE_ROUTES.download.path) {
+    return new Response(FILE_BYTES, {
+      status: 200,
+      headers: {
+        'content-type': 'text/plain',
+        'content-disposition': encodeContentDisposition('notes.txt'),
+        'content-length': String(FILE_BYTES.length),
+      },
+    });
+  }
+  if (path === FILE_ROUTES.upload.path) {
+    return new Response(
+      JSON.stringify({
+        upload: { id: 41, fileName: 'notes.txt', mediaType: 'text/plain', sizeBytes: 12 },
+      }),
+      { status: 201, headers: { 'content-type': 'application/json' } },
+    );
+  }
   const body = ANSWERS[path];
   if (body === undefined) throw new Error(`No canned answer for ${path}`);
   return new Response(JSON.stringify(body), {
@@ -105,8 +135,14 @@ const INVOCATIONS: Readonly<Record<(typeof REMOTE_COMMAND_NAMES)[number], readon
   path: ['path', '--id', '7'],
   list: ['list', '/work'],
   search: ['search', '/work', '-q', 'item'],
+  'file add': ['file', 'add', '/work/item-7', LOCAL_FILE],
+  // Saved to a file: stdout carries only a --json document, and the status goes to stderr.
+  'file get': ['file', 'get', '--id', '9', '--output', join(scratch, 'saved.txt'), '--force'],
   status: ['status'],
 };
+
+/** Commands whose result for a person is a status line on stderr, with stdout left empty. */
+const SAVES = new Set(['file get']);
 
 /** Commands whose human output is a page of rows. */
 const PAGES = new Set(['list', 'search', 'favorites']);
@@ -132,9 +168,14 @@ describe('stdout on success', () => {
       assert.equal(document.command, command);
     });
 
-    it(`${command} prints ${PAGES.has(command) ? 'only rows' : 'its result'} on stdout`, async () => {
+    it(`${command} prints ${PAGES.has(command) ? 'only rows' : SAVES.has(command) ? 'nothing' : 'its result'} on stdout`, async () => {
       const ran = await succeed(argv);
       assert.equal(ran.code, 0, ran.stderr);
+      if (SAVES.has(command)) {
+        assert.equal(ran.stdout, '');
+        assert.match(ran.stderr, /^Saved .+ \(11 bytes\)\.\n$/u);
+        return;
+      }
       assert.notEqual(ran.stdout, '');
       if (PAGES.has(command)) {
         for (const line of ran.stdout.trimEnd().split('\n')) assert.match(line, ROW);
@@ -144,6 +185,15 @@ describe('stdout on success', () => {
       }
     });
   }
+
+  it('file get --output - sends only the bytes through the byte sink, and its status to stderr', async () => {
+    const ran = await succeed(['file', 'get', '--id', '9', '--output', '-']);
+    assert.equal(ran.code, 0, ran.stderr);
+    assert.equal(ran.stdout, '', 'no text on stdout');
+    assert.deepEqual(ran.bytes, FILE_BYTES);
+    assert.equal(ran.stderr, 'Wrote 11 bytes to standard output.\n');
+    assert.deepEqual(readFileSync(join(scratch, 'saved.txt')), FILE_BYTES);
+  });
 
   it('prints an empty page as nothing on stdout', async () => {
     const empty = stubServer(

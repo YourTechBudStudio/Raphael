@@ -1,0 +1,9 @@
+==== exit ====
+6
+==== stdout ====
+==== stderr ====
+The server's file storage failed, so nothing was stored. This happened while uploading b.pdf; any upload that reached the server stays unlinked and is removed automatically.
+The change was not sent.
+Not linked by this command: upload 41 (a.pdf). To retry without uploading again, use --attach-upload 41 in place of --attach. An upload is removed once it has stayed unlinked for 24 hours after it was uploaded.
+hint: Run the command again in a moment; trying again is safe.
+code: file_storage_unavailable (503)

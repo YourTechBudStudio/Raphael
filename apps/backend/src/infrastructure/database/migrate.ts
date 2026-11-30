@@ -94,6 +94,11 @@ export const migrateToLatest = (db: Database.Database, folder = migrationsFolder
       );
     }
   }
+  // Enforcement is suspended for the whole migration call, because a rebuild of a referenced table
+  // (as `0002` rebuilds `nodes`) cannot commit with it on, and it can only be changed outside a
+  // transaction, which Drizzle's migrator always opens. A migration that can disturb references
+  // checks them itself. The connection is exclusive, so nothing else writes meanwhile.
+  db.pragma('foreign_keys = OFF');
   try {
     drizzleMigrate(drizzle(db), { migrationsFolder: folder });
   } catch (error) {
@@ -105,5 +110,7 @@ export const migrateToLatest = (db: Database.Database, folder = migrationsFolder
       `the database at "${db.name}" could not be migrated${reason === '' ? '' : `: ${reason}`}`,
       { cause: error },
     );
+  } finally {
+    db.pragma('foreign_keys = ON');
   }
 };

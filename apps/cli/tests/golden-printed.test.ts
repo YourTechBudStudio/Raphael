@@ -46,11 +46,13 @@ const summary = (id: number, path: string, extra: Item = {}): Item => ({
 const note = (id: number, path: string, extra: Item = {}): Item =>
   summary(id, path, { type: 'resource', kind: 'note', ...extra });
 
+/** A note's entity carries the files it holds; these fixtures hold none unless they say so. */
 const entity = (item: Item, extra: Item = {}): Item => ({
   ...item,
   body: { format: 'markdown', value: '# Heading\n\nSome text.' },
   metadata: {},
   archiveCauses: [],
+  ...(item['kind'] === 'note' ? { attachments: [] } : {}),
   ...extra,
 });
 
@@ -470,6 +472,48 @@ describe('get', () => {
         ),
       },
     });
+  });
+});
+
+describe('get of a note and of a file', () => {
+  const GET = NODE_ROUTES.get.path;
+  const file = (id: number, path: string, extra: Item = {}): Item =>
+    summary(id, path, {
+      type: 'resource',
+      kind: 'file',
+      parentId: 305,
+      title: 'spec.pdf',
+      file: { fileName: 'spec.pdf', mediaType: 'application/pdf', sizeBytes: 2048 },
+      ...extra,
+    });
+  const held = file(306, '/work/platform/raphael/output-contract/spec.pdf');
+  const noteAnswer = {
+    [GET]: {
+      entity: entity(note(305, '/work/platform/raphael/output-contract', { parentId: 12 }), {
+        attachments: [held],
+      }),
+    },
+  };
+  const fileAnswer = {
+    [GET]: { entity: entity(held, { body: { format: 'markdown', value: '' } }) },
+  };
+
+  // Text output shows neither the attachments nor the descriptor yet; JSON carries both through.
+  it("passes a note's attachments through --json, and prints the note as before", async () => {
+    const json = await pinned(
+      'get-note-attachments-json',
+      ['get', '--id', '305', '--json'],
+      noteAnswer,
+    );
+    assert.deepEqual(JSON.parse(json.stdout).entity.attachments, [held]);
+    await pinned('get-note-attachments', ['get', '--id', '305'], noteAnswer);
+  });
+
+  it("passes a file's descriptor through --json, and prints the file as any item", async () => {
+    const json = await pinned('get-file-json', ['get', '--id', '306', '--json'], fileAnswer);
+    assert.deepEqual(JSON.parse(json.stdout).entity.file, held['file']);
+    assert.equal('attachments' in JSON.parse(json.stdout).entity, false);
+    await pinned('get-file', ['get', '--id', '306'], fileAnswer);
   });
 });
 

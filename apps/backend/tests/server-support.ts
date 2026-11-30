@@ -1,11 +1,18 @@
+import {
+  request as httpRequest,
+  type Agent,
+  type ClientRequest,
+  type IncomingHttpHeaders,
+} from 'node:http';
 import { connect } from 'node:net';
 
+import { FILE_ROUTES, encodeContentDisposition } from '@raphael/contracts/nodes';
 import { Effect, Exit, Scope } from 'effect';
 
 import { ApiCredential } from '../src/infrastructure/config/credential.ts';
 import type { BackendOptions } from '../src/infrastructure/config/options.ts';
 import { recordingLogger } from '../src/infrastructure/http/log.ts';
-import { serve, type RunningServer } from '../src/server.ts';
+import { serve, type RunningServer, type ServeConfiguration } from '../src/server.ts';
 import { tempDatabase, type TempDatabase } from './support.ts';
 
 /**
@@ -36,6 +43,7 @@ export const testOptions = (
 ): BackendOptions => ({
   server: { host: '127.0.0.1', port: overrides?.port ?? 0 },
   database: { databasePath },
+  storage: { backend: 'disk' },
 });
 
 export interface WithServerOptions {
@@ -43,6 +51,11 @@ export interface WithServerOptions {
   readonly key?: string;
   /** Seed the database before the server opens it. Ownership is exclusive, so it cannot be done after. */
   readonly seed?: (databasePath: string) => void;
+  /** Test knobs passed straight to `serve`: timers, and a storage double. */
+  readonly serve?: Pick<
+    ServeConfiguration,
+    'drainMs' | 'finalizeWindowMs' | 'socketTimeoutMs' | 'keepAliveTimeoutMs' | 'storageLayer'
+  >;
 }
 
 export const withServer = async <T>(
@@ -66,6 +79,7 @@ export const withServer = async <T>(
           credential: ApiCredential.fromKey(key),
           release: '0.0.0-test',
           logger,
+          ...options.serve,
         }),
         scope,
       ),
@@ -138,3 +152,120 @@ export const envelope = (payload: unknown): { code: string; message: string } =>
     throw new Error(`expected an error envelope, got ${JSON.stringify(payload)}`);
   return error as { code: string; message: string };
 };
+
+/** The upload request headers a first-party client sends for `fileName`. */
+export const uploadHeaders = (
+  server: Pick<TestServer, 'key'>,
+  fileName: string,
+  sizeBytes: number,
+  extra: Record<string, string> = {},
+): Record<string, string> => ({
+  authorization: `Bearer ${server.key}`,
+  'content-type': 'application/octet-stream',
+  'content-disposition': encodeContentDisposition(fileName),
+  'content-length': String(sizeBytes),
+  ...extra,
+});
+
+/** An answered exchange, read in full. */
+export interface Answer {
+  readonly status: number;
+  readonly headers: IncomingHttpHeaders;
+  readonly body: Buffer;
+  readonly json: unknown;
+}
+
+/**
+ * An upload whose body the test sends by hand, over `node:http`, so it decides when bytes go out,
+ * whether the body ends, and when the connection goes away. `answer` settles with the response, or
+ * rejects when the connection failed first; it never waits for the body to be sent.
+ */
+export interface OpenUpload {
+  readonly request: ClientRequest;
+  readonly answer: Promise<Answer>;
+  /** Settles when the request's socket closed. */
+  readonly closed: Promise<void>;
+}
+
+export const openRequest = (
+  server: Pick<TestServer, 'host' | 'port'>,
+  path: string,
+  headers: Record<string, string>,
+  agent?: Agent,
+): OpenUpload => {
+  const request = httpRequest({
+    host: server.host,
+    port: server.port,
+    path,
+    method: 'POST',
+    headers,
+    ...(agent === undefined ? { agent: false } : { agent }),
+  });
+  let markClosed: () => void = () => {};
+  const closed = new Promise<void>((resolve) => {
+    markClosed = resolve;
+  });
+  request.once('socket', (socket) => socket.once('close', () => markClosed()));
+  const answer = new Promise<Answer>((resolve, reject) => {
+    request.once('error', reject);
+    request.once('response', (response) => {
+      const chunks: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => chunks.push(chunk));
+      response.once('error', reject);
+      response.once('aborted', () => reject(new Error('the response was truncated')));
+      response.once('end', () => {
+        if (!response.complete) {
+          reject(new Error('the response was truncated'));
+          return;
+        }
+        const body = Buffer.concat(chunks);
+        let json: unknown;
+        try {
+          json = body.length === 0 ? undefined : JSON.parse(body.toString('utf8'));
+        } catch {
+          json = undefined;
+        }
+        resolve({ status: response.statusCode ?? 0, headers: response.headers, body, json });
+      });
+    });
+  });
+  // A test that only watches the connection must not leave a rejection unhandled.
+  answer.catch(() => undefined);
+  return { request, answer, closed };
+};
+
+/** Uploads `bytes` whole, over `node:http`. */
+export const upload = (
+  server: Pick<TestServer, 'host' | 'port' | 'key'>,
+  fileName: string,
+  bytes: Buffer,
+  extra: Record<string, string> = {},
+): Promise<Answer> => {
+  const open = openRequest(
+    server,
+    FILE_ROUTES.upload.path,
+    uploadHeaders(server, fileName, bytes.length, extra),
+  );
+  open.request.end(bytes);
+  return open.answer;
+};
+
+/** Downloads a file, over `node:http`. A truncated body rejects. */
+export const download = (
+  server: Pick<TestServer, 'host' | 'port' | 'key'>,
+  target: unknown,
+): Promise<Answer> => {
+  const body = JSON.stringify({ target });
+  const open = openRequest(server, FILE_ROUTES.download.path, {
+    authorization: `Bearer ${server.key}`,
+    'content-type': 'application/json',
+    'content-length': String(Buffer.byteLength(body)),
+  });
+  open.request.end(body);
+  return open.answer;
+};
+
+export const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });

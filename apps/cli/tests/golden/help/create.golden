@@ -16,6 +16,14 @@ line break starts a new line; a soft line break reads as a space. With no such
 line, the description's first line that is not blank is used. Either is trimmed
 and cut at 200 characters. Metadata is set once, at create.
 
+A note can take files: --attach uploads each one first, then the note and all
+its files are created together, or none of them is. A note created with files
+and no title from --title, the body or the description is named after its slug.
+
+When a create with --attach is refused, the uploads it stored are reported; pass
+them with --attach-upload to retry without uploading again. To place a file in
+an area or project, use `raphael file add`.
+
 Rules:
   See `raphael help addressing` for containment and slug rules. A taken slug,
     including one reserved by an archived item, is refused.
@@ -50,6 +58,11 @@ Options:
       --strict
           Refuse a Markdown body with constructs Raphael cannot store as
           written. See `raphael help content`.
+      --attach <file>
+          Upload a local file and place it in the new note. Repeatable.
+      --attach-upload <id>
+          Place an upload a failed attempt reported, without uploading it again.
+          Repeatable.
       --return-format <format>
           Returned body: markdown or tiptap. Requires --json. Default: markdown.
       --json
@@ -62,10 +75,12 @@ Examples:
   raphael create project /work/raphael --title Raphael
   raphael create resource.note /work/raphael/api-design --body '# API design'
   raphael create resource.note --parent-id 42 --slug review --title Review --tag reviewed
+  raphael create resource.note /work/raphael/spec --attach ./spec.pdf
 
 Prints:
-  The created item with its id, path and revision. A warning on stderr names
-  Markdown not stored as written. JSON carries `entity`.
+  The created item with its id, path and revision, and how many files it holds
+  when it has any. A warning on stderr names Markdown not stored as written.
+  JSON carries `entity`.
 
 Next: raphael list / -r
 

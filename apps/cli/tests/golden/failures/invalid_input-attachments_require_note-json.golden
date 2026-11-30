@@ -1,0 +1,5 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+{"ok":false,"command":"update","error":{"code":"invalid_input","category":"usage","message":"Only a note can have attachments.","hint":"Run \"raphael update --help\" for usage.","exitCode":2,"status":400,"target":{"path":"/work"},"applied":false,"retryable":false,"serverMessage":"The server's sentence for invalid_input.","details":{"reason":"attachments_require_note"},"connection":{"endpoint":"http://raphael.invalid","source":"saved_login","configFile":"/stub/raphael/config.json"}}}

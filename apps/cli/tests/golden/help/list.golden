@@ -19,10 +19,10 @@ Rules:
   --order-by accepts slug, updatedAt, id with asc or desc; for example
     `--order-by updatedAt:desc`.
   --filter accepts a JSON object with keys type, kind, tags. Allowed type
-    values: area, project, resource. Allowed kind values: note. Each value is a
-    scalar or {"$in":[...]}; sibling keys are ANDed. Tags match at least one
-    supplied tag, with exact case after trimming and NFC normalization. A kind
-    does not imply a type.
+    values: area, project, resource. Allowed kind values: note, file. Each value
+    is a scalar or {"$in":[...]}; sibling keys are ANDed. Tags match at least
+    one supplied tag, with exact case after trimming and NFC normalization. A
+    kind does not imply a type.
 
 Options:
       --id <id>

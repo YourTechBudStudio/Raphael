@@ -133,3 +133,32 @@ test('the connection entry point decodes verification', async () => {
     true,
   );
 });
+
+test('the nodes entry point publishes the file vocabulary', async () => {
+  const contracts = await import('@raphael/contracts');
+  const nodes = await import('@raphael/contracts/nodes');
+  assert.equal(nodes.FILE_ROUTES.upload.path, '/api/files/upload');
+  assert.equal(nodes.FILE_ROUTES.download.path, '/api/files/get');
+  assert.equal(
+    nodes.canPlace({ type: 'resource', kind: 'note' }, { type: 'resource', kind: 'file' }),
+    true,
+  );
+  assert.equal(nodes.safeFileName('../x'), '_x');
+  assert.equal(
+    Either.isRight(
+      nodes.decodeCreateRequest({ type: 'resource', kind: 'file', parent: { id: 1 }, upload: 2 }),
+    ),
+    true,
+  );
+  assert.equal(Either.isRight(nodes.decodeDownloadRequest({ target: { id: 3 } })), true);
+  assert.equal(
+    Either.isRight(
+      nodes.decodeUploadResponse({
+        upload: { id: 4, fileName: 'a.pdf', mediaType: 'application/pdf', sizeBytes: 0 },
+      }),
+    ),
+    true,
+  );
+  assert.equal(contracts.API_ERROR_STATUS.upload_unavailable, 409);
+  assert.equal(typeof contracts.UNLINKED_UPLOAD_RETENTION_MS, 'number');
+});

@@ -69,6 +69,18 @@ export const CLI_ERROR_CODES = {
     meaning:
       'SIGINT or SIGTERM stopped the command. After a write was sent, applied is null: read before retrying.',
   },
+  output_exists: {
+    source: 'command',
+    exits: [EXIT_USAGE],
+    meaning:
+      'file get would replace an existing file without --force. Nothing was written; the existing file is unchanged.',
+  },
+  output_failed: {
+    source: 'command',
+    exits: [EXIT_FAILURE],
+    meaning:
+      'file get could not write the downloaded file, or its standard output failed. No partial file is left at the destination.',
+  },
   invalid_request: {
     source: 'command',
     exits: [EXIT_USAGE],
@@ -281,6 +293,18 @@ export const CLI_ERROR_CODES = {
     meaning:
       'The database could not be opened or created. Exit 1 when the cause is not a setting, such as a broken installation, otherwise 5.',
   },
+  storage_unusable: {
+    source: 'server serve',
+    exits: [EXIT_FAILURE, EXIT_NOT_CONFIGURED],
+    meaning:
+      'The file store could not be opened: for disk, its files directory beside the database could not be created or is not private to this user. Exit 1 when the cause is not a setting, otherwise 5.',
+  },
+  storage_credentials_missing: {
+    source: 'server serve',
+    exits: [EXIT_NOT_CONFIGURED],
+    meaning:
+      'storage.backend is s3 and RAPHAEL_S3_ACCESS_KEY_ID or RAPHAEL_S3_SECRET_ACCESS_KEY is missing or empty.',
+  },
   start_failed: {
     source: 'server serve',
     exits: [EXIT_FAILURE],
@@ -355,6 +379,11 @@ export const SERVER_CODE_MEANINGS: Readonly<Record<ApiErrorCode, string>> = {
   unsupported_content:
     'The body has an element, style, attribute or link that the server does not store.',
   storage_busy: "The server's database was busy and nothing was applied; trying again may work.",
+  upload_unavailable:
+    'An upload named in the request does not exist, is already attached, or has expired.',
+  file_missing: "The file exists, but its bytes are not in the server's current storage.",
+  file_storage_unavailable:
+    "The server's file storage failed and nothing was changed; trying again may work.",
   internal_error:
     'The server failed for a reason of its own; after a write, the change may or may not have been applied.',
 };

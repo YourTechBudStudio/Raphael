@@ -1,0 +1,6 @@
+==== exit ====
+5
+==== stdout ====
+==== stderr ====
+The files directory "<tmp>/data/files" could not be created (EEXIST).
+hint: Make that path a directory you can write, or move the database with --database or database.path.

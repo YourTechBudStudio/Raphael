@@ -14,6 +14,8 @@ import {
   runNodes,
   withMigrated,
   withDerivedSlug,
+  makeFile,
+  makeNote,
 } from './support.ts';
 
 const createNode = (request: unknown) => createNodeRaw(withDerivedSlug(request));
@@ -228,5 +230,74 @@ test('get reports archived status and its causes, nearest origin first', () => {
     ).entity;
     assert.equal(byPath.archived, true);
     assert.equal(byPath.revision, apollo.revision);
+  });
+});
+
+const get = (connection: Parameters<typeof runNodes>[0], request: unknown) =>
+  expectRight(runNodes(connection, getNode(request))).entity;
+
+test('a file reads with its descriptor and no attachments, from the row its upload links', () => {
+  withMigrated('read-file', (connection) => {
+    const file = makeFile(connection, { path: '/work' }, 'Budget 2026.xlsx');
+    const entity = get(connection, { target: { path: '/work/budget-2026.xlsx' } });
+    assert.equal(entity.id, file.id);
+    assert.equal(entity.kind, 'file');
+    assert.deepEqual(entity.file, {
+      fileName: 'Budget 2026.xlsx',
+      mediaType: 'application/octet-stream',
+      sizeBytes: 0,
+    });
+    assert.equal('attachments' in entity, false);
+    assert.equal('attachments' in get(connection, { target: { path: '/work' } }), false);
+  });
+});
+
+test('a note reads with the files it holds, in id order, and none when it holds none', () => {
+  withMigrated('read-note-attachments', (connection) => {
+    const empty = makeNote(connection, { path: '/work' }, 'Empty');
+    assert.deepEqual(get(connection, { target: { id: empty.id } }).attachments, []);
+
+    const note = makeNote(connection, { path: '/work' }, 'Spec', ['b.pdf', 'a.pdf', 'c.pdf']);
+    const entity = get(connection, { target: { id: note.id }, includePaths: true });
+    assert.deepEqual(
+      entity.attachments?.map((file) => [file.slug, file.path, file.archived, file.file?.fileName]),
+      [
+        ['b.pdf', '/work/spec/b.pdf', false, 'b.pdf'],
+        ['a.pdf', '/work/spec/a.pdf', false, 'a.pdf'],
+        ['c.pdf', '/work/spec/c.pdf', false, 'c.pdf'],
+      ],
+    );
+    const ids = entity.attachments!.map((file) => file.id);
+    assert.deepEqual(
+      ids,
+      [...ids].sort((x, y) => x - y),
+    );
+    // Without paths, no entry carries one.
+    assert.ok(
+      get(connection, { target: { id: note.id } }).attachments!.every((file) => !('path' in file)),
+    );
+  });
+});
+
+test("a file with its own cause leaves the note's attachments; one archived through the note stays", () => {
+  withMigrated('read-note-attachments-archived', (connection) => {
+    const note = makeNote(connection, { path: '/work' }, 'Spec', ['a.pdf', 'b.pdf']);
+    const [kept, removed] = note.attachments!;
+    const archive = connection.db.prepare(
+      `INSERT INTO archive_causes (node_id, owner, reason, created_at) VALUES (?, 'user', 'direct', ?)`,
+    );
+    archive.run(removed!.id, T0);
+    assert.deepEqual(
+      get(connection, { target: { id: note.id } }).attachments?.map((file) => file.id),
+      [kept!.id],
+    );
+
+    archive.run(note.id, T0);
+    const archived = get(connection, { target: { id: note.id } });
+    assert.equal(archived.archived, true);
+    assert.deepEqual(
+      archived.attachments?.map((file) => [file.id, file.archived]),
+      [[kept!.id, true]],
+    );
   });
 });

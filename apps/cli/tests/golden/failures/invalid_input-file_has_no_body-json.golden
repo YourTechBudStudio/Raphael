@@ -1,0 +1,5 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+{"ok":false,"command":"update","error":{"code":"invalid_input","category":"usage","message":"--body: A file has no body to change.","hint":"Run \"raphael update --help\" for usage.","exitCode":2,"status":400,"field":"--body","target":{"path":"/work/file.pdf"},"applied":false,"retryable":false,"serverMessage":"The server's sentence for invalid_input.","details":{"field":"body","reason":"file_has_no_body"},"connection":{"endpoint":"http://raphael.invalid","source":"saved_login","configFile":"/stub/raphael/config.json"}}}

@@ -3,14 +3,17 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, test } from 'node:test';
+import { inspect } from 'node:util';
 
 import { API_KEY_MAX_LENGTH, SENDABLE_API_KEY_RULE } from '@raphael/contracts/connection';
 import { Effect } from 'effect';
 
-import { ApiCredential } from '../src/infrastructure/config/credential.ts';
+import { ApiCredential, S3Credentials } from '../src/infrastructure/config/credential.ts';
 import {
   API_KEY_VARIABLE,
   CLIENT_API_KEY_VARIABLE,
+  S3_ACCESS_KEY_VARIABLE,
+  S3_SECRET_KEY_VARIABLE,
   loadEnvironment,
 } from '../src/infrastructure/config/env.ts';
 import { ConfigurationError } from '../src/infrastructure/config/errors.ts';
@@ -441,7 +444,12 @@ describe('the environment and the credential', () => {
   test('the loaded result separates non-secret options from the credential', () => {
     withTempDir('config-split', (dir) => {
       const loaded = load({ dir, readEnvFile: false });
-      assert.deepEqual(Object.keys(loaded).sort(), ['credential', 'keySource', 'options']);
+      assert.deepEqual(Object.keys(loaded).sort(), [
+        'credential',
+        'keySource',
+        'options',
+        'storageCredentials',
+      ]);
       assert.equal(JSON.stringify(loaded.keySource).includes(GOOD_KEY), false);
       // Serializing the options - a diagnostic, a debug dump - cannot reach a credential.
       assert.equal(JSON.stringify(loaded.options).includes(GOOD_KEY), false);
@@ -453,7 +461,8 @@ describe('programmatic options', () => {
   const valid = {
     server: { host: '127.0.0.1', port: 0 },
     database: { databasePath: '/tmp/raphael-validate/raphael.sqlite' },
-  };
+    storage: { backend: 'disk' },
+  } satisfies BackendOptions;
 
   test('an ephemeral port is allowed here, though a configuration file may not ask for one', () => {
     // A caller that passes 0 can read the bound address back, which is what finite integration tests
@@ -482,6 +491,7 @@ describe('programmatic options', () => {
     const options: BackendOptions = {
       server: { host: '127.0.0.1', port: 0 },
       database: { databasePath: '/tmp/raphael-validate/raphael.sqlite' },
+      storage: { backend: 'disk' },
     };
     const validated = validateOptions(options);
     assert.notEqual(
@@ -508,6 +518,7 @@ describe('programmatic options', () => {
           return reads === 1 ? '/tmp/raphael-validate/raphael.sqlite' : './x.db';
         },
       },
+      storage: { backend: 'disk' },
     };
 
     const validated = validateOptions(options);
@@ -530,6 +541,7 @@ describe('programmatic options', () => {
             options: {
               server: { host: '127.0.0.1', port: 0 },
               database: { databasePath: 'relative.sqlite' },
+              storage: { backend: 'disk' },
             },
             credential: ApiCredential.fromKey(GOOD_KEY),
             release: '0.0.0-test',
@@ -564,6 +576,7 @@ describe('programmatic options', () => {
             return reads.databasePath === 1 ? temp.file : './elsewhere.sqlite';
           },
         },
+        storage: { backend: 'disk' },
       };
 
       await Effect.runPromise(
@@ -696,7 +709,7 @@ describe('configuration problems and flag overrides', () => {
         error.message,
         [
           `"${path}" is not valid:`,
-          '  foo: unknown key. Allowed keys: server, database.',
+          '  foo: unknown key. Allowed keys: server, database, storage.',
           '  server.hots: unknown key. Did you mean "host"?',
           '  server.port: must be a number, got the string "3105". Remove the quotes.',
           '  database.pth: unknown key. Did you mean "path"?',
@@ -753,6 +766,7 @@ describe('configuration problems and flag overrides', () => {
         server: { host: '127.0.0.1', port: 3200 },
         // A typed path resolves against where it was typed.
         database: { databasePath: join(elsewhere, 'b.sqlite') },
+        storage: { backend: 'disk' },
       });
 
       const error = refuses(
@@ -877,5 +891,324 @@ describe('what is checked before the key', () => {
       assert.match(error.message, /is a link to a file that does not exist/u);
       assert.match(error.hint ?? '', /remove/u);
     });
+  });
+});
+
+describe('storage', () => {
+  const ACCESS = 'access-id-value-1234';
+  const SECRET = 'secret-value-abcdefgh';
+  const s3Env = {
+    [API_KEY_VARIABLE]: GOOD_KEY,
+    [S3_ACCESS_KEY_VARIABLE]: ACCESS,
+    [S3_SECRET_KEY_VARIABLE]: SECRET,
+  };
+  const S3_YAML = [
+    'storage:',
+    '  backend: s3',
+    '  s3:',
+    '    endpoint: http://localhost:3900',
+    '    region: garage',
+    '    bucket: raphael',
+    '    prefix: files',
+    '',
+  ].join('\n');
+
+  test('with no storage mapping the store is disk and no S3 credential is read', () => {
+    withTempDir('storage-default', (dir) => {
+      const loaded = load({ dir, readEnvFile: false });
+      assert.deepEqual(loaded.options.storage, { backend: 'disk' });
+      assert.equal(loaded.storageCredentials, undefined);
+    });
+  });
+
+  test('an s3 mapping resolves with a normalized prefix and path-style addressing by default', () => {
+    withTempDir('storage-s3', (dir) => {
+      const loaded = load({ dir, configPath: writeConfig(dir, S3_YAML), env: s3Env });
+      assert.deepEqual(loaded.options.storage, {
+        backend: 's3',
+        s3: {
+          endpoint: 'http://localhost:3900',
+          region: 'garage',
+          bucket: 'raphael',
+          prefix: 'files/',
+          forcePathStyle: true,
+        },
+      });
+      assert.deepEqual(loaded.storageCredentials?.forClient(), {
+        accessKeyId: ACCESS,
+        secretAccessKey: SECRET,
+      });
+    });
+  });
+
+  test('S3 credentials never print, serialize or reach the options', () => {
+    withTempDir('storage-secret', (dir) => {
+      const loaded = load({ dir, configPath: writeConfig(dir, S3_YAML), env: s3Env });
+      for (const text of [
+        JSON.stringify(loaded),
+        inspect(loaded, { depth: 10 }),
+        String(loaded.storageCredentials),
+        JSON.stringify(loaded.options),
+      ]) {
+        assert.equal(text.includes(ACCESS), false);
+        assert.equal(text.includes(SECRET), false);
+      }
+      assert.equal(JSON.stringify(loaded.storageCredentials), '"[S3Credentials]"');
+    });
+  });
+
+  test('a disk store and an empty prefix need nothing more', () => {
+    withTempDir('storage-disk', (dir) => {
+      const disk = load({ dir, configPath: writeConfig(dir, 'storage:\n  backend: disk\n') });
+      assert.deepEqual(disk.options.storage, { backend: 'disk' });
+      const yaml = S3_YAML.replace('prefix: files', 'prefix: ""').replace(
+        'bucket: raphael',
+        'bucket: raphael\n    forcePathStyle: false',
+      );
+      const s3 = load({ dir, configPath: writeConfig(dir, yaml), env: s3Env });
+      assert.equal(s3.options.storage.backend === 's3' && s3.options.storage.s3.prefix, '');
+      assert.equal(
+        s3.options.storage.backend === 's3' && s3.options.storage.s3.forcePathStyle,
+        false,
+      );
+    });
+  });
+
+  test('unknown storage keys are refused with a suggestion', () => {
+    withTempDir('storage-unknown', (dir) => {
+      const configPath = writeConfig(
+        dir,
+        S3_YAML.replace('backend: s3', 'backend: s3\n  backnd: s3').replace('bucket:', 'bukcet:'),
+      );
+      const error = refuses(() => load({ dir, configPath, env: s3Env }), 'config_invalid');
+      assert.match(error.message, /storage\.backnd: unknown key\. Did you mean "backend"\?/u);
+      assert.match(error.message, /storage\.s3\.bukcet: unknown key\. Did you mean "bucket"\?/u);
+      assert.match(error.message, /storage\.s3\.bucket: is required\./u);
+    });
+  });
+
+  test('each S3 field rule is enforced', () => {
+    const cases: [string, string, RegExp][] = [
+      ['backend', 'backend: s3 ', /storage\.backend: must be disk or s3\./u],
+      [
+        'endpoint path',
+        'endpoint: http://localhost:3900/bucket',
+        /storage\.s3\.endpoint: must be the service address alone/u,
+      ],
+      ['endpoint scheme', 'endpoint: ftp://localhost', /storage\.s3\.endpoint: must be an http/u],
+      [
+        'endpoint credentials',
+        'endpoint: http://user:pw@localhost',
+        /storage\.s3\.endpoint: must not contain credentials/u,
+      ],
+      [
+        'endpoint query',
+        'endpoint: http://localhost/?a=1',
+        /storage\.s3\.endpoint: must be the service address alone/u,
+      ],
+      ['bucket', 'bucket: Raphael', /storage\.s3\.bucket: must be 3 to 63/u],
+      ['region', 'region: "two words"', /storage\.s3\.region: must be 1 to 64/u],
+      ['prefix', 'prefix: /files', /storage\.s3\.prefix: must be at most 512 characters/u],
+      [
+        'forcePathStyle',
+        'forcePathStyle: "yes"',
+        /storage\.s3\.forcePathStyle: must be true or false/u,
+      ],
+    ];
+    withTempDir('storage-fields', (dir) => {
+      for (const [label, line, pattern] of cases) {
+        const key = line.split(':')[0] ?? '';
+        const yaml =
+          key === 'backend'
+            ? S3_YAML.replace('backend: s3', 'backend: ftp')
+            : key === 'forcePathStyle'
+              ? S3_YAML.replace('prefix: files', `prefix: files\n    ${line}`)
+              : S3_YAML.replace(new RegExp(`${key}: .*`, 'u'), line);
+        const error = refuses(
+          () => load({ dir, configPath: writeConfig(dir, yaml), env: s3Env }),
+          'config_invalid',
+        );
+        assert.match(error.message, pattern, label);
+      }
+    });
+  });
+
+  test('s3 settings are required exactly when the backend is s3', () => {
+    withTempDir('storage-cross', (dir) => {
+      const missing = refuses(
+        () => load({ dir, configPath: writeConfig(dir, 'storage:\n  backend: s3\n'), env: s3Env }),
+        'config_invalid',
+      );
+      assert.match(missing.message, /storage\.s3: required when storage\.backend is s3\./u);
+      for (const yaml of [
+        S3_YAML.replace('backend: s3', 'backend: disk'),
+        S3_YAML.replace('  backend: s3\n', ''),
+      ]) {
+        const unused = refuses(
+          () => load({ dir, configPath: writeConfig(dir, yaml), env: s3Env }),
+          'config_invalid',
+        );
+        assert.match(unused.message, /storage\.s3: only used when storage\.backend is s3\./u);
+      }
+    });
+  });
+
+  test('a missing or empty S3 credential names the variable and never a value', () => {
+    withTempDir('storage-credentials', (dir) => {
+      const configPath = writeConfig(dir, S3_YAML);
+      const cases: [Record<string, string>, string][] = [
+        [
+          { [API_KEY_VARIABLE]: GOOD_KEY, [S3_ACCESS_KEY_VARIABLE]: ACCESS },
+          S3_SECRET_KEY_VARIABLE,
+        ],
+        [
+          { [API_KEY_VARIABLE]: GOOD_KEY, [S3_SECRET_KEY_VARIABLE]: SECRET },
+          S3_ACCESS_KEY_VARIABLE,
+        ],
+        [{ ...s3Env, [S3_SECRET_KEY_VARIABLE]: '' }, S3_SECRET_KEY_VARIABLE],
+      ];
+      for (const [env, variable] of cases) {
+        const error = refuses(
+          () => load({ dir, configPath, env, readEnvFile: false }),
+          'storage_credentials_missing',
+        );
+        assert.ok(error.message.includes(variable), error.message);
+        for (const text of [error.message, error.hint ?? '']) {
+          assert.equal(text.includes(ACCESS), false);
+          assert.equal(text.includes(SECRET), false);
+          assert.equal(text.includes(GOOD_KEY), false);
+        }
+      }
+    });
+  });
+
+  test('validateOptions re-checks storage and refuses options without it', () => {
+    const base = {
+      server: { host: '127.0.0.1', port: 0 },
+      database: { databasePath: '/tmp/raphael-validate/raphael.sqlite' },
+    };
+    const s3 = {
+      endpoint: 'https://s3.example.com',
+      region: 'eu-1',
+      bucket: 'raphael',
+      prefix: 'a/',
+      forcePathStyle: false,
+    };
+    assert.deepEqual(validateOptions({ ...base, storage: { backend: 's3', s3 } }).storage, {
+      backend: 's3',
+      s3,
+    });
+    refuses(
+      () => validateOptions({ ...base, storage: { backend: 's3', s3: { ...s3, bucket: 'X' } } }),
+      'config_invalid',
+    );
+    refuses(
+      () => validateOptions({ ...base, storage: { backend: 's3' } } as unknown as BackendOptions),
+      'config_invalid',
+    );
+    refuses(() => validateOptions(base as unknown as BackendOptions), 'config_invalid');
+  });
+
+  test('serve refuses an s3 store without credentials before binding anything', async () => {
+    const temp = tempDatabase('storage-serve-s3');
+    try {
+      const outcome = await Effect.runPromiseExit(
+        Effect.scoped(
+          serve({
+            options: {
+              server: { host: '127.0.0.1', port: 0 },
+              database: { databasePath: temp.file },
+              storage: {
+                backend: 's3',
+                s3: {
+                  endpoint: 'http://127.0.0.1:9',
+                  region: 'r',
+                  bucket: 'raphael',
+                  prefix: '',
+                  forcePathStyle: true,
+                },
+              },
+            },
+            credential: ApiCredential.fromKey(GOOD_KEY),
+            release: '0.0.0-test',
+            logger: silentLogger,
+          }),
+        ),
+      );
+      assert.equal(outcome._tag, 'Failure');
+      const error = outcome._tag === 'Failure' ? outcome.cause : undefined;
+      assert.match(String(error), /no storage credentials were given/u);
+      openDatabase({ databasePath: temp.file, acquisitionTimeoutMs: 200 }).close();
+    } finally {
+      temp.cleanup();
+    }
+  });
+
+  test('a prefix of up to 512 characters round-trips, within the S3 object name budget', () => {
+    withTempDir('storage-prefix', (dir) => {
+      const loadPrefix = (prefix: string) =>
+        load({
+          dir,
+          configPath: writeConfig(dir, S3_YAML.replace('prefix: files', `prefix: "${prefix}"`)),
+          env: s3Env,
+        });
+      // 512 ASCII characters plus "/" and a 32-character key is 545 bytes.
+      for (const accepted of ['a'.repeat(512), `${'a'.repeat(512)}/`, 'é'.repeat(495)]) {
+        const loaded = loadPrefix(accepted);
+        assert.deepEqual(validateOptions(loaded.options).storage, loaded.options.storage);
+      }
+      const long = refuses(() => loadPrefix('a'.repeat(513)), 'config_invalid');
+      assert.match(long.message, /storage\.s3\.prefix: must be at most 512 characters/u);
+      // 496 two-byte characters, "/" and the key exceed 1,024 bytes.
+      const wide = refuses(() => loadPrefix('é'.repeat(496)), 'config_invalid');
+      assert.match(wide.message, /storage\.s3\.prefix: must leave room for a 32-character key/u);
+    });
+  });
+
+  test('programmatic options meet the same cross-field storage rule as a file', () => {
+    const error = refuses(
+      () =>
+        validateOptions({
+          server: { host: '127.0.0.1', port: 0 },
+          database: { databasePath: '/tmp/raphael-validate/raphael.sqlite' },
+          storage: {
+            backend: 'disk',
+            s3: { endpoint: 'http://localhost:3900', region: 'r', bucket: 'raphael' },
+          },
+        } as unknown as BackendOptions),
+      'config_invalid',
+    );
+    assert.match(error.message, /storage\.s3: only used when storage\.backend is s3\./u);
+  });
+
+  test('an empty process credential that overrides .env says to unset it, not to edit the file', () => {
+    withTempDir('storage-credentials-override', (dir) => {
+      writeFileSync(
+        join(dir, '.env'),
+        `${S3_ACCESS_KEY_VARIABLE}=${ACCESS}\n${S3_SECRET_KEY_VARIABLE}=${SECRET}\n`,
+        { mode: 0o600 },
+      );
+      const error = refuses(
+        () =>
+          load({
+            dir,
+            configPath: writeConfig(dir, S3_YAML),
+            env: { ...s3Env, [S3_SECRET_KEY_VARIABLE]: '' },
+          }),
+        'storage_credentials_missing',
+      );
+      assert.match(error.message, /empty value in the environment, which overrides/u);
+      assert.equal(
+        error.hint,
+        `Unset it with "unset ${S3_SECRET_KEY_VARIABLE}", or give it a value.`,
+      );
+      assert.equal(`${error.message}${error.hint}`.includes(SECRET), false);
+    });
+  });
+
+  test('S3Credentials.of keeps its values private', () => {
+    const credentials = S3Credentials.of(ACCESS, SECRET);
+    assert.equal(inspect(credentials), '[S3Credentials]');
+    assert.equal(Object.keys(credentials).length, 0);
   });
 });

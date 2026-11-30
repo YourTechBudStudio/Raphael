@@ -1,5 +1,11 @@
-import { canContain, describePathRejection, parsePath } from '@raphael/contracts/nodes';
-import { and, eq, isNull } from 'drizzle-orm';
+import {
+  RESOURCE_KINDS,
+  canPlace,
+  describePathRejection,
+  parsePath,
+  type ResourceKind,
+} from '@raphael/contracts/nodes';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { Either } from 'effect';
 
 import {
@@ -11,13 +17,15 @@ import {
   type NodeError,
   type SelectorField,
 } from './errors.ts';
+import { fileDescriptorColumns } from './file-store.ts';
 import { favoriteExpression } from './projection.ts';
 import { nodes } from './schema.ts';
 import { raise } from './storage-failures.ts';
 import type { Orm } from './store.ts';
 import {
   isNodeType,
-  type NodeType,
+  type NodeIdentity,
+  type Placeable,
   type ResolvedScope,
   type ResolvedScopes,
   type StoredEntity,
@@ -33,15 +41,24 @@ import {
 const NODE_COLUMNS = {
   id: nodes.id,
   type: nodes.type,
+  kind: nodes.kind,
   parentId: nodes.parentId,
   slug: nodes.slug,
 } as const;
 
-/** A stored type outside the schema's set is an integrity failure. */
-const storedNode = (
-  row: { id: number; type: string; parentId: number | null; slug: string },
-  operation: string,
-): StoredNode => {
+type NodeRow = {
+  id: number;
+  type: string;
+  kind: string | null;
+  parentId: number | null;
+  slug: string;
+};
+
+const isResourceKind = (value: string): value is ResourceKind =>
+  (RESOURCE_KINDS as readonly string[]).includes(value);
+
+/** A stored type or kind outside the schema's set, or a pairing it forbids, is an integrity failure. */
+const storedNode = (row: NodeRow, operation: string): StoredNode => {
   if (!isNodeType(row.type)) {
     return raise(
       new InternalFailure({ operation, detail: 'a stored node carries an unrecognized type' }),
@@ -52,7 +69,19 @@ const storedNode = (
       new InternalFailure({ operation, detail: 'a stored node carries an unusable identity' }),
     );
   }
-  return { id: row.id, type: row.type, parentId: row.parentId, slug: row.slug };
+  const identity = { id: row.id, parentId: row.parentId, slug: row.slug };
+  if (row.type === 'resource') {
+    if (row.kind === null || !isResourceKind(row.kind)) {
+      return raise(
+        new InternalFailure({ operation, detail: 'a stored resource carries an unusable kind' }),
+      );
+    }
+    return { ...identity, type: 'resource', kind: row.kind };
+  }
+  if (row.kind !== null) {
+    return raise(new InternalFailure({ operation, detail: 'a stored container carries a kind' }));
+  }
+  return { ...identity, type: row.type, kind: null };
 };
 
 const byId = (orm: Orm, id: number, operation: string): StoredNode | undefined => {
@@ -69,7 +98,7 @@ const byPath = (
   let parentId: number | null = null;
   let found: StoredNode | undefined;
   for (const segment of segments) {
-    const row: { id: number; type: string; parentId: number | null; slug: string } | undefined =
+    const row: NodeRow | undefined =
       parentId === null
         ? orm
             .select(NODE_COLUMNS)
@@ -166,7 +195,7 @@ export const resolveEntity = (
 };
 
 /** The Drizzle form of `projection.ts::SUMMARY_COLUMNS`; both are held to `StoredSummary`. */
-const SUMMARY_COLUMNS_OF_NODES = {
+export const SUMMARY_COLUMNS_OF_NODES = {
   id: nodes.id,
   type: nodes.type,
   kind: nodes.kind,
@@ -179,6 +208,7 @@ const SUMMARY_COLUMNS_OF_NODES = {
   active: nodes.active,
   updatedAt: nodes.updatedAt,
   isFavorite: favoriteExpression(nodes.id),
+  ...fileDescriptorColumns(sql`"nodes"."id"`),
 } as const;
 
 const ENTITY_COLUMNS = {
@@ -227,10 +257,10 @@ export const loadSummary = (
  */
 export const ancestorChain = (
   orm: Orm,
-  start: StoredNode,
+  start: NodeIdentity,
   operation: string,
-): readonly StoredNode[] => {
-  const chain: StoredNode[] = [start];
+): readonly NodeIdentity[] => {
+  const chain: NodeIdentity[] = [start];
   const seen = new Set<number>([start.id]);
   let parentId = start.parentId;
   while (parentId !== null) {
@@ -253,18 +283,36 @@ export const ancestorChain = (
   return chain;
 };
 
+/** A node as placement judges it, from a stored row whose kind the table's checks already tie to its type. */
+export const placeableOf = (row: {
+  readonly type: string;
+  readonly kind: string | null;
+}): Placeable =>
+  row.type === 'resource'
+    ? { type: 'resource', kind: row.kind as ResourceKind }
+    : ({ type: row.type as Placeable['type'], kind: null } as Placeable);
+
 /**
  * Checked before the write, because SQLite's foreign-key errors cannot say which parent was wrong.
- * The rule is the contract's `PARENTAGE` table, the same one clients describe it from.
+ * The rule is the contract's `PLACEMENT` table, the same one clients describe it from.
  */
-export const validateParentage = (
+export const validatePlacement = (
   scope: ResolvedScope,
-  childType: NodeType,
+  child: Placeable,
   field: 'parent' | 'destination',
 ): void => {
-  const parentType = scope.kind === 'root' ? 'root' : scope.node.type;
-  if (canContain(parentType, childType)) return;
-  raise(new InvalidParent({ field, reason: 'parentage', parentType, childType }));
+  const parent = scope.kind === 'root' ? 'root' : scope.node;
+  if (canPlace(parent, child)) return;
+  raise(
+    new InvalidParent({
+      field,
+      reason: 'parentage',
+      parentType: parent === 'root' ? 'root' : parent.type,
+      parentKind: parent === 'root' ? null : parent.kind,
+      childType: child.type,
+      childKind: child.kind,
+    }),
+  );
 };
 
 /**
@@ -282,7 +330,7 @@ export const withSlugHolder = (orm: Orm, error: NodeError): NodeError => {
   if (parentId === undefined) return error;
   try {
     const row = orm
-      .select({ id: nodes.id, type: nodes.type })
+      .select({ id: nodes.id, type: nodes.type, kind: nodes.kind })
       .from(nodes)
       .where(
         and(
@@ -292,7 +340,7 @@ export const withSlugHolder = (orm: Orm, error: NodeError): NodeError => {
       )
       .get();
     if (row === undefined || !isNodeType(row.type)) return error;
-    return new SlugConflict({ ...error, holder: { id: row.id, type: row.type } });
+    return new SlugConflict({ ...error, holder: { id: row.id, ...placeableOf(row) } });
   } catch {
     return error;
   }
