@@ -12,7 +12,7 @@ The `raphael` CLI is how agents and scripts reach Raphael, and agent skills buil
 
 Each command module defines its command once, beside its handler: usage, options with value forms and defaults, behavior, and examples. Argument parsing, command pages, the root page, and machine-readable help derive from those definitions; dispatch stays explicit code. Cross-cutting rules live in help topics. Descriptions of model rules such as types, kinds, containment, slug grammar, filter values, and content limits render from contracts constants rather than being restated.
 
-Standard output carries only results: rows, or exactly one JSON document with `--json`. Prompts, hints, warnings, paging notes, and failures go to standard error. With `--json`, success is one documented envelope and failure one documented error document, including usage failures. Both are stable within a major version. A reader that closes early is not a failure.
+Standard output carries only results: rows, or exactly one JSON document with `--json`. A command that writes stored bytes to `-` sends those bytes as its result instead, and cannot be combined with `--json`. Prompts, hints, warnings, paging notes, and failures go to standard error. With `--json`, success is one documented envelope and failure one documented error document, including usage failures. Both are stable within a major version. A reader that closes early is not a failure.
 
 Exit codes classify what the caller should do next, not where a check ran: success; refused without change, by category (usage, not found, state conflict, configuration or authorization); and outcome unknown. Once a write has been sent, a failure never claims the write did not happen. Signal interruption keeps the conventional codes.
 

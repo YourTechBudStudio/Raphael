@@ -5,6 +5,7 @@ Locate the item ([Find](find.md)) and read it. When the change is built from wha
 - **Edit part of a body**: read and resend it as tiptap, changing only what was asked, as `raphael help content` describes. Editing the default Markdown export can alter content you were not asked to touch. Markdown is fine for a full rewrite the user asked for.
 - **Tags**: `--tag` replaces the whole list, so to add one, send the tags you read plus the new one.
 - **Slug**: `--slug` changes the item's path and every path inside it; a new title leaves paths alone.
+- **A note's files**: `--attach` and `--remove-attachment` change them and advance the note's revision ([Files](files.md)).
 - **Project state**: `--inactive` pauses a project and `--active` resumes it. A finished project is archived instead ([Organize](organize.md)).
 - **Metadata**: it cannot be changed. When a metadata fact is wrong, tell the user; correcting it means creating a new item and archiving the old one, which needs their agreement.
 - **Distill**: see [Method: distill](method.md#distill), editing the body as tiptap.

@@ -1,6 +1,6 @@
 # Organize
 
-- **Move**: an item keeps its id, and everything inside moves with it. Into an existing area or project it keeps its slug; otherwise the destination's last segment becomes the new slug. Notes go into areas or projects, projects into areas, areas into areas or the root.
+- **Move**: an item keeps its id, and everything inside moves with it. Into an existing area or project it keeps its slug; otherwise the destination's last segment becomes the new slug. Notes go into areas or projects, files into areas, projects or notes, projects into areas, areas into areas or the root.
 - **Archive instead of delete**: there is no delete. Archive finished projects, responsibilities the user has given up, and superseded notes. Archiving hides the item and everything inside it from lists and search, and can be undone.
 - **Finish a project**: archive it, after offering to move notes that stay useful into the area they serve, since archiving hides them too. A paused project is marked `--inactive` instead ([Change](change.md)).
 - **Restore**: it removes only the item's own archive cause. When a container keeps the item archived, the result names it; restore the container, or move the item to an active parent if only the item should come back.
