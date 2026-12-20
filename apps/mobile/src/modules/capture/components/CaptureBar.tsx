@@ -1,5 +1,5 @@
 import { Mic, Pencil } from 'lucide-react-native';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Animated, Easing, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,6 +20,8 @@ export interface CaptureBarProps {
   onVoice: () => void;
   /** Lifted by a notice below it, so the snackbar never covers the pair. */
   lift?: number | undefined;
+  /** Shown directly above the pair, moving with its bottom inset and lift. */
+  above?: ReactNode | undefined;
   /** True while a draft is being started, so a second tap cannot start a second one. */
   busy?: boolean | undefined;
   /**
@@ -43,6 +45,7 @@ export function CaptureBar({
   onNewNote,
   onVoice,
   lift = 0,
+  above,
   busy = false,
   unavailable,
   testID,
@@ -65,7 +68,7 @@ export function CaptureBar({
 
   return (
     <Animated.View
-      className="absolute inset-x-0 bottom-0 flex-row items-center justify-center gap-3"
+      className="absolute inset-x-0 bottom-0 items-center gap-3"
       pointerEvents="box-none"
       style={{
         paddingBottom: insets.bottom + 16,
@@ -73,48 +76,51 @@ export function CaptureBar({
       }}
       testID={testID}
     >
-      <PressableFeedback
-        accessibilityHint={unavailable ?? 'Opens a new note to write'}
-        accessibilityLabel="New note"
-        accessibilityState={{ disabled: busy || off }}
-        className={[
-          'flex-row items-center gap-2 rounded-full bg-primary px-5',
-          off ? 'opacity-40' : '',
-        ].join(' ')}
-        disabled={busy || off}
-        onPress={onNewNote}
-        stateLayerColor={colors.onPrimary}
-        style={{ borderRadius: CONTROL_SIZE / 2, boxShadow: captureShadow }}
-        testID="new-note"
-        treatment="button"
-      >
-        <View className="flex-row items-center gap-2" style={{ height: CONTROL_SIZE }}>
-          <Pencil color={colors.onPrimary} size={20} strokeWidth={2} />
-          <Text className="font-body-semibold text-[16px] text-on-primary">New note</Text>
-        </View>
-      </PressableFeedback>
-
-      <PressableFeedback
-        accessibilityHint={unavailable ?? 'Starts recording a voice note'}
-        accessibilityLabel="Record a voice note"
-        accessibilityState={{ disabled: off }}
-        className={[
-          'items-center justify-center rounded-full bg-primary',
-          off ? 'opacity-40' : '',
-        ].join(' ')}
-        disabled={off}
-        onPress={onVoice}
-        stateLayerColor={colors.onPrimary}
-        style={{ borderRadius: CONTROL_SIZE / 2, boxShadow: captureShadow }}
-        treatment="button"
-      >
-        <View
-          className="items-center justify-center"
-          style={{ height: CONTROL_SIZE, width: CONTROL_SIZE }}
+      {above}
+      <View className="flex-row items-center justify-center gap-3" pointerEvents="box-none">
+        <PressableFeedback
+          accessibilityHint={unavailable ?? 'Opens a new note to write'}
+          accessibilityLabel="New note"
+          accessibilityState={{ disabled: busy || off }}
+          className={[
+            'flex-row items-center gap-2 rounded-full bg-primary px-5',
+            off ? 'opacity-40' : '',
+          ].join(' ')}
+          disabled={busy || off}
+          onPress={onNewNote}
+          stateLayerColor={colors.onPrimary}
+          style={{ borderRadius: CONTROL_SIZE / 2, boxShadow: captureShadow }}
+          testID="new-note"
+          treatment="button"
         >
-          <Mic color={colors.onPrimary} size={24} strokeWidth={2} />
-        </View>
-      </PressableFeedback>
+          <View className="flex-row items-center gap-2" style={{ height: CONTROL_SIZE }}>
+            <Pencil color={colors.onPrimary} size={20} strokeWidth={2} />
+            <Text className="font-body-semibold text-[16px] text-on-primary">New note</Text>
+          </View>
+        </PressableFeedback>
+
+        <PressableFeedback
+          accessibilityHint={unavailable ?? 'Starts recording a voice note'}
+          accessibilityLabel="Record a voice note"
+          accessibilityState={{ disabled: off }}
+          className={[
+            'items-center justify-center rounded-full bg-primary',
+            off ? 'opacity-40' : '',
+          ].join(' ')}
+          disabled={off}
+          onPress={onVoice}
+          stateLayerColor={colors.onPrimary}
+          style={{ borderRadius: CONTROL_SIZE / 2, boxShadow: captureShadow }}
+          treatment="button"
+        >
+          <View
+            className="items-center justify-center"
+            style={{ height: CONTROL_SIZE, width: CONTROL_SIZE }}
+          >
+            <Mic color={colors.onPrimary} size={24} strokeWidth={2} />
+          </View>
+        </PressableFeedback>
+      </View>
     </Animated.View>
   );
 }

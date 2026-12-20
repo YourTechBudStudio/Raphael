@@ -16,7 +16,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedSurface } from '../core/animated-surface';
 import { useKeyboardClearance } from '../core/keyboard-clearance';
 import { radii, sheetShadow } from '../theme';
-import { SystemBarFrame } from './SystemBarFrame';
 
 /**
  * One light settle on the way up. The spring travels the full sheet height, so the damping is
@@ -227,31 +226,28 @@ export function Sheet({
       transparent
       visible={mounted}
     >
-      {/* The modal is a window of its own, so it keeps the navigation band itself. */}
-      <SystemBarFrame>
-        <GestureHandlerRootView style={{ flex: 1 }}>
-          <View className="flex-1 justify-end">
-            <AnimatedSurface className="absolute inset-0 bg-scrim" style={scrimStyle}>
-              <Pressable
-                accessibilityHint={
-                  closeUnavailable ?? (label === undefined ? undefined : `Closes ${label}`)
-                }
-                accessibilityLabel="Close"
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !closable }}
-                className="flex-1"
-                disabled={!closable}
-                onPress={onClose}
-              />
-            </AnimatedSurface>
-            {/* Every sheet makes room for the keyboard: one with no field never raises it, and one
-              with a field cannot forget to. */}
-            <KeyboardAvoidingView behavior="padding" style={{ flexShrink: 1 }}>
-              {surface}
-            </KeyboardAvoidingView>
-          </View>
-        </GestureHandlerRootView>
-      </SystemBarFrame>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <View className="flex-1 justify-end">
+          <AnimatedSurface className="absolute inset-0 bg-scrim" style={scrimStyle}>
+            <Pressable
+              accessibilityHint={
+                closeUnavailable ?? (label === undefined ? undefined : `Closes ${label}`)
+              }
+              accessibilityLabel="Close"
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !closable }}
+              className="flex-1"
+              disabled={!closable}
+              onPress={onClose}
+            />
+          </AnimatedSurface>
+          {/* Every sheet makes room for the keyboard: one with no field never raises it, and one
+            with a field cannot forget to. */}
+          <KeyboardAvoidingView behavior="padding" style={{ flexShrink: 1 }}>
+            {surface}
+          </KeyboardAvoidingView>
+        </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

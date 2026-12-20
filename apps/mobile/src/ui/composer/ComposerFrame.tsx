@@ -33,7 +33,7 @@ export interface ComposerFrameProps {
  */
 export function ComposerFrame({ leading, status, children, bar, testID }: ComposerFrameProps) {
   const insets = useSafeAreaInsets();
-  const barClearance = useKeyboardClearance(Math.max(insets.bottom, 8), 8);
+  const barClearance = useKeyboardClearance(insets.bottom + 8, 8);
 
   return (
     // A style rather than classes: this view is not a core component, so classes do not reach it.

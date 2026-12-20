@@ -32,23 +32,23 @@ export function CaptureDock({ lift, unavailable = false, testID }: CaptureDockPr
   const openVoiceCapture = useSheetsStore((state) => state.openVoiceCapture);
 
   return (
-    <>
-      {newNote.problem === null ? null : (
-        <Text
-          accessibilityLiveRegion="assertive"
-          className="absolute inset-x-5 bottom-28 font-body text-[15px] text-danger"
-        >
-          {newNote.problem}
-        </Text>
-      )}
-      <CaptureBar
-        busy={newNote.busy}
-        lift={lift}
-        onNewNote={newNote.start}
-        onVoice={openVoiceCapture}
-        testID={testID}
-        unavailable={unavailable ? UNAVAILABLE_WHILE_ARCHIVED_HINT : undefined}
-      />
-    </>
+    <CaptureBar
+      above={
+        newNote.problem === null ? undefined : (
+          <Text
+            accessibilityLiveRegion="assertive"
+            className="w-full px-5 font-body text-[15px] text-danger"
+          >
+            {newNote.problem}
+          </Text>
+        )
+      }
+      busy={newNote.busy}
+      lift={lift}
+      onNewNote={newNote.start}
+      onVoice={openVoiceCapture}
+      testID={testID}
+      unavailable={unavailable ? UNAVAILABLE_WHILE_ARCHIVED_HINT : undefined}
+    />
   );
 }
