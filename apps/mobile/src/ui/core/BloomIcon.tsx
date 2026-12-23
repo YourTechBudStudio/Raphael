@@ -53,6 +53,8 @@ export interface BloomIconProps {
   selected: boolean;
   /** Closed outline in a 24 × 24 view box, used for both the stroke and fill mask. */
   path: string;
+  /** A line drawn over it, for a shape its outline alone does not make plain. */
+  detail?: string | undefined;
   size?: number | undefined;
   inactiveColor?: string | undefined;
   dropColor: string;
@@ -62,6 +64,7 @@ export interface BloomIconProps {
 export function BloomIcon({
   selected,
   path,
+  detail,
   size = 24,
   inactiveColor = colors.ink,
   dropColor,
@@ -156,6 +159,15 @@ export function BloomIcon({
           strokeLinejoin="round"
           strokeWidth={2}
         />
+        {detail === undefined ? null : (
+          <Path
+            d={detail}
+            fill="none"
+            stroke={selected ? colors.onPrimary : inactiveColor}
+            strokeLinecap="round"
+            strokeWidth={2}
+          />
+        )}
         {DROP_DIRECTIONS.map((direction, index) => (
           <Drop color={dropColor} direction={direction} key={index} phase={burst} />
         ))}

@@ -22,10 +22,11 @@ export {
   ancestorsOf,
   childrenOf,
   containerLookup,
-  containerTitleLookup,
+  useContainerArchived,
   useContainerPath,
   useHierarchy,
   type ContainerChildren,
   type ContainerPill,
   type HierarchyQuery,
 } from './client/queries';
+export { TOP_LEVEL } from './components/place-copy';

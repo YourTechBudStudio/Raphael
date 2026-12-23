@@ -307,6 +307,8 @@ export const setWindowDimensions = (next) => {
   dimensions = { ...dimensions, ...next };
 };
 
+export const Keyboard = { dismiss: () => {} };
+
 export const useWindowDimensions = () => dimensions;
 
 /**

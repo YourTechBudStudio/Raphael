@@ -24,6 +24,6 @@ export const HOME_NOTES_COPY: NoteSectionCopy = {
 
 /** An area or a project: the notes filed in it, and nothing from underneath it. */
 export const CONTAINER_NOTES_COPY: NoteSectionCopy = {
-  empty: 'No notes found.',
+  empty: 'No notes yet.',
   failed: 'Unable to load notes.',
 };

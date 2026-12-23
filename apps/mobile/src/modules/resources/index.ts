@@ -17,11 +17,14 @@ export { deriveNoteFeed, type NoteFeedView, type NoteQueryObservation } from './
 export { invalidateResources, invalidateSessionMedia } from './client/cache';
 export { useNoteFeed, useNotePages, type NoteFeed } from './client/notes';
 export type { NoteEntity } from './client/entity';
+export { useKnownTags } from './client/known-tags';
 export { useSessionMedia } from './client/media';
 // The summary projection is published by `summary.ts` as well, so a capability that only maps a
 // server summary can take it without depending on the components this file also publishes.
 // Re-exported here rather than declared twice: one definition, two doors.
 export { toNoteSummaryItem, type NoteSummaryItem } from './summary';
+/** A note's landscape, for its card and for the screen it is written on. */
+export { NoteArt } from './components/note-art/NoteArt';
 export { NoteCard, type NoteCardProps } from './components/NoteCard';
 export { NoteCardShell, type NoteCardShellProps } from './components/NoteCardShell';
 export { NoteGrid, type NoteGridProps } from './components/NoteGrid';

@@ -404,11 +404,23 @@ describe('commands and their availability', () => {
    */
   const selectionAfter = (session) => {
     const editor = session.runtime.editor;
+    editor.view.dom.focus();
     editor.view.dispatch(editor.state.tr);
     session.advance(0);
+    // Only for the reading: a focused editor also scrolls to its caret, and jsdom has no layout.
+    editor.view.dom.blur();
     const messages = session.of('selection');
     return messages[messages.length - 1].state;
   };
+
+  it('says nothing about a selection until someone is writing in it', () => {
+    const session = open({ document: doc(paragraph('text')) });
+
+    session.advance(0);
+    assert.equal(session.of('selection').length, 0, 'loading is not writing');
+    selectionAfter(session);
+    assert.ok(session.of('selection').length > 0);
+  });
 
   it('runs every command the toolbar can send', () => {
     const session = open({ document: doc(paragraph('text')) });

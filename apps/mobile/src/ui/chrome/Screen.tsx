@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import {
   RefreshControl,
   ScrollView,
@@ -13,10 +13,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, gutter } from '../theme';
 
 /**
- * Clearance under the scroll content so the floating capture bar never covers the last card:
- * the 56 pill plus the space it floats in.
+ * Clearance under the scroll content so the create dock never covers the last card:
+ * the buttons plus the space they float in.
  */
-const CAPTURE_BAR_CLEARANCE = 120;
+const CREATE_DOCK_CLEARANCE = 120;
+/** Enough for a scene to stay whole, with the create dock over its foreground. */
+const FOOT_MIN_HEIGHT = 320;
 /** How close to the bottom, in logical pixels, counts as reaching the end. */
 const END_THRESHOLD = 480;
 
@@ -24,12 +26,22 @@ export interface ScreenProps {
   children: ReactNode;
   /** Top bar, drawn inside the safe area and above the scrolling content. */
   header?: ReactNode | undefined;
-  /** Extra bottom padding on top of the capture bar clearance. */
+  /** Decoration filling the screen behind everything else. It does not scroll. */
+  backdrop?: ReactNode | undefined;
+  /**
+   * Decoration after the content, edge to edge. It takes whatever height the content leaves, and
+   * scrolls with it, so it is never behind anything.
+   */
+  foot?: ReactNode | undefined;
+  /** Extra bottom padding on top of the create dock clearance. */
   extraBottomPadding?: number | undefined;
-  /** Set false on screens with no capture bar, to drop its clearance. */
-  captureBar?: boolean | undefined;
+  /** Set false on screens with no create dock, to drop its clearance. */
+  createDock?: boolean | undefined;
   /** Called as the scroll nears the end, for a body that can load more. */
   onEndReached?: (() => void) | undefined;
+  /** Called when the scroll passes `scrollMark`, either way. */
+  onPassMark?: ((past: boolean) => void) | undefined;
+  scrollMark?: number | undefined;
   /** Pull down to reload what the screen shows. `refreshing` keeps the indicator up meanwhile. */
   onRefresh?: (() => void) | undefined;
   refreshing?: boolean | undefined;
@@ -46,9 +58,13 @@ export interface ScreenProps {
 export function Screen({
   children,
   header,
+  backdrop,
+  foot,
   extraBottomPadding = 0,
-  captureBar = true,
+  createDock = true,
   onEndReached,
+  onPassMark,
+  scrollMark = 0,
   onRefresh,
   refreshing = false,
   className,
@@ -56,10 +72,13 @@ export function Screen({
   testID,
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
-  const bottomClearance = captureBar ? CAPTURE_BAR_CLEARANCE : 24;
+  const wasPast = useRef(false);
+  const watches = onEndReached !== undefined || onPassMark !== undefined;
+  const bottomClearance = createDock ? CREATE_DOCK_CLEARANCE : 24;
 
   return (
     <View className={['flex-1 bg-canvas', className ?? ''].join(' ')} testID={testID}>
+      {backdrop}
       {header === undefined ? null : (
         <View style={{ paddingHorizontal: gutter, paddingTop: insets.top + 8 }}>{header}</View>
       )}
@@ -70,22 +89,29 @@ export function Screen({
             paddingTop: header === undefined ? insets.top + 8 : 16,
             paddingBottom: insets.bottom + bottomClearance + extraBottomPadding,
           },
+          foot === undefined ? undefined : { flexGrow: 1, paddingBottom: 0 },
           contentContainerStyle,
         ]}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         onScroll={
-          onEndReached === undefined
-            ? undefined
-            : (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+          watches
+            ? (event: NativeSyntheticEvent<NativeScrollEvent>) => {
                 const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+                const past = contentOffset.y > scrollMark;
+
+                if (past !== wasPast.current) {
+                  wasPast.current = past;
+                  onPassMark?.(past);
+                }
                 if (
                   contentOffset.y + layoutMeasurement.height >=
                   contentSize.height - END_THRESHOLD
                 ) {
-                  onEndReached();
+                  onEndReached?.();
                 }
               }
+            : undefined
         }
         refreshControl={
           onRefresh === undefined ? undefined : (
@@ -97,10 +123,15 @@ export function Screen({
             />
           )
         }
-        scrollEventThrottle={onEndReached === undefined ? undefined : 64}
+        scrollEventThrottle={watches ? 64 : undefined}
         showsVerticalScrollIndicator={false}
       >
         {children}
+        {foot === undefined ? null : (
+          <View style={{ flex: 1, minHeight: FOOT_MIN_HEIGHT, marginHorizontal: -gutter }}>
+            {foot}
+          </View>
+        )}
       </ScrollView>
     </View>
   );

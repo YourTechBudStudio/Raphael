@@ -231,13 +231,16 @@ export function useContainer(ref: ContainerRef | null): UseQueryResult<Container
 /**
  * Whether a container is archived, as its screen's own Get says, or null until that has answered.
  *
- * For the routes that mount the capture pair beside a container screen. It is the same query as
+ * For the routes that mount the create buttons over a container screen. It is the same query as
  * `useContainer`'s - same key, same options - so it shares that cache entry and never asks twice.
  */
 export function useContainerArchived(ref: ContainerRef | null): boolean | null {
   const query = useQuery(containerOptions(useConnectionSession(), ref));
 
-  return query.data === undefined ? null : query.data.entity.archived;
+  const archived = query.data?.entity.archived;
+
+  // A failed re-read keeps the last answer, but no longer vouches that this can take new things.
+  return archived === undefined || (query.isError && !archived) ? null : archived;
 }
 
 const containerOptions = (session: ConnectionSession | null, ref: ContainerRef | null) => ({
@@ -304,29 +307,6 @@ export const ancestorsOf = (
 ): readonly HierarchyNode[] =>
   hierarchy === undefined || id === null ? [] : pathTo(hierarchy, id);
 
-/**
- * Names a container for display, or declines to.
- *
- * The rule is the one the Area screen already follows, factored so every card and chip applies it
- * identically. A title is offered only from a hierarchy that has loaded *and* is current. A
- * hierarchy that has not arrived cannot be asked. A hierarchy retained after a failed refresh can be
- * asked and must not be: its titles were true when they were read and may not be now, and a card
- * with one line above the title has nowhere to say which of those it is showing. A plausible name is
- * worse than an honest fallback, because nothing marks it as a guess.
- *
- * Callers fall back to something that is true regardless - a kind label on a card, the server's
- * canonical path on a screen that can afford the request.
- */
-export const containerTitleLookup = (
-  tree: HierarchyQuery,
-): ((id: number) => string | undefined) => {
-  const hierarchy = tree.hierarchy;
-
-  if (hierarchy === undefined || tree.isStale) return () => undefined;
-
-  return (id: number) => hierarchy.byId.get(id)?.title;
-};
-
 /** A container as a parent pill draws it: its kind for the tiny mark, its id, and its title. */
 export interface ContainerPill {
   readonly type: ContainerType;
@@ -337,8 +317,7 @@ export interface ContainerPill {
 /**
  * Names a container for a parent pill, or declines to.
  *
- * `containerTitleLookup`'s rule, answering with the kind as well, because a pill draws the parent's
- * own mark beside its title. Offered only from a hierarchy that has loaded and is current: a stale
+ * A pill draws the parent's own mark beside its title, so it needs the kind as well. Offered only from a hierarchy that has loaded and is current: a stale
  * tree may name a parent the node has since moved away from, and a pill has nowhere to say so. The
  * hierarchy only decorates a row this way; it never decides which rows there are or their order.
  */

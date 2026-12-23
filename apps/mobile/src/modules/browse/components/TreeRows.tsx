@@ -2,7 +2,7 @@ import clsx from 'clsx';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { Emblem, emblemFor, PressableFeedback } from '../../../ui';
+import { NodeMark, PressableFeedback } from '../../../ui';
 import type { HierarchyNode } from '../../collections';
 import { DisclosureButton } from './DisclosureButton';
 import {
@@ -130,13 +130,10 @@ function TreeBranch({
           }}
           style={{ flex: 1, justifyContent: 'center', minHeight: TREE_ROW }}
         >
-          {/* The navigation boards draw the tree with petals for every project and a bare
-              violet layers mark for every area, so the rows read as one list on the sheet
-              surface rather than as tiles. */}
-          <Emblem background={false} name={emblemFor(node.type, node.id)} size={26} />
+          <NodeMark id={node.id} kind={node.type} size={32} />
           <Text
             className={clsx(
-              'flex-1 font-body text-[16px]',
+              'flex-1 font-body-semibold text-[16px]',
               row.selected ? 'text-primary' : 'text-ink',
             )}
             // Long titles wrap once rather than vanish behind an ellipsis; a third line is cut.

@@ -16,7 +16,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedSurface } from '../core/animated-surface';
 import { useKeyboardClearance } from '../core/keyboard-clearance';
 import { radii, sheetShadow } from '../theme';
-import { SystemBarFrame } from './SystemBarFrame';
 
 /**
  * One light settle on the way up. The spring travels the full sheet height, so the damping is
@@ -40,6 +39,9 @@ const DRAG_ACTIVATION = 8;
  * host whose content can outgrow it puts that content in a `SheetBody` and pins the rest.
  */
 const MAX_HEIGHT_FRACTION = 0.88;
+
+/** The drag handle's row, across the top of the sheet. */
+const HANDLE_HEIGHT = 28;
 
 export interface SheetProps {
   /** The host owns the open state; the sheet animates itself in and out around it. */
@@ -198,6 +200,7 @@ export function Sheet({
           borderTopRightRadius: radii.sheet,
           boxShadow: sheetShadow,
           maxHeight: windowHeight * MAX_HEIGHT_FRACTION,
+          paddingTop: HANDLE_HEIGHT,
           // With the keyboard up there is less room than the cap allows. Shrinking rather than
           // overflowing keeps the surface inside the window, and a `SheetBody` inside it gives
           // up the space; without one, tall content still runs past the bottom edge.
@@ -206,8 +209,9 @@ export function Sheet({
         },
       ]}
     >
+      {/* Out of the flow, so a sheet's own spacing starts at its header, at one height everywhere. */}
       <GestureDetector gesture={dragGesture}>
-        <View accessible={false} className="items-center py-3">
+        <View accessible={false} className="absolute inset-x-0 top-0 z-10 items-center py-3">
           <View className="h-1 w-10 rounded-full bg-line" />
         </View>
       </GestureDetector>
@@ -227,31 +231,28 @@ export function Sheet({
       transparent
       visible={mounted}
     >
-      {/* The modal is a window of its own, so it keeps the navigation band itself. */}
-      <SystemBarFrame>
-        <GestureHandlerRootView style={{ flex: 1 }}>
-          <View className="flex-1 justify-end">
-            <AnimatedSurface className="absolute inset-0 bg-scrim" style={scrimStyle}>
-              <Pressable
-                accessibilityHint={
-                  closeUnavailable ?? (label === undefined ? undefined : `Closes ${label}`)
-                }
-                accessibilityLabel="Close"
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !closable }}
-                className="flex-1"
-                disabled={!closable}
-                onPress={onClose}
-              />
-            </AnimatedSurface>
-            {/* Every sheet makes room for the keyboard: one with no field never raises it, and one
-              with a field cannot forget to. */}
-            <KeyboardAvoidingView behavior="padding" style={{ flexShrink: 1 }}>
-              {surface}
-            </KeyboardAvoidingView>
-          </View>
-        </GestureHandlerRootView>
-      </SystemBarFrame>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <View className="flex-1 justify-end">
+          <AnimatedSurface className="absolute inset-0 bg-scrim" style={scrimStyle}>
+            <Pressable
+              accessibilityHint={
+                closeUnavailable ?? (label === undefined ? undefined : `Closes ${label}`)
+              }
+              accessibilityLabel="Close"
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !closable }}
+              className="flex-1"
+              disabled={!closable}
+              onPress={onClose}
+            />
+          </AnimatedSurface>
+          {/* Every sheet makes room for the keyboard: one with no field never raises it, and one
+            with a field cannot forget to. */}
+          <KeyboardAvoidingView behavior="padding" style={{ flexShrink: 1 }}>
+            {surface}
+          </KeyboardAvoidingView>
+        </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

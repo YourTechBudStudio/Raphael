@@ -26,8 +26,8 @@ export {
   ancestorsOf,
   childrenOf,
   containerLookup,
-  containerTitleLookup,
   pathSegments,
+  TOP_LEVEL,
   useContainerPath,
   useHierarchy,
   type ContainerChildren,
@@ -37,6 +37,7 @@ export {
   type HierarchyQuery,
 } from './hierarchy';
 export {
+  destinationFor,
   useContainerDraft,
   type ContainerDraft,
   type ContainerDraftInput,
@@ -44,13 +45,11 @@ export {
   type Fields,
 } from './client/container-creation';
 export { ActiveVerdict } from './components/ActiveVerdict';
-export { AreaScreen } from './components/AreaScreen';
-export {
-  AddInsideSheet,
-  type AddInsideSheetProps,
-  type AddInsideTarget,
-} from './components/AddInsideSheet';
+export { AreaScreen, type AreaScreenProps } from './components/AreaScreen';
+export { Campsite } from './components/Campsite';
+export { Windmill } from './components/Windmill';
 export { ContainerCreationHost } from './components/ContainerCreationHost';
 export { NewContainerSheet, type NewContainerSheetProps } from './components/NewContainerSheet';
 export { HierarchyError, HierarchyStale } from './components/HierarchyError';
+export { ProjectShelf } from './components/ProjectShelf';
 export { ProjectScreen } from './components/ProjectScreen';

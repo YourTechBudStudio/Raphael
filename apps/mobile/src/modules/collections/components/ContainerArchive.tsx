@@ -4,6 +4,7 @@ import type { ContainerRef } from '../../../infrastructure/api/contracts';
 import { ARCHIVE_MARK, ToggleLabel } from '../../../ui';
 import {
   ARCHIVE_LABEL,
+  ARCHIVED_LABEL,
   InheritedLine,
   toggleHint,
   toggleSpokenLabel,
@@ -15,7 +16,7 @@ import { openContainer } from '../../navigation';
 /**
  * Archive on a container screen, and the lines under the toggle row: one shape for both screens.
  *
- * Archive is a state toggle, the last in the row. Its word is always "Archive"; it is filled while
+ * Archive is a state toggle, the last in the row. It is filled and says "Archived" while
  * the user's own archive is on this container, and pressing it then restores. It stays live in every
  * standing: archived only through a container above, pressing it adds the user's own archive, which
  * is what keeps this one archived once that container is restored. There is no separate Restore
@@ -37,7 +38,7 @@ export function ArchiveToggle({ view, title, target, revision, action }: Archive
       accessibilityHint={toggleHint(view)}
       accessibilityLabel={toggleSpokenLabel(view, title)}
       disabled={action.pending}
-      label={ARCHIVE_LABEL}
+      label={view.canRestore ? ARCHIVED_LABEL : ARCHIVE_LABEL}
       mark={ARCHIVE_MARK}
       onToggle={() => {
         void action.run({ id: target.id, revision, verb: view.canRestore ? 'restore' : 'archive' });

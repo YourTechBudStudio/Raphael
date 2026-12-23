@@ -105,6 +105,33 @@ describe('pressing New note', () => {
     }
   });
 
+  it('goes in the place it was started from, and nowhere when there was none', async () => {
+    const handle = {};
+
+    function Probe() {
+      Object.assign(handle, useNewNote());
+
+      return null;
+    }
+
+    const probe = mount(createElement(Probe));
+
+    try {
+      handle.start({ type: 'project', id: 7 });
+      await settle();
+      handle.start();
+      await settle();
+
+      const places = useUnsentState.getState().rows.map((row) => row.destination);
+
+      assert.equal(places.length, 2);
+      assert.ok(places.some((place) => place?.type === 'project' && place.id === 7));
+      assert.ok(places.includes(null));
+    } finally {
+      probe.unmount();
+    }
+  });
+
   it('admits a later press once the first has finished', async () => {
     const handle = {};
 

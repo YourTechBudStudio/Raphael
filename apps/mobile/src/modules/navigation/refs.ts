@@ -15,6 +15,26 @@ import type { ContainerRef, ContainerType } from '../../infrastructure/api/contr
  * Split from the route helpers so it can be tested without a router.
  */
 
+export interface Place {
+  /** Which kind of screen is in front. `other` is any that is not for finding or listing things. */
+  readonly screen: 'home' | 'browse' | 'container' | 'unfinished' | 'other';
+  /** The area or project in front, when that is what it is and its id could be one. */
+  readonly container: ContainerRef | null;
+}
+
+/** What a pathname says about where the app is. */
+export function placeOf(pathname: string): Place {
+  const [first, id] = pathname.split('/').filter((part) => part !== '');
+
+  if (first === undefined) return { screen: 'home', container: null };
+  if (first === 'browse' || first === 'unfinished') return { screen: first, container: null };
+  if (isContainerType(first)) {
+    return { screen: 'container', container: parseContainerRef(first, id) };
+  }
+
+  return { screen: 'other', container: null };
+}
+
 export function parseNodeId(value: string | undefined): number | null {
   if (value === undefined || !/^[1-9][0-9]*$/.test(value)) return null;
 

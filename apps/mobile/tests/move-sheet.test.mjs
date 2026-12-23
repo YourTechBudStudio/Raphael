@@ -184,8 +184,8 @@ describe('the move sheet', () => {
       assert.deepEqual(sheet.checked(), ['Raphael']);
       assert.deepEqual(sheet.labels(), ['Work', 'Raphael', 'Research', 'Personal']);
       assert.equal(sheet.byTestId('move-root'), null);
-      assert.ok(sheet.text().includes('Where should this go?'));
-      assert.ok(sheet.text().includes('In Raphael now. Tap a place to move this there.'));
+      assert.ok(sheet.text().includes('Move to'));
+      assert.ok(sheet.text().includes('In Raphael now.'));
       assert.equal(
         sheet.find('Personal').getAttribute('aria-description'),
         'Moves this note into Personal',
@@ -293,11 +293,11 @@ describe('the move sheet', () => {
   describe('for an area', () => {
     const RESEARCH = { id: 3, type: 'area', kind: null };
 
-    it('offers the top level as "Areas", and every area but itself and what is beneath it', () => {
+    it('offers the top level, and every area but itself and what is beneath it', () => {
       const sheet = open({ entity: RESEARCH, parentId: 1, currentName: 'Work' });
 
       try {
-        assert.deepEqual(sheet.labels(), ['Areas, Top level', 'Work', 'Personal']);
+        assert.deepEqual(sheet.labels(), ['Top level', 'Work', 'Personal']);
 
         const root = sheet.byTestId('move-root');
 
@@ -319,7 +319,7 @@ describe('the move sheet', () => {
       });
 
       try {
-        sheet.tap('Areas, Top level');
+        sheet.tap('Top level');
 
         assert.deepEqual(sheet.asked, [{ parentId: null }]);
         assert.ok(sheet.text().includes('Moving to the top level…'));
@@ -334,17 +334,17 @@ describe('the move sheet', () => {
 
     it('checks the root row for an area already at the top level, and closes on it', () => {
       const WORK = { id: 1, type: 'area', kind: null };
-      const sheet = open({ entity: WORK, parentId: null, currentName: 'Areas' });
+      const sheet = open({ entity: WORK, parentId: null, currentName: 'Top level' });
 
       try {
-        assert.ok(sheet.text().includes('In Areas now.'));
+        assert.ok(sheet.text().includes('At the top level now.'));
         assert.equal(sheet.byTestId('move-root').getAttribute('aria-selected'), 'true');
         assert.equal(
           sheet.byTestId('move-root').getAttribute('aria-description'),
           MOVE_ROOT_CURRENT_HINT,
         );
 
-        sheet.tap('Areas, Top level');
+        sheet.tap('Top level');
         assert.deepEqual(sheet.asked, []);
         assert.equal(sheet.closed.length, 1);
       } finally {
@@ -357,12 +357,12 @@ describe('the move sheet', () => {
       const sheet = open({
         entity: { id: 1, type: 'area', kind: null },
         parentId: null,
-        currentName: 'Areas',
+        currentName: 'Top level',
         tree: { roots: [only], byId: new Map([[1, only]]) },
       });
 
       try {
-        assert.deepEqual(sheet.labels(), ['Areas, Top level']);
+        assert.deepEqual(sheet.labels(), ['Top level']);
         assert.ok(!sheet.text().includes('can hold this'));
       } finally {
         sheet.unmount();
@@ -435,7 +435,7 @@ describe('the move sheet over a tree that did not load', () => {
 
     try {
       assert.ok(sheet.text().includes(MOVE_TREE_FAILED));
-      sheet.tap('Areas, Top level');
+      sheet.tap('Top level');
       assert.deepEqual(sheet.asked, [{ parentId: null }]);
       await sheet.settle();
     } finally {

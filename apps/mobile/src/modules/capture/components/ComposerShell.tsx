@@ -1,15 +1,26 @@
-import { ChevronRight, X } from 'lucide-react-native';
-import { useRef, useState, type ReactNode, type Ref } from 'react';
+import { ChevronDown, MapPin, X } from 'lucide-react-native';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { ScrollView, TextInput, useWindowDimensions, View } from 'react-native';
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
+import {
+  interpolate,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
+  AnimatedSurface,
+  Chip,
   colors,
-  ComposerBar,
+  COMPOSER_HEADER_HEIGHT,
   ComposerFrame,
   ComposerStatus,
-  Eyebrow,
   IconButton,
-  PressableFeedback,
+  radii,
+  useSettledFocus,
 } from '../../../ui';
 import {
   EditorHost,
@@ -22,6 +33,17 @@ import {
 } from '../../editor';
 import type { StatusLine } from '../copy.ts';
 import { singleLineTitle, titleMaxHeight } from '../title.ts';
+import { WritingScene, type WritingSubject } from './WritingScene';
+
+/** The place row and the air under it, in the scene above the page. */
+const PLACE_ROOM = 64;
+/** What is left of it while the body is being written with the keyboard up. */
+const PLACE_ROOM_WRITING = 8;
+/** The container a location ends in, for the mark drawn beside its name. */
+export interface ComposerPlace {
+  readonly kind: 'area' | 'project';
+  readonly id: number;
+}
 
 /**
  * The row above the title, in its three forms.
@@ -32,25 +54,37 @@ import { singleLineTitle, titleMaxHeight } from '../title.ts';
  */
 export type ComposerEyebrow =
   | { readonly kind: 'absent' }
-  | { readonly kind: 'label'; readonly label: string; readonly spoken: string }
+  | {
+      readonly kind: 'label';
+      readonly label: string;
+      readonly spoken: string;
+      /** Left out where the place has no mark, such as the top level. */
+      readonly mark?: ComposerPlace | undefined;
+    }
   | {
       readonly kind: 'button';
       readonly label: string;
       readonly spoken: string;
       readonly hint: string;
+      /** Nothing is chosen yet: the label is a question. */
+      readonly asking?: boolean | undefined;
+      readonly mark?: ComposerPlace | undefined;
       /** Temporarily unavailable. A disabled control promises it comes back, so this must be true. */
       readonly disabled: boolean;
       readonly onPress: () => void;
     };
 
 export interface ComposerShellProps {
-  /** Prefixes the shell's testIDs: `<ns>-title`, `-description`, `-status`, `-bar`, `-close`. */
+  /** Prefixes the shell's testIDs: `<ns>-title`, `-status`, `-bar`, `-close`. */
   namespace: string;
   /** What a screen reader calls the title field. A new note is "Note title"; an entity is "Title". */
   titleLabel: string;
   title: string;
-  description: string;
   eyebrow: ComposerEyebrow;
+  /** What is being written, for the landscape over it. */
+  subject: WritingSubject;
+  /** Start in the title when it is empty: a new note opens ready to type. */
+  focusTitle?: boolean | undefined;
   /** Identity of the document under edit. Changing it replaces the renderer. */
   documentId: string;
   document: unknown;
@@ -66,15 +100,13 @@ export interface ComposerShellProps {
   /** Close is unavailable, and visibly so. */
   closeDisabled: boolean;
   closeHint?: string | undefined;
-  /** The first row of the bar stack, above the formatting row. The conflict band, or nothing. */
+  /** Above the formatting controls. The conflict band, or nothing. */
   barAbove?: ReactNode | undefined;
-  /** The chips on the left of the bar. */
-  barLeading: ReactNode;
-  /** The pill on the right of the bar, where a screen has one. */
-  barTrailing?: ReactNode | undefined;
+  /** The chip beside the place, for tags and the ID. */
+  details: ReactNode;
   /**
-   * A control at the end of the top bar, after the status line: the edit screen's Archive toggle. It
-   * sits beside the status because the status is where an archived screen says why it is read-only.
+   * The control at the end of the top bar, after the status line that speaks about it: Save for a new
+   * note, the Archive toggle for something that saves itself.
    */
   statusTrailing?: ReactNode | undefined;
   editorRef?: Ref<EditorPort> | undefined;
@@ -84,7 +116,6 @@ export interface ComposerShellProps {
   selection: EditorSelectionState;
   onSelectionChange: (state: EditorSelectionState) => void;
   onTitleChange: (value: string) => void;
-  onDescriptionChange: (value: string) => void;
   onSnapshot: (snapshot: EditorSnapshot) => void;
   onProblem?: ((problem: EditorProblem) => void) | undefined;
   onLinkPress?: ((href: string) => void) | undefined;
@@ -95,15 +126,20 @@ export interface ComposerShellProps {
 /**
  * Writing, whether or not the server already holds it: one shape for the composer and the editor.
  *
- * Presentation only. Every sentence and every enabled control is passed in. The eyebrow row is one
+ * Where it goes sits in the landscape, and the writing on a plain sheet below it, the way every other
+ * page is laid out. Nothing is drawn behind the words. While the body is being written the sheet
+ * rises over the landscape with the keyboard, because that is when the room is worth more.
+ *
+ * Presentation only. Every sentence and every enabled control is passed in. The place row is one
  * height on both screens, so the title never sits at a different height depending on the screen.
  */
 export function ComposerShell({
   namespace,
   titleLabel,
   title,
-  description,
   eyebrow,
+  subject,
+  focusTitle = false,
   documentId,
   document,
   status,
@@ -112,15 +148,13 @@ export function ComposerShell({
   closeDisabled,
   closeHint,
   barAbove,
-  barLeading,
-  barTrailing,
+  details,
   statusTrailing,
   editorRef,
   onCommand,
   selection,
   onSelectionChange,
   onTitleChange,
-  onDescriptionChange,
   onSnapshot,
   onProblem,
   onLinkPress,
@@ -136,33 +170,53 @@ export function ComposerShell({
    * formatting row is there.
    */
   const [bodyActive, setBodyActive] = useState(false);
-  const descriptionInput = useRef<TextInput>(null);
   // Two lines of the title, at whatever size this person reads at. A fixed cap is two lines only at
   // the default scale, and clips the second line for exactly those who asked for larger text.
   const { fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const titleInput = useRef<TextInput>(null);
+  const [startsEmpty] = useState(focusTitle && title === '');
+
+  useSettledFocus(titleInput, startsEmpty);
+
+  const keyboard = useReanimatedKeyboardAnimation();
+  const reducedMotion = useReducedMotion();
+  const inBody = useSharedValue(0);
+
+  useEffect(() => {
+    inBody.value = withTiming(bodyActive ? 1 : 0, { duration: reducedMotion ? 0 : 200 });
+  }, [bodyActive, inBody, reducedMotion]);
+
+  const placeStyle = useAnimatedStyle(() => {
+    const tucked = keyboard.progress.value * inBody.value;
+
+    return {
+      height: interpolate(tucked, [0, 1], [PLACE_ROOM, PLACE_ROOM_WRITING]),
+      opacity: 1 - tucked,
+    };
+  });
 
   return (
     <ComposerFrame
+      backdrop={
+        <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0 }}>
+          <WritingScene
+            height={insets.top + COMPOSER_HEADER_HEIGHT + PLACE_ROOM + radii.sheet}
+            subject={subject}
+          />
+        </View>
+      }
       bar={
-        <View>
+        <View className="gap-2 px-3" testID={`${namespace}-bar`}>
           {barAbove}
-          <ComposerBar
-            above={
-              bodyActive && !locked && !readOnly ? (
-                <EditorToolbar
-                  active={selection.active}
-                  available={selection.available}
-                  locked={locked}
-                  onCommand={onCommand}
-                />
-              ) : undefined
-            }
-            testID={`${namespace}-bar`}
-          >
-            {barLeading}
-            <View style={{ flex: 1 }} />
-            {barTrailing}
-          </ComposerBar>
+          {bodyActive && !locked && !readOnly ? (
+            <EditorToolbar
+              active={selection.active}
+              available={selection.available}
+              locked={locked}
+              onCommand={onCommand}
+            />
+          ) : null}
         </View>
       }
       leading={
@@ -176,30 +230,33 @@ export function ComposerShell({
         />
       }
       status={
-        statusTrailing === undefined ? (
-          <ComposerStatus testID={`${namespace}-status`} tone={status.tone}>
-            {status.text}
-          </ComposerStatus>
-        ) : (
-          <View className="flex-row items-center">
-            <View className="flex-1">
-              <ComposerStatus testID={`${namespace}-status`} tone={status.tone}>
-                {status.text}
-              </ComposerStatus>
-            </View>
-            {statusTrailing}
+        <View className="flex-row items-center">
+          <View className="flex-1">
+            <ComposerStatus testID={`${namespace}-status`} tone={status.tone}>
+              {status.text}
+            </ComposerStatus>
           </View>
-        )
+          {statusTrailing}
+        </View>
       }
       testID={testID}
     >
-      <View className="flex-1">
+      <AnimatedSurface
+        className="flex-row items-start gap-2 overflow-hidden px-5 pt-1"
+        style={placeStyle}
+      >
+        <PlaceChip eyebrow={eyebrow} namespace={namespace} />
+        {details}
+      </AnimatedSurface>
+      <View
+        className="flex-1 overflow-hidden bg-canvas"
+        style={{ borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet }}
+      >
         <ScrollView
           className="flex-none"
-          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 8 }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20 }}
           keyboardShouldPersistTaps="handled"
         >
-          <EyebrowRow eyebrow={eyebrow} namespace={namespace} />
           <TextInput
             accessibilityLabel={titleLabel}
             className="font-heading text-[26px] leading-[32px] text-ink"
@@ -214,34 +271,16 @@ export function ComposerShell({
             onFocus={() => {
               setBodyActive(false);
             }}
-            onSubmitEditing={() => {
-              descriptionInput.current?.focus();
-            }}
             placeholder="Title"
+            ref={titleInput}
             placeholderTextColor={colors.inkSoft}
-            returnKeyType="next"
-            // Return moves on rather than inserting a line break: a title is one line of text that
-            // happens to wrap, not a place to write paragraphs.
+            returnKeyType="done"
+            // Return dismisses the keyboard rather than inserting a line break: a title is one
+            // line of text that happens to wrap, not a place to write paragraphs.
             submitBehavior="blurAndSubmit"
             style={{ maxHeight: titleMaxHeight(fontScale) }}
             testID={`${namespace}-title`}
             value={title}
-          />
-          {/* Always visible, never behind a control. A description is part of writing a note, and
-              a note nobody described is the ordinary case rather than an incomplete one. */}
-          <TextInput
-            accessibilityLabel="Description"
-            className="mt-1 font-body text-[15px] leading-[22px] text-ink"
-            editable={!locked && !readOnly}
-            onChangeText={onDescriptionChange}
-            onFocus={() => {
-              setBodyActive(false);
-            }}
-            placeholder="Add a description"
-            placeholderTextColor={colors.inkSoft}
-            ref={descriptionInput}
-            testID={`${namespace}-description`}
-            value={description}
           />
         </ScrollView>
 
@@ -267,43 +306,30 @@ export function ComposerShell({
 }
 
 /**
- * The row, spelled once for both forms.
- *
- * `h-11` is the 44pt target the pressable form needs; the label form takes it too, because a title
- * that sat at a different height depending on which screen you were on is exactly the drift this
- * shell exists to remove. It is one constant rather than two equal literals so it cannot drift.
+ * Where it is filed, as the same pill wherever it is offered: the place's own mark and its name, or
+ * the question while nothing is chosen.
  */
-const EYEBROW_ROW = 'h-11 flex-row items-center';
-
-/** The eyebrow, at one row height whichever form it takes. */
-function EyebrowRow({ eyebrow, namespace }: { eyebrow: ComposerEyebrow; namespace: string }) {
+function PlaceChip({ eyebrow, namespace }: { eyebrow: ComposerEyebrow; namespace: string }) {
   if (eyebrow.kind === 'absent') return null;
 
-  const testID = `${namespace}-eyebrow`;
+  const shared = {
+    accessibilityLabel: eyebrow.spoken,
+    icon: eyebrow.mark !== undefined ? undefined : MapPin,
+    label: eyebrow.label,
+    mark: eyebrow.mark,
+    style: { flexShrink: 1 },
+    testID: `${namespace}-eyebrow`,
+  } as const;
 
-  if (eyebrow.kind === 'label') {
-    return (
-      <View className={EYEBROW_ROW} testID={testID}>
-        <Eyebrow accessibilityLabel={eyebrow.spoken}>{eyebrow.label}</Eyebrow>
-      </View>
-    );
-  }
-
-  return (
-    <PressableFeedback
+  return eyebrow.kind === 'label' ? (
+    <Chip {...shared} />
+  ) : (
+    <Chip
+      {...shared}
       accessibilityHint={eyebrow.hint}
-      accessibilityLabel={eyebrow.spoken}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: eyebrow.disabled }}
-      className={`${EYEBROW_ROW} gap-1 ${eyebrow.disabled ? 'opacity-60' : ''}`}
       disabled={eyebrow.disabled}
       onPress={eyebrow.onPress}
-      stateLayerColor={colors.primary}
-      testID={testID}
-      treatment="button"
-    >
-      <Eyebrow>{eyebrow.label}</Eyebrow>
-      <ChevronRight color={colors.primary} size={18} strokeWidth={2} />
-    </PressableFeedback>
+      trailingIcon={ChevronDown}
+    />
   );
 }

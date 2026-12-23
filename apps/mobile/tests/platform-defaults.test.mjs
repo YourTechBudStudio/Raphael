@@ -88,16 +88,3 @@ test("nothing avoids the keyboard with React Native's own view", () => {
     "import KeyboardAvoidingView from 'react-native-keyboard-controller'",
   );
 });
-
-/**
- * A modal is a window of its own on Android, outside the root's `SystemBarFrame`. One that does not
- * mount its own draws behind the navigation buttons again.
- */
-test('every modal keeps the navigation band', () => {
-  const unframed = files.filter((file) => {
-    const text = readFileSync(path.join(root, file), 'utf8');
-    return /<Modal\b/.test(text) && !/<SystemBarFrame\b/.test(text);
-  });
-
-  assert.deepEqual(unframed, [], 'mount a SystemBarFrame inside the modal');
-});

@@ -267,15 +267,11 @@ describe('the active projects section', () => {
     }
   });
 
-  it('says so quietly when nothing is selected', async () => {
+  it('hides the active projects heading when nothing is selected', async () => {
     const screen = await homeWith(ONE_EMPTY_AREA);
 
     try {
-      assert.ok(
-        screen
-          .text()
-          .includes('No active projects. Mark one as Active from its page to keep it here.'),
-      );
+      assert.ok(!screen.text().includes('Active projects'));
     } finally {
       screen.unmount();
     }
@@ -306,68 +302,6 @@ describe('the active projects section', () => {
         !screen.text().includes('No active projects'),
         'a failure is not an empty selection',
       );
-    } finally {
-      screen.unmount();
-    }
-  });
-});
-
-describe('a toggle from a card', () => {
-  it('puts a refusal beneath the card that issued it, and no other', async () => {
-    const screen = await homeWith(CONTAINERS);
-
-    try {
-      act(() => {
-        screen.bolt('Backend')?.click();
-      });
-      await flush();
-      // While the write is in flight the control is busy and carries no sentence of its own.
-      assert.equal(screen.bolt('Backend')?.getAttribute('aria-busy'), 'true');
-      assert.ok(!screen.text().includes('Active status did not update'));
-
-      await flush(() => {
-        server.settle(WRITE, refused());
-      });
-
-      assert.ok(screen.text().includes('Active status did not update. Try again.'));
-      // One sentence, under one card. A screen-level instance would have drawn it once for the
-      // whole section, or lost it the moment another card wrote.
-      assert.equal(screen.text().split('Active status did not update').length - 1, 1);
-      assert.equal(screen.bolt('Kitchen')?.getAttribute('aria-busy'), 'false');
-    } finally {
-      screen.unmount();
-    }
-  });
-
-  it('keeps the card, with what it last read, when the refresh after a success fails', async () => {
-    const screen = await homeWith(CONTAINERS);
-
-    try {
-      act(() => {
-        screen.bolt('Backend')?.click();
-      });
-      await flush();
-      // The server accepts the deactivation, and the tree is read back.
-      await flush(() => {
-        server.settle(WRITE, {
-          ok: true,
-          value: { entity: { id: 11, revision: 4, active: false } },
-        });
-      });
-      // That read back is a fresh traversal, and its first page fails.
-      await flush(() => {
-        server.settle(TRAVERSAL, refused());
-      });
-
-      // The card is still here, showing the value from the reading that is still on hand, and the
-      // banner says that reading is not current. The next successful refresh removes it. This is the
-      // cost of awaiting the re-read, not a lost write.
-      assert.ok(screen.text().includes('Backend'));
-      assert.equal(screen.bolt('Backend')?.getAttribute('aria-busy'), 'false');
-      assert.equal(screen.bolt('Backend')?.getAttribute('aria-label'), 'Mark Backend as inactive');
-      assert.ok(screen.text().includes('The most recent check did not reach the server'));
-      // No sentence of its own beside the banner: one explanation of one failure is enough.
-      assert.ok(!screen.text().includes('Active status did not update'));
     } finally {
       screen.unmount();
     }

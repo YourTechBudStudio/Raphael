@@ -18,7 +18,7 @@ import {
   type SelectorField,
 } from './errors.ts';
 import { fileDescriptorColumns } from './file-store.ts';
-import { favoriteExpression } from './projection.ts';
+import { bodyPreviewExpression, favoriteExpression } from './projection.ts';
 import { nodes } from './schema.ts';
 import { raise } from './storage-failures.ts';
 import type { Orm } from './store.ts';
@@ -204,6 +204,7 @@ export const SUMMARY_COLUMNS_OF_NODES = {
   revision: nodes.revision,
   title: nodes.title,
   description: nodes.description,
+  bodyPreview: bodyPreviewExpression(nodes.bodyText),
   tags: nodes.tags,
   active: nodes.active,
   updatedAt: nodes.updatedAt,

@@ -23,7 +23,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { Archive } = await import('lucide-react-native');
-const { FavoriteButton, ListRow, ShapeMark } = await import('../src/ui/index.ts');
+const { FavoriteButton, ListRow, NodeMark } = await import('../src/ui/index.ts');
 
 after(() => {
   dom.teardown();
@@ -134,18 +134,9 @@ describe('a list row', () => {
       row({ mark: { kind: 'note', id: 41 }, parent: { kind: 'project', id: 12, title: 'Auth' } }),
     );
 
-    // The area's `Layers`, outside the row's own mark.
-    assert.equal(
-      inArea
-        .$$('[data-icon="Layers"]')
-        .filter((icon) => icon.closest('[data-testid="shape-mark"]') === null).length,
-      1,
-    );
-    assert.equal(
-      inProject.$$('[data-icon="Layers"]').length,
-      0,
-      "a project's pill carries its emblem, not the area mark",
-    );
+    assert.equal(inArea.$$('[data-testid="mark-area"]').length, 1);
+    assert.equal(inProject.$$('[data-testid="mark-project"]').length, 1);
+    assert.equal(inProject.$$('[data-testid="mark-area"]').length, 0);
   });
 
   it('calls back when pressed, and carries the hint it is given', () => {
@@ -219,30 +210,25 @@ describe('a list row', () => {
   });
 });
 
-describe('a shape mark', () => {
-  it('is silent: no label, and hidden from the screen reader', () => {
+describe('a node mark', () => {
+  it('is silent: no label of its own', () => {
     for (const kind of ['area', 'project', 'note']) {
-      const view = render(createElement(ShapeMark, { kind, id: 7 }));
-      const mark = view.$('[data-testid="shape-mark"]');
+      const view = render(createElement(NodeMark, { kind, id: 7 }));
 
-      assert.ok(mark !== null);
-      assert.equal(mark.getAttribute('aria-label'), null);
+      assert.ok(view.$(`[data-testid="mark-${kind}"]`) !== null);
       assert.equal(view.$$('[aria-label]').length, 0);
     }
   });
 
-  it('draws each kind on its own shape with its own icon', () => {
-    const area = render(createElement(ShapeMark, { kind: 'area', id: 1 }));
-    const project = render(createElement(ShapeMark, { kind: 'project', id: 12 }));
-    const note = render(createElement(ShapeMark, { kind: 'note', id: 41 }));
+  it('draws the same node the same way every time, and its neighbour differently', () => {
+    const drawn = (id) =>
+      render(createElement(NodeMark, { kind: 'project', id }))
+        .$$('[data-svg="path"]')
+        .map((path) => path.getAttribute('d'))
+        .join();
 
-    assert.equal(area.$$('[data-svg="path"]').length, 1);
-    assert.equal(area.$$('[data-icon="Layers"]').length, 1);
-    assert.equal(project.$$('[data-svg="path"]').length, 1);
-    assert.equal(project.$$('[data-icon="Layers"]').length, 0);
-    // A note sits on a soft square, drawn as a bordered view rather than a path.
-    assert.equal(note.$$('[data-svg="path"]').length, 0);
-    assert.equal(note.$$('[data-icon="FileText"]').length, 1);
+    assert.equal(drawn(12), drawn(12));
+    assert.notEqual(drawn(12), drawn(13));
   });
 });
 

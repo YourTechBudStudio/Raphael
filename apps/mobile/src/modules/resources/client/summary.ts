@@ -1,12 +1,9 @@
 /**
  * What a note card needs, and nothing a server summary does not already carry.
  *
- * The shape matters because the one it replaced was a different thing wearing the same word. The
- * session-only `Resource` had a string id, a `summary` that was a slice of the body, a `createdAt`
- * this app invented and a `parent` reference it stored. A server summary has a numeric id the server
- * minted, a `description` the author wrote, a revision, a parent id, and **no body and no timestamp**
- * - so there is nothing here to make an excerpt or a "2 h ago" line out of, and nothing pretends
- * otherwise.
+ * A server summary carries a numeric id the server minted, a title, tags, a bounded plain-text
+ * `excerpt` derived from the body, a revision, and a parent id - with no full body and no
+ * timestamp, so no card downloads a document or invents a "2 h ago" line.
  */
 
 import type { NodeSummary } from '@raphael/contracts/nodes';
@@ -14,8 +11,11 @@ import type { NodeSummary } from '@raphael/contracts/nodes';
 export interface NoteSummaryItem {
   readonly id: number;
   readonly title: string;
-  /** The card's secondary line. The empty string when unset; never a body excerpt. */
+  /** Kept in the contract, no longer displayed on cards. */
   readonly description: string;
+  /** Short plain-text body preview from the server, empty when the note has no body text. */
+  readonly excerpt: string;
+  readonly tags: readonly string[];
   readonly slug: string;
   readonly revision: number;
   /** The container the note sits in. Presentation looks its title up; nothing stores it. */
@@ -44,6 +44,8 @@ export const toNoteSummaryItem = (summary: NodeSummary): NoteSummaryItem | null 
     id: summary.id,
     title: summary.title,
     description: summary.description,
+    excerpt: summary.excerpt ?? '',
+    tags: summary.tags,
     slug: summary.slug,
     revision: summary.revision,
     parentId: summary.parentId,

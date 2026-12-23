@@ -177,13 +177,14 @@ describe('notes on a real server, read back by the real queries', () => {
         id: note.id,
         title: 'Tiles',
         description: '',
+        excerpt: 'the grey ones',
+        tags: [],
         slug: note.slug,
         revision: note.revision,
         parentId: area.id,
         archived: false,
       });
-      // A summary has no body and no timestamp, which is why no card fetches one and why nothing
-      // on a card can claim when it was last touched.
+      // A summary carries only a bounded excerpt, never a full body or timestamp.
       assert.equal('body' in card, false);
       assert.equal('updatedAt' in card, false);
       handle.stop();

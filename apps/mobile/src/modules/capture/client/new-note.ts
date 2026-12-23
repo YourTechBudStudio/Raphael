@@ -5,15 +5,19 @@
 
 import { useCallback, useRef, useState } from 'react';
 
+import type { ContainerRef } from '../../../infrastructure/api/contracts';
 import { openCapture } from '../../navigation';
 import { startDraft } from '../../unsent';
 import { NOT_KEPT_STATUS } from '../copy.ts';
 
 export interface NewNote {
-  readonly start: () => void;
+  /** `from` is the area or project it was started on, and where it goes unless that is changed. */
+  readonly start: (from?: ContainerRef | null) => void;
   /** True while the draft is being created. A second press cannot start a second note. */
   readonly busy: boolean;
   readonly problem: string | null;
+  /** The problem has been said. */
+  readonly dismiss: () => void;
 }
 
 export const useNewNote = (): NewNote => {
@@ -22,14 +26,14 @@ export const useNewNote = (): NewNote => {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const start = useCallback(() => {
+  const start = useCallback((from: ContainerRef | null = null) => {
     if (starting.current) return;
 
     starting.current = true;
     setBusy(true);
     setProblem(null);
 
-    void startDraft({ nodeType: 'resource', kind: 'note', destination: null })
+    void startDraft({ nodeType: 'resource', kind: 'note', destination: from })
       .then((id) => {
         if (id === null) setProblem(`${NOT_KEPT_STATUS.text}.`);
         else openCapture(id);
@@ -40,5 +44,9 @@ export const useNewNote = (): NewNote => {
       });
   }, []);
 
-  return { start, busy, problem };
+  const dismiss = useCallback(() => {
+    setProblem(null);
+  }, []);
+
+  return { start, busy, problem, dismiss };
 };

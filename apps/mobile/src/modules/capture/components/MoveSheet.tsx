@@ -1,15 +1,16 @@
 import type { NodeType, ResourceKind } from '@raphael/contracts/nodes';
 import { X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { ContainerRef } from '../../../infrastructure/api/contracts';
-import { colors, IconButton, SearchField, Sheet, SheetBody, SheetHeader } from '../../../ui';
+import { WaitingLine, IconButton, SearchField, Sheet, SheetBody, SheetHeader } from '../../../ui';
 import { filterTree, SelectableTree } from '../../browse';
 import {
   ancestorsOf,
   HierarchyError,
   HierarchyStale,
+  TOP_LEVEL,
   useHierarchy,
   type HierarchyNode,
 } from '../../collections';
@@ -18,9 +19,7 @@ import {
   MOVE_CLOSE_WAITING_HINT,
   MOVE_ROOT_CURRENT_HINT,
   MOVE_ROOT_HINT,
-  MOVE_ROOT_LABEL,
   MOVE_ROOT_PLACE,
-  MOVE_ROOT_TAG,
   MOVE_SHEET_TITLE,
   MOVE_TREE_EMPTY,
   MOVE_TREE_FAILED,
@@ -177,8 +176,7 @@ export function MoveSheet({
       root={
         root
           ? {
-              label: MOVE_ROOT_LABEL,
-              tag: MOVE_ROOT_TAG,
+              label: TOP_LEVEL,
               hint: parentId === null ? MOVE_ROOT_CURRENT_HINT : MOVE_ROOT_HINT,
               selected: selected === null,
               onSelect: () => {
@@ -195,7 +193,7 @@ export function MoveSheet({
 
   return (
     <Sheet
-      className="gap-4 px-5 pb-4 pt-3"
+      className="gap-4 px-5 pb-4"
       closeUnavailable={busy ? MOVE_CLOSE_WAITING_HINT : undefined}
       label="the move sheet"
       onClose={close}
@@ -216,7 +214,6 @@ export function MoveSheet({
         }
         subtitle={subtitle}
         title={MOVE_SHEET_TITLE}
-        trailing={<View className="w-11" />}
       />
 
       <SearchField
@@ -242,12 +239,7 @@ export function MoveSheet({
             {tree.isError ? (
               <HierarchyError title={MOVE_TREE_FAILED} tree={tree} />
             ) : (
-              <View className="items-center py-8">
-                <ActivityIndicator
-                  accessibilityLabel="Loading areas and projects"
-                  color={colors.primary}
-                />
-              </View>
+              <WaitingLine>Loading areas and projects…</WaitingLine>
             )}
           </View>
         ) : nodes.length === 0 && !root ? (

@@ -63,6 +63,7 @@ const entity = (over = {}) => ({
 
 const open = ({
   answers = [],
+  areas = [],
   draftId = null,
   containerType = 'area',
   parentAreaId = null,
@@ -75,7 +76,7 @@ const open = ({
       if (String(url).endsWith('/list')) {
         return new Response(
           JSON.stringify({
-            items: [],
+            items: areas,
             skip: 0,
             limit: 500,
             hasMore: false,
@@ -209,12 +210,11 @@ describe('the area and project sheet', () => {
 
     try {
       await first.type('Area title', 'Reading');
-      await first.type('Notes', 'Books and papers');
       await first.press('Close');
 
       assert.equal(rows().length, 1);
       assert.equal(rows()[0].status, 'draft');
-      assert.equal(rows()[0].description, 'Books and papers');
+      assert.equal(rows()[0].title, 'Reading');
     } finally {
       first.unmount();
     }
@@ -223,7 +223,6 @@ describe('the area and project sheet', () => {
 
     try {
       assert.equal(again.find('Area title').value, 'Reading');
-      assert.equal(again.find('Notes').value, 'Books and papers');
     } finally {
       again.unmount();
     }
@@ -247,6 +246,33 @@ describe('the area and project sheet', () => {
       assert.deepEqual(sheet.sent[0].parent, { id: 1 });
       assert.deepEqual(sheet.created, [{ type: 'project', id: 5 }]);
       assert.equal(rows().length, 0, 'the row is gone once the server has it');
+    } finally {
+      sheet.unmount();
+    }
+  });
+
+  it('asks where a project goes, and saves it there without losing the title', async () => {
+    const sheet = open({
+      containerType: 'project',
+      areas: [entity({ id: 4, title: 'Garden', slug: 'garden' })],
+      answers: [{ status: 201, body: { entity: entity({ id: 5, type: 'project', parentId: 4 }) } }],
+    });
+
+    try {
+      await sheet.settle();
+      await sheet.type('Project title', 'Raised beds');
+      assert.ok(sheet.text().includes('Where does it go?'));
+      await sheet.press('Save');
+      assert.equal(sheet.sent.length, 0, 'a project cannot be saved without an area');
+
+      await sheet.press('Choose where this project goes');
+      await sheet.press('Garden');
+      assert.equal(sheet.find('Project title').value, 'Raised beds');
+      assert.deepEqual(rows()[0].destination, { type: 'area', id: 4 });
+
+      await sheet.press('Save');
+      assert.deepEqual(sheet.sent[0].parent, { id: 4 });
+      assert.deepEqual(sheet.created, [{ type: 'project', id: 5 }]);
     } finally {
       sheet.unmount();
     }

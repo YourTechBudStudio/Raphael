@@ -2,7 +2,7 @@ import { Check, Search } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
-import { EmptyState, PressableFeedback, SearchField, colors } from '../../../ui';
+import { EmptyState, NodeMark, PressableFeedback, SearchField, colors } from '../../../ui';
 import {
   areaOptions,
   HierarchyError,
@@ -148,6 +148,7 @@ function AreaRow({ option, selected, disabled, onPress }: AreaRowProps) {
       onPress={onPress}
       style={{ minHeight: 52 }}
     >
+      <NodeMark id={option.id} kind="area" size={36} />
       <View className="flex-1 justify-center py-2">
         <Text
           className={`font-body-semibold text-[16px] leading-[22px] ${selected ? 'text-primary' : 'text-ink'}`}

@@ -89,6 +89,7 @@ export function ToggleLabel({
         <BloomIcon
           dropColor={mark.dropColor}
           inactiveColor={mark.inactiveColor}
+          detail={mark.detail}
           path={mark.path}
           selected={selected}
         />

@@ -1,5 +1,4 @@
 import type { LucideIcon } from 'lucide-react-native';
-import { Layers } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import Animated, {
@@ -9,11 +8,9 @@ import Animated, {
   useReducedMotion,
 } from 'react-native-reanimated';
 
-import { colors } from '../theme';
-import { Emblem } from './Emblem';
-import { emblemFor } from './emblem-for';
+import { NodeMark, type MarkKind } from '../marks';
+import { ParentPill, type ListRowParent } from './ParentPill';
 import { PressableFeedback } from './PressableFeedback';
-import { ShapeMark, type MarkKind } from './ShapeMark';
 import { StatePill } from './StatePill';
 import { useWaitingPulse } from './waiting-pulse';
 
@@ -27,13 +24,6 @@ const MARK_SIZE = 54;
 
 /** How far the failure line sits in, so it starts under the title rather than under the mark. */
 const FAILURE_INDENT = 72;
-
-/** The container a row lives in, as the pill on its second line names it. */
-export interface ListRowParent {
-  readonly kind: 'area' | 'project';
-  readonly id: number;
-  readonly title: string;
-}
 
 /** A state the row is in, drawn as a pill and said in the row's spoken label. */
 export interface ListRowStatus {
@@ -63,22 +53,6 @@ export interface ListRowProps {
   onPress: () => void;
   accessibilityHint?: string | undefined;
   testID?: string | undefined;
-}
-
-/** The parent, as a small pill with its own tiny mark: "▢ Work". */
-function ParentPill({ parent }: { parent: ListRowParent }) {
-  return (
-    <View className="flex-row items-center gap-1 rounded-full bg-wave px-2 py-0.5">
-      {parent.kind === 'area' ? (
-        <Layers color={colors.primary} size={12} strokeWidth={2.2} />
-      ) : (
-        <Emblem name={emblemFor('project', parent.id)} size={13} />
-      )}
-      <Text className="font-body-medium text-[13px] text-ink" numberOfLines={1}>
-        {parent.title}
-      </Text>
-    </View>
-  );
 }
 
 const LABEL = 'font-body text-[14px] text-ink-soft';
@@ -150,7 +124,7 @@ export function ListRow({
           onPress={onPress}
           style={{ flex: 1 }}
         >
-          <ShapeMark id={mark.id} kind={mark.kind} size={MARK_SIZE} />
+          <NodeMark id={mark.id} kind={mark.kind} size={MARK_SIZE} />
           <View className="flex-1 gap-1.5">
             <Text className="font-heading text-[16px] leading-[22px] text-ink" numberOfLines={2}>
               {title}

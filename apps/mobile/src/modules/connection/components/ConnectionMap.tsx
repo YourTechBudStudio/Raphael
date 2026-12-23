@@ -20,13 +20,13 @@ const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 const PHONE = 72;
 const SERVER = 92;
-/** The phone sits in from the edge so its tilt is not clipped. */
-const PHONE_INSET = 8;
+/** The mark's own margin, given back so its square lines up with the gutter. */
+const PHONE_INSET = -6;
 /** Room between the phone's row and the server's, which the thread spends turning the corner. */
 const DROP = 64;
 /** How far the server's words sit below the thread's way in, so the two never touch. */
 const LABEL_CLEARANCE = 14;
-/** The cookie's left scallop sits this far inside its box. */
+/** The server's tile starts this far inside its box. */
 const SERVER_EDGE = 8;
 const DRAW_MS = 700;
 
@@ -88,7 +88,7 @@ interface Thread {
  */
 function threadFor({ width, phoneRow, serverTop }: Geometry): Thread {
   const x0 = PHONE_INSET + PHONE / 2;
-  const y0 = PHONE - 2;
+  const y0 = PHONE - 5;
   const y1 = Math.max(y0, phoneRow);
   const x3 = width - SERVER + SERVER_EDGE;
   const y3 = serverTop + SERVER / 2;
@@ -169,7 +169,7 @@ function BrokenThread({ thread }: { thread: Thread }) {
       <Path
         d={thread.d}
         fill="none"
-        stroke={colors.lilac}
+        stroke={colors.lilacDeep}
         strokeDasharray={[1, 8]}
         strokeLinecap="round"
         strokeWidth={3}
@@ -262,7 +262,7 @@ export function ConnectionMap({ connection, rejection }: ConnectionMapProps) {
             importantForAccessibility="no-hide-descendants"
             style={{ marginLeft: PHONE_INSET }}
           >
-            <PhoneMark size={PHONE} tilt={-8} />
+            <PhoneMark size={PHONE} />
           </View>
           <View
             accessibilityLabel={`This phone. ${phone.text}.`}
@@ -286,17 +286,17 @@ export function ConnectionMap({ connection, rejection }: ConnectionMapProps) {
               .filter((part) => part !== null)
               .join(', ')}
             accessible
-            className="flex-1 items-end gap-0.5 pr-3"
+            className="flex-1 items-end gap-0.5 pr-1"
             style={{ paddingTop: SERVER / 2 + LABEL_CLEARANCE }}
           >
             <Text className="font-body text-[14px] leading-[20px] text-ink-soft">Your server</Text>
-            <Text className="text-right font-heading text-[17px] leading-[23px] text-ink">
+            <Text className="text-right font-heading text-[15px] leading-[22px] text-ink">
               {connection.origin}
             </Text>
             {server === null ? null : <StatusLine align="right" status={server} />}
           </View>
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <ServerMark faint={!joined} size={SERVER} tilt={14} />
+            <ServerMark mode={joined ? 'joined' : 'broken'} size={SERVER} />
           </View>
         </View>
 

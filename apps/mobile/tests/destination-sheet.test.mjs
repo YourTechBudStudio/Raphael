@@ -114,6 +114,8 @@ const activate = (transport, activation) => {
 const open = (options = {}) => {
   const sent = [];
   const answers = options.answers ?? [];
+  let gate = null;
+  let openGate = () => {};
   const transport = createTransport({
     endpoint: ENDPOINT,
     apiKey: KEY,
@@ -144,6 +146,7 @@ const open = (options = {}) => {
       }
 
       sent.push(body);
+      await gate;
 
       const next = answers.shift();
 
@@ -189,6 +192,16 @@ const open = (options = {}) => {
     sent,
     selected,
     closed,
+    /** Keeps the next answers waiting until `release`. */
+    hold: () => {
+      gate = new Promise((resolve) => {
+        openGate = resolve;
+      });
+    },
+    release: () => {
+      openGate();
+      gate = null;
+    },
     text: () => host.textContent ?? '',
     find,
     press: (label) => {
@@ -247,14 +260,27 @@ beforeEach(async () => {
 });
 
 describe('what the sheet offers to create', () => {
-  it('offers an area at the root, and refuses to pretend a project can live there', async () => {
+  it('offers an area at the root, and asks which area a project goes in', async () => {
     const sheet = open();
 
     try {
       assert.ok(sheet.find('New area') !== null);
-      // The root holds only areas, so the chip is there and unavailable rather than absent: what is
-      // missing is the area to put it in, and a control that vanishes does not say that.
-      assert.equal(sheet.find('New project').disabled, true);
+      // The root holds only areas, so a project waits for one to be tapped before it can be made.
+      sheet.press('New project');
+      sheet.type('Project title', 'Reading');
+      assert.ok(sheet.text().includes('Tap the area it goes in.'));
+      assert.equal(sheet.find('Create').disabled, true);
+      sheet.press('Work');
+      assert.ok(sheet.text().includes('Goes in Work.'));
+      assert.equal(sheet.find('Create').disabled, false);
+      assert.equal(sheet.find('Project title').value, 'Reading', 'the title is still there');
+      sheet.press('Cancel');
+      await sheet.settle();
+      assert.notEqual(
+        sheet.find('Work').getAttribute('aria-selected'),
+        'true',
+        'cancelling leaves nothing looking chosen',
+      );
 
       sheet.press('New area');
       sheet.type('Area title', 'Reading');
@@ -285,24 +311,18 @@ describe('what the sheet offers to create', () => {
     }
   });
 
-  it('puts a new area at the root when what is selected is a project', async () => {
+  it('creates beside a selected project, in the area that project lives in', async () => {
     const sheet = open({
       selected: { type: 'project', id: 2 },
-      answers: [{ status: 201, body: { entity: entity({ id: 4 }) } }],
+      answers: [{ status: 201, body: { entity: entity({ id: 4, parentId: 1 }) } }],
     });
 
     try {
-      // Only a selected *area* is a place to create inside. Reaching for the project's parent would
-      // file the new area beside it, in an area nobody picked.
-      assert.equal(
-        sheet.find('New project').disabled,
-        true,
-        'and a project cannot hold one either',
-      );
-      // The hint describes where it actually goes, rather than "inside the chosen one".
+      assert.equal(sheet.find('New project').disabled, false);
+      // The hint names where it actually goes.
       assert.equal(
         sheet.find('New area').getAttribute('aria-description'),
-        'Creates an area at the top level',
+        'Creates an area inside Work',
       );
 
       sheet.press('New area');
@@ -310,7 +330,7 @@ describe('what the sheet offers to create', () => {
       sheet.press('Create');
       await sheet.settle();
 
-      assert.deepEqual(sheet.sent[0].parent, { path: '/' });
+      assert.deepEqual(sheet.sent[0].parent, { id: 1 });
     } finally {
       sheet.unmount();
     }
@@ -409,6 +429,47 @@ describe('what an answer does to the sheet', () => {
       assert.deepEqual(sheet.selected, []);
       assert.deepEqual(sheet.closed, []);
       assert.equal(sheet.find('Area title').value, 'Reading');
+    } finally {
+      sheet.unmount();
+    }
+  });
+
+  it('still takes a place that exists while a new one is kept for later', async () => {
+    const sheet = open({ answers: ['lost'] });
+
+    try {
+      sheet.press('New project');
+      sheet.type('Project title', 'Reading');
+      sheet.press('Work');
+      sheet.press('Create');
+      await sheet.settle();
+      assert.ok(sheet.text().includes('It’s kept in Unfinished and will keep trying'));
+
+      sheet.press('Work');
+      assert.deepEqual(sheet.selected, [{ type: 'area', id: 1 }]);
+      assert.equal(sheet.find('Project title'), null, 'the kept project lets go of the sheet');
+    } finally {
+      sheet.unmount();
+    }
+  });
+
+  it('does not let a late answer replace a place chosen meanwhile', async () => {
+    const sheet = open({
+      answers: [{ status: 201, body: { entity: entity({ id: 9 }) } }],
+    });
+
+    try {
+      sheet.press('New area');
+      sheet.type('Area title', 'Reading');
+      sheet.hold();
+      sheet.press('Create');
+      await sheet.settle();
+      assert.equal(sheet.sent.length, 1, 'the request is out');
+
+      sheet.press('Work');
+      sheet.release();
+      await sheet.settle();
+      assert.deepEqual(sheet.selected, [{ type: 'area', id: 1 }]);
     } finally {
       sheet.unmount();
     }

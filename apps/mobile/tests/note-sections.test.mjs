@@ -117,7 +117,7 @@ describe('the Notes section, state by state', () => {
   it('says there is nothing here only when the read succeeded', () => {
     const view = section(deriveNoteFeed(observation({ pages: [page([])] })));
 
-    assert.ok(view.text().includes('No notes found.'));
+    assert.ok(view.text().includes('No notes yet.'));
     assert.ok(!view.text().includes('Unable to load notes.'));
     view.unmount();
   });
@@ -126,7 +126,7 @@ describe('the Notes section, state by state', () => {
     const view = section(deriveNoteFeed(observation({ isPending: true, isError: true })));
 
     assert.ok(view.text().includes('Unable to load notes.'));
-    assert.ok(!view.text().includes('No notes found.'), 'a failure must never read as emptiness');
+    assert.ok(!view.text().includes('No notes yet.'), 'a failure must never read as emptiness');
     assert.equal(view.container.querySelectorAll('[data-testid^="note-card-"]').length, 0);
     view.unmount();
   });
@@ -181,7 +181,7 @@ describe('the Notes section, state by state', () => {
       deriveNoteFeed(observation({ pages: [page([1], { hasMore: true })], hasNextPage: true })),
     );
 
-    assert.ok(!view.text().includes('No notes found.'));
+    assert.ok(!view.text().includes('No notes yet.'));
     view.unmount();
   });
 });
@@ -213,26 +213,7 @@ describe('Home and a container say different things', () => {
   });
 });
 
-describe('the heading accessory', () => {
-  it('is drawn on the heading’s row when a screen has one, and nowhere otherwise', () => {
-    const view = section(deriveNoteFeed(observation({ pages: [page([])] })), HOME_NOTES_COPY, {
-      headingTrailing: createElement(
-        'span',
-        { 'data-testid': 'heading-accessory' },
-        '3 unfinished',
-      ),
-    });
-
-    assert.ok(has(view.container, '[data-testid="heading-accessory"]'));
-    assert.ok(view.text().includes('Notes'));
-    view.unmount();
-
-    const bare = section(deriveNoteFeed(observation({ pages: [page([])] })), HOME_NOTES_COPY);
-
-    assert.ok(!has(bare.container, '[data-testid="heading-accessory"]'));
-    bare.unmount();
-  });
-
+describe('the note grid', () => {
   /**
    * The grid draws the server's notes and nothing else.
    *
@@ -240,7 +221,7 @@ describe('the heading accessory', () => {
    * unfinished cards of any kind now, so the mechanism was removed rather than left with no caller,
    * and this says so where the tests for it used to be.
    */
-  it('is the only thing a screen may add; the grid itself takes no cards but the server’s', () => {
+  it('takes no cards but the server’s', () => {
     const view = render(createElement(NoteGrid, { items: [note(1), note(2)] }));
 
     assert.deepEqual(cardOrder(view.container), ['note-card-1', 'note-card-2']);
@@ -248,50 +229,55 @@ describe('the heading accessory', () => {
   });
 });
 
+const KITCHEN = { type: 'project', id: 12, title: 'Kitchen' };
+
 describe('a note card', () => {
   it('names where it is filed when the hierarchy could answer', () => {
-    const view = render(createElement(NoteCard, { note: note(1), location: 'Kitchen' }));
+    const view = render(createElement(NoteCard, { note: note(1), location: KITCHEN }));
 
     assert.ok(view.text().includes('Kitchen'));
-    // The location replaces the kind label rather than joining it.
-    assert.equal(has(view.container, '[data-icon="Layers"]'), true);
+    assert.equal(has(view.container, '[data-testid="mark-project"]'), true);
     assert.equal(has(view.container, '[data-icon="FileText"]'), false);
     view.unmount();
   });
 
-  it('falls back to the kind when it could not', () => {
+  it('says nothing about where when it could not', () => {
     const view = render(createElement(NoteCard, { note: note(1) }));
 
-    assert.ok(view.text().includes('Note'));
-    assert.equal(has(view.container, '[data-icon="FileText"]'), true);
-    assert.equal(has(view.container, '[data-icon="Layers"]'), false);
+    assert.equal(has(view.container, '[data-testid="mark-project"]'), false);
     view.unmount();
   });
 
-  it('shows a description only when there is one', () => {
+  it('shows a short body excerpt when present, and never the description', () => {
     const withText = render(
-      createElement(NoteCard, { note: note(1, { description: 'About it' }) }),
+      createElement(NoteCard, {
+        note: note(1, { description: 'About it', excerpt: 'First couple lines of the note body.' }),
+      }),
     );
-    assert.ok(withText.text().includes('About it'));
+    assert.ok(!withText.text().includes('About it'));
+    assert.ok(withText.text().includes('First couple lines of the note body.'));
     withText.unmount();
-
-    const without = render(createElement(NoteCard, { note: note(1) }));
-    assert.equal(without.container.querySelectorAll('[data-text]').length >= 1, true);
-    without.unmount();
   });
 
-  it('speaks as one sentence naming the note and where it is', () => {
+  it('speaks as one sentence naming the note, excerpt, tags and where it is', () => {
     const view = render(
       createElement(NoteCard, {
-        note: note(1, { description: 'About it' }),
-        location: 'Kitchen',
+        note: note(1, {
+          description: 'About it',
+          excerpt: 'First line of body',
+          tags: ['design', 'home'],
+        }),
+        location: KITCHEN,
         onOpen: () => undefined,
       }),
     );
     const card =
       view.container.querySelector('[aria-label]') ?? view.container.querySelector('button');
 
-    assert.equal(card.getAttribute('aria-label'), 'Note. Note 1. About it. In Kitchen');
+    assert.equal(
+      card.getAttribute('aria-label'),
+      'Note. Note 1. First line of body. Tagged design, home. In Kitchen',
+    );
     view.unmount();
   });
 
@@ -332,7 +318,7 @@ describe('the Archived pill', () => {
     const view = render(
       createElement(NoteCard, {
         note: note(1, { archived: true }),
-        location: 'Kitchen',
+        location: KITCHEN,
         markArchived: true,
         onOpen: () => undefined,
       }),
@@ -344,7 +330,7 @@ describe('the Archived pill', () => {
     view.unmount();
   });
 
-  it('sits in the eyebrow beside the kind when the location is not known', () => {
+  it('is drawn on its own when the location is not known', () => {
     const view = render(
       createElement(NoteCard, { note: note(1, { archived: true }), markArchived: true }),
     );
@@ -358,7 +344,7 @@ describe('the Archived pill', () => {
     const view = render(
       createElement(NoteCard, {
         note: note(1, { archived: true }),
-        location: 'Kitchen',
+        location: KITCHEN,
         onOpen: () => undefined,
       }),
     );

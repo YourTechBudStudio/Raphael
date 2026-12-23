@@ -11,6 +11,8 @@ import { colors } from '../theme';
 export interface ToggleMark {
   /** Closed outline in a 24 × 24 view box. */
   readonly path: string;
+  /** A line inside the outline, drawn light over the fill. */
+  readonly detail?: string | undefined;
   /** The little drops thrown outward as the mark fills. */
   readonly dropColor: string;
   /** The stroke before it is selected. */
@@ -40,6 +42,7 @@ export const ACTIVE_MARK: ToggleMark = {
  */
 export const ARCHIVE_MARK: ToggleMark = {
   path: 'M3 3h18a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z',
+  detail: 'M10 12h4',
   dropColor: colors.lilacDeep,
   inactiveColor: colors.ink,
 };

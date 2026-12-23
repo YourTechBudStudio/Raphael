@@ -1,9 +1,19 @@
 import { normalizeTag } from '@raphael/contracts/nodes';
-import { Plus, X } from 'lucide-react-native';
+import clsx from 'clsx';
+import { Pencil, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 
-import { Chip, colors, IconButton, SavePill, Sheet, SheetBody, SheetHeader } from '../../../ui';
+import {
+  colors,
+  IconButton,
+  SavePill,
+  Sheet,
+  SheetBody,
+  SheetHeader,
+  TagField,
+  useSettledFocus,
+} from '../../../ui';
 
 export interface DetailsSheetProps {
   visible: boolean;
@@ -25,8 +35,10 @@ export interface DetailsSheetProps {
    */
   slug: string | null;
   tags: readonly string[];
+  /** Tags in use on other notes, offered for reuse. */
+  suggestions?: readonly string[] | undefined;
   /**
-   * The entity is archived: the same layout, and nothing in it can change. The ID and tags stay
+   * The entity is archived: the same layout, and nothing in it can change. The tags and ID stay
    * readable, because reading an archived note's details is legitimate; only changing them is refused.
    * `subtitle` says why and the way back, which only the screen's lifecycle can word.
    */
@@ -35,9 +47,6 @@ export interface DetailsSheetProps {
   onDone: (details: { slug: string | null; tags: readonly string[] }) => void;
   onClose: () => void;
 }
-
-/** How an unavailable field is drawn: in place, dimmed, so nothing moves when the entity is archived. */
-const UNAVAILABLE = { opacity: 0.38 } as const;
 
 /** Sentence case for a label a person reads, from the lower-case name the status line uses. */
 const sentenceCase = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1);
@@ -50,10 +59,8 @@ const sentenceCase = (value: string): string => value.charAt(0).toUpperCase() + 
  * server - refused, and refused again on the next keystroke. Closing any other way forgets what was
  * typed, which is what makes Cancel mean something.
  *
- * **What it says about saving differs, because the behaviour does.** An existing entity autosaves, so
- * what is applied here goes with everything else; a new note has no autosave and no ID, so the sheet
- * is tags alone and says they are kept until the note is saved. One sentence for both would be false
- * on one of them.
+ * **Tags come first**, because they are what the chip that opens this is called and what people open
+ * it for. The ID is one quiet row below them, and a new note has none yet.
  *
  * **Tags are normalized on the way in, and the ID is not.** A tag's identity is the contract's to
  * decide and `normalizeTag` is that decision, so passing every entry through it is what keeps the
@@ -68,6 +75,7 @@ export function DetailsSheet({
   idLabel,
   slug,
   tags,
+  suggestions,
   readOnly: readOnlyMode = null,
   onDone,
   onClose,
@@ -76,6 +84,7 @@ export function DetailsSheet({
   const [draftSlug, setDraftSlug] = useState(slug ?? '');
   const [draftTags, setDraftTags] = useState<readonly string[]>(tags);
   const [entry, setEntry] = useState('');
+  const tagInput = useRef<TextInput>(null);
   /** What this opening began with. Compared against, never re-read from the props as they move. */
   const opened = useRef({ slug, tags });
 
@@ -89,16 +98,21 @@ export function DetailsSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the opening is the trigger; see `sessionId`
   }, [sessionId]);
 
-  const addTag = () => {
-    const value = normalizeTag(entry);
+  // With what is still in the field: a tag typed and not yet added is one the person meant, so Done
+  // takes it too. An empty entry and an exact repeat are both no-ops rather than errors; everything
+  // else about a tag - its length, how many there are - is the server's to judge.
+  const pending = normalizeTag(entry);
+  const withPending =
+    pending === '' || draftTags.includes(pending) ? draftTags : [...draftTags, pending];
 
+  const addTag = (tag: string) => {
     setEntry('');
-    // An empty entry and an exact repeat are both no-ops rather than errors; everything else about a
-    // tag - its length, how many there are - is the server's to judge.
-    if (value === '' || draftTags.includes(value)) return;
-
-    setDraftTags([...draftTags, value]);
+    if (!draftTags.includes(tag)) setDraftTags([...draftTags, tag]);
   };
+
+  // With no tags there is only one thing to do here, so the field is ready for it. With some, the
+  // person may be here to read or remove one, and the keyboard would cover the note for nothing.
+  useSettledFocus(tagInput, visible && !readOnly && tags.length === 0);
 
   // Against what the sheet opened with, for the same reason the seeding is: a record that moved
   // underneath it must not decide whether Done is offered for what is on screen.
@@ -106,13 +120,12 @@ export function DetailsSheet({
   const changed =
     !readOnly &&
     ((since.slug !== null && draftSlug !== since.slug) ||
-      draftTags.length !== since.tags.length ||
-      draftTags.some((tag, index) => tag !== since.tags[index]));
-  const off = readOnly ? UNAVAILABLE : undefined;
+      withPending.length !== since.tags.length ||
+      withPending.some((tag, index) => tag !== since.tags[index]));
 
   return (
     <Sheet
-      className="gap-5 px-5 pb-4 pt-3"
+      className="gap-5 px-5 pb-4"
       label="the details sheet"
       onClose={onClose}
       visible={visible}
@@ -120,108 +133,71 @@ export function DetailsSheet({
     >
       <SheetHeader
         leading={<IconButton icon={X} label={readOnly ? 'Close' : 'Cancel'} onPress={onClose} />}
-        subtitle={
-          readOnlyMode !== null
-            ? readOnlyMode.subtitle
-            : since.slug === null
-              ? 'Applied when you press Done, and saved when you save the note.'
-              : 'Applied when you press Done, and saved with everything else.'
-        }
-        title="Details"
+        subtitle={readOnlyMode?.subtitle}
+        title="Tags"
         trailing={
-          <SavePill
-            accessibilityHint={
-              since.slug === null ? 'Applies the tags' : `Applies the ${idLabel} and tags`
-            }
-            disabled={!changed}
-            label="Done"
-            onPress={() => {
-              onDone({ slug: since.slug === null ? null : draftSlug.trim(), tags: draftTags });
-            }}
-            testID="details-done"
-          />
+          readOnly ? undefined : (
+            <SavePill
+              accessibilityHint={
+                since.slug === null ? 'Applies the tags' : `Applies the ${idLabel} and tags`
+              }
+              disabled={!changed}
+              label="Done"
+              onPress={() => {
+                onDone({ slug: since.slug === null ? null : draftSlug.trim(), tags: withPending });
+              }}
+              testID="details-done"
+            />
+          )
         }
       />
 
-      <SheetBody contentContainerStyle={{ gap: 20 }}>
+      {/* Full width, so the row of suggestions scrolls to the sheet's own edges. */}
+      <SheetBody className="-mx-5" contentContainerStyle={{ gap: 12, paddingHorizontal: 20 }}>
+        <TagField
+          entry={entry}
+          hint="Tags help you find this later."
+          inputLabel="New tag"
+          inputRef={tagInput}
+          inputTestID="details-tag-entry"
+          onAdd={addTag}
+          onEntry={setEntry}
+          onRemove={(tag) => {
+            setDraftTags(draftTags.filter((item) => item !== tag));
+          }}
+          pending={pending}
+          readOnly={readOnly}
+          removeHint="Removes this tag"
+          suggestions={suggestions}
+          tags={draftTags}
+        />
+
         {since.slug === null ? null : (
-          <View className="gap-2">
-            <Text className="font-body-medium text-[14px] text-ink-soft">
+          <View className="min-h-12 flex-row items-center gap-3 border-t border-line pt-2">
+            <Text className="font-body-medium text-[15px] text-ink-soft">
               {sentenceCase(idLabel)}
             </Text>
             <TextInput
+              accessibilityHint="Used in links to this. It has to be unique where it lives"
               accessibilityLabel={sentenceCase(idLabel)}
               accessibilityState={{ disabled: readOnly }}
               autoCapitalize="none"
               autoCorrect={false}
-              className="h-11 rounded-full bg-card px-4 font-body text-[16px] text-ink"
+              className={clsx(
+                'h-12 min-w-0 flex-1 text-right font-body text-[16px]',
+                readOnly ? 'text-ink-soft' : 'text-ink',
+              )}
               editable={!readOnly}
               onChangeText={setDraftSlug}
               placeholder={idLabel}
               placeholderTextColor={colors.inkSoft}
-              style={off}
+              returnKeyType="done"
               testID="details-slug"
               value={draftSlug}
             />
-            <Text className="font-body text-[13px] leading-[18px] text-ink-soft">
-              The last part of the path, used to link to it. Your server decides whether it is free.
-            </Text>
+            {readOnly ? null : <Pencil color={colors.inkSoft} size={16} strokeWidth={2} />}
           </View>
         )}
-
-        <View className="gap-2">
-          <Text className="font-body-medium text-[14px] text-ink-soft">Tags</Text>
-          <View className="flex-row flex-wrap gap-2">
-            {draftTags.map((tag) =>
-              readOnly ? (
-                <Chip key={tag} label={tag} />
-              ) : (
-                <Chip
-                  accessibilityHint="Removes this tag"
-                  accessibilityLabel={`Remove tag ${tag}`}
-                  key={tag}
-                  label={tag}
-                  onPress={() => {
-                    setDraftTags(draftTags.filter((item) => item !== tag));
-                  }}
-                  trailingIcon={X}
-                />
-              ),
-            )}
-            {draftTags.length === 0 ? (
-              <Text className="font-body text-[15px] leading-[22px] text-ink-soft">
-                No tags yet.
-              </Text>
-            ) : null}
-          </View>
-          <View
-            accessibilityState={{ disabled: readOnly }}
-            className="flex-row items-center gap-2"
-            pointerEvents={readOnly ? 'none' : 'auto'}
-            style={off}
-          >
-            <TextInput
-              accessibilityLabel="New tag"
-              autoCapitalize="none"
-              blurOnSubmit={false}
-              className="h-11 flex-1 rounded-full bg-card px-4 font-body text-[16px] text-ink"
-              editable={!readOnly}
-              onChangeText={setEntry}
-              onSubmitEditing={addTag}
-              placeholder="Add a tag"
-              placeholderTextColor={colors.inkSoft}
-              returnKeyType="done"
-              testID="details-tag-entry"
-              value={entry}
-            />
-            <IconButton
-              disabled={readOnly || entry.trim() === ''}
-              icon={Plus}
-              label="Add tag"
-              onPress={addTag}
-            />
-          </View>
-        </View>
       </SheetBody>
     </Sheet>
   );

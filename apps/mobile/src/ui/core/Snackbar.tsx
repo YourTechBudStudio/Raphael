@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Animated, Easing, Text, View, type LayoutChangeEvent } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { reportSnackbar } from './snackbar-lift';
 import { SNACKBAR_HOLD_MS, SNACKBAR_IN_MS, SNACKBAR_OUT_MS } from './snackbar-motion';
 
 /** How far above the safe-area edge it sits. */
@@ -15,8 +16,6 @@ export interface SnackbarProps {
   onShown?: (() => void) | undefined;
   /** Called after it has held its time and left, so the host can clear what it was showing. */
   onHidden?: (() => void) | undefined;
-  /** Its measured height, so a host can lift what the snackbar would otherwise cover. */
-  onHeight?: ((height: number) => void) | undefined;
   testID?: string | undefined;
 }
 
@@ -31,7 +30,7 @@ export interface SnackbarProps {
  * and it fires when the message has been rendered - not when the component mounted, and not when it
  * left - so a success nobody was shown survives to be shown later instead of being quietly spent.
  */
-export function Snackbar({ message, onShown, onHidden, onHeight, testID }: SnackbarProps) {
+export function Snackbar({ message, onShown, onHidden, testID }: SnackbarProps) {
   const progress = useRef(new Animated.Value(0)).current;
   const reducedMotion = useReducedMotion();
   const shown = useRef<string | null>(null);
@@ -84,6 +83,21 @@ export function Snackbar({ message, onShown, onHidden, onHeight, testID }: Snack
     };
   }, [message, progress, reducedMotion]);
 
+  const id = useId();
+  const [height, setHeight] = useState(0);
+  const speaking = message !== null;
+
+  // What it would cover rises for as long as it is up.
+  useEffect(() => {
+    if (!speaking) return;
+
+    reportSnackbar(id, height);
+
+    return () => {
+      reportSnackbar(id, null);
+    };
+  }, [id, speaking, height]);
+
   const insets = useSafeAreaInsets();
 
   return (
@@ -96,7 +110,7 @@ export function Snackbar({ message, onShown, onHidden, onHeight, testID }: Snack
       <Animated.View
         className="rounded-card bg-ink px-4 py-3"
         onLayout={(event: LayoutChangeEvent) => {
-          onHeight?.(event.nativeEvent.layout.height);
+          setHeight(event.nativeEvent.layout.height);
         }}
         style={{
           opacity: progress,

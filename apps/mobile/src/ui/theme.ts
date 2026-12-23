@@ -19,8 +19,8 @@ export const colors = {
   lilac: '#a18ade',
   lilacDeep: '#7d63d6',
   peach: '#ffd0b8',
-  peachDeep: '#f4b596',
   scrim: 'rgba(36, 19, 79, 0.32)',
+  tagPill: 'rgba(255, 255, 255, 0.82)',
   onPrimary: '#ffffff',
   danger: '#b3261e',
 } as const;
@@ -52,19 +52,16 @@ function withAlpha(hex: string, alpha: number): string {
 }
 
 /**
- * `boxShadow` for the floating capture controls: violet, so the pair reads as lifted off the
- * canvas rather than smudged onto it.
+ * `boxShadow` for the create buttons, each its own: a tight edge that seats it on whatever is
+ * beneath, and a soft one that lifts it. The note's is violet, the colour it is filled with.
  */
-export const captureShadow = `0px 10px 22px ${withAlpha(colors.primary, 0.28)}`;
+export const createShadow = {
+  quiet: `0px 1px 3px ${withAlpha(colors.ink, 0.12)}, 0px 8px 20px ${withAlpha(colors.ink, 0.14)}`,
+  primary: `0px 1px 3px ${withAlpha(colors.ink, 0.2)}, 0px 8px 20px ${withAlpha(colors.primary, 0.36)}`,
+} as const;
+
+/** `boxShadow` for small controls that float over a scene or a page, such as the formatting bar. */
+export const floatingPillShadow = `0px 6px 16px ${withAlpha(colors.ink, 0.1)}`;
 
 /** `boxShadow` for a sheet: ink, cast upward onto the screen it covers. */
 export const sheetShadow = `0px -8px 28px ${withAlpha(colors.ink, 0.18)}`;
-
-/** Soft shadow for floating controls and sheets. */
-export const softShadow = {
-  shadowColor: colors.ink,
-  shadowOpacity: 0.16,
-  shadowRadius: 18,
-  shadowOffset: { width: 0, height: 8 },
-  elevation: 8,
-} as const;

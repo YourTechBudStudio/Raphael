@@ -10,6 +10,7 @@ import { NewContainerSheet } from './NewContainerSheet';
 export function ContainerCreationHost() {
   const open = useSheetsStore((state) => state.open);
   const session = useSheetsStore((state) => state.session);
+  const openNewContainer = useSheetsStore((state) => state.openNewContainer);
   const close = useSheetsStore((state) => state.close);
 
   const onCreated = useCallback(
@@ -31,6 +32,9 @@ export function ContainerCreationHost() {
       key={session}
       onClose={close}
       onCreated={onCreated}
+      onNewArea={() => {
+        openNewContainer('area', null);
+      }}
       parentAreaId={target?.parentAreaId ?? null}
       visible={target !== null}
     />

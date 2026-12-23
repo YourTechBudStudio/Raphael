@@ -1,3 +1,5 @@
+import { useIsFocused } from 'expo-router';
+
 import { goBack } from '../../navigation';
 import { useConnectionStore } from '../state/connection';
 import { SetupScreen } from './SetupScreen';
@@ -28,16 +30,18 @@ export function ChangeServerScreen({
   onDiscardUnsent,
 }: ChangeServerScreenProps = {}) {
   const phase = useConnectionStore((state) => state.phase);
+  const playing = useIsFocused();
 
   // Unreachable through the UI - the gate shows setup when there is no connection - but a deep
   // link is a way in, and rendering a replace screen with nothing to replace would be a lie.
-  if (phase.kind !== 'active') return <SetupScreen />;
+  if (phase.kind !== 'active') return <SetupScreen playing={playing} />;
 
   return (
     <SetupScreen
       currentReachable={currentReachable}
       onCancel={goBack}
       onDiscardUnsent={onDiscardUnsent}
+      playing={playing}
       replacing={phase.session.connection}
       unsent={unsent}
     />

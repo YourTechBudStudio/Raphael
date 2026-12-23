@@ -1,8 +1,8 @@
 /**
  * What Home says about work that is not on the server.
  *
- * It draws no cards for it: one chip beside the Notes heading, counting what Unfinished lists, and
- * nothing at all when there is nothing to count. A chip reading "0 unfinished" is a permanent
+ * It draws no cards for it: one warm pill above its sections, counting what Unfinished lists,
+ * and nothing at all when there is nothing to count. A chip reading "0 unfinished" is a permanent
  * reminder about nothing.
  */
 
@@ -22,11 +22,13 @@ const { createRoot } = await import('react-dom/client');
 const { QueryClientProvider } = await import('@tanstack/react-query');
 const { navigations, resetNavigations } = await import('./support/stubs/expo-router.mjs');
 const { HomeScreen } = await import('../src/modules/home/components/HomeScreen.tsx');
+const { CreateDock } = await import('../src/modules/capture/components/CreateDock.tsx');
 const { useUnsentState } = await import('../src/modules/unsent/client/unsent.ts');
 const { announce } = await import('../src/modules/unsent/state/notice.ts');
 const { useConnectionStore } = await import('../src/modules/connection/state/connection.ts');
 const { queryClient } = await import('../src/infrastructure/query/query-client.ts');
 const { scopeKey } = await import('../src/infrastructure/query/keys.ts');
+const { feedDescriptor, noteListKey } = await import('../src/modules/resources/client/requests.ts');
 
 queryClient.setDefaultOptions({ queries: { retry: false, gcTime: 0 } });
 
@@ -48,7 +50,12 @@ const render = () => {
 
   act(() => {
     root.render(
-      createElement(QueryClientProvider, { client: queryClient }, createElement(HomeScreen)),
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(HomeScreen),
+        createElement(CreateDock),
+      ),
     );
   });
 
@@ -117,7 +124,7 @@ describe('Home’s one indicator for unfinished work', () => {
     const screen = render();
 
     try {
-      assert.equal(screen.chip()?.textContent, '4 unfinished');
+      assert.equal(screen.chip()?.getAttribute('aria-label'), '4 unfinished');
     } finally {
       screen.unmount();
     }
@@ -165,6 +172,47 @@ describe('Home’s one indicator for unfinished work', () => {
 
     try {
       assert.ok(screen.text().includes('Kept in Unfinished as a draft.'));
+    } finally {
+      screen.unmount();
+    }
+  });
+});
+
+describe('when Home is completely empty', () => {
+  const seedEmptyNotes = () => {
+    queryClient.setQueryData(noteListKey(1, feedDescriptor(0)), {
+      pages: [{ items: [], hasMore: false, nextSkip: 0 }],
+      pageParams: [0],
+    });
+  };
+
+  it('drops both section headings and shows the empty canvas', () => {
+    seedEmptyNotes();
+    const screen = render();
+
+    try {
+      assert.ok(screen.host.querySelector('[data-testid="home-empty"]') !== null);
+      assert.ok(screen.text().includes('Your second brain is empty.'));
+      assert.ok(!screen.text().includes('Active projects'));
+      assert.ok(!screen.text().includes('Notes'));
+    } finally {
+      screen.unmount();
+    }
+  });
+
+  it('keeps the empty canvas and shows the unfinished pill', () => {
+    seedEmptyNotes();
+    act(() => {
+      useUnsentState.setState({ rows: [createRow()] });
+    });
+
+    const screen = render();
+
+    try {
+      assert.ok(screen.host.querySelector('[data-testid="home-empty"]') !== null);
+      assert.ok(!screen.text().includes('Active projects'));
+      assert.ok(!screen.text().includes('Notes'));
+      assert.equal(screen.chip()?.textContent, '1 unfinished');
     } finally {
       screen.unmount();
     }

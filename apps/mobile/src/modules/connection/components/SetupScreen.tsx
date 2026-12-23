@@ -8,11 +8,12 @@ import {
   AnimatedSurface,
   Chip,
   confirmDiscard,
+  floatingPillShadow,
   IconButton,
   PrimaryButton,
   useKeyboardClearance,
 } from '../../../ui';
-import { colors, gutter } from '../../../ui/theme';
+import { gutter } from '../../../ui/theme';
 import { verifyConnection } from '../client/verify';
 import { handshakeRows, hasFieldProblem, inspectSetupInput, type SetupPhase } from '../setup';
 import type { Connection } from '../state/connection';
@@ -20,6 +21,8 @@ import { useConnectionStore } from '../state/connection';
 import { ConnectionArt, type ThreadMode } from './ConnectionArt';
 import { ConnectionField } from './ConnectionField';
 import { Handshake } from './Handshake';
+import { Lighthouse, type Lamp } from './Lighthouse';
+import { SkyWords } from './SkyWords';
 
 export interface SetupScreenProps {
   /**
@@ -46,6 +49,8 @@ export interface SetupScreenProps {
    * so writing meant for one server can never be sent to another.
    */
   onDiscardUnsent?: (() => Promise<boolean>) | undefined;
+  /** False while another screen covers this one. First-run setup has no screens around it. */
+  playing?: boolean | undefined;
 }
 
 /**
@@ -65,6 +70,7 @@ export function SetupScreen({
   currentReachable = true,
   unsent = 0,
   onDiscardUnsent,
+  playing,
 }: SetupScreenProps = {}) {
   const [endpoint, setEndpoint] = useState('');
   const [key, setKey] = useState('');
@@ -211,203 +217,218 @@ export function SetupScreen({
   const rows = handshakeRows({ endpoint, key, settled, pressed, phase });
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.canvas }}>
-      {replacing === undefined ? null : (
-        <View className="absolute z-10" style={{ left: gutter - 10, top: insets.top + 8 }}>
-          <IconButton
-            icon={ChevronLeft}
-            label="Back"
-            onPress={() => {
-              // Abandons any pending success hold as well as leaving: the connection this device
-              // has is the one it keeps.
-              verification.current += 1;
-              onCancel?.();
-            }}
-          />
-        </View>
-      )}
-      <ScrollView
-        contentContainerStyle={
-          replacing === undefined
-            ? { paddingHorizontal: gutter, paddingTop: insets.top + 44, paddingBottom: 24 }
-            : {
-                flexGrow: 1,
-                justifyContent: 'center',
-                paddingHorizontal: gutter,
-                paddingTop: insets.top + 64,
-                paddingBottom: 24,
-              }
-        }
-        keyboardDismissMode="on-drag"
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <View className="gap-7">
-          {removalProblem === null ? null : (
-            <View
-              accessibilityLiveRegion="assertive"
-              accessibilityRole="alert"
-              className="gap-2 rounded-card border border-danger bg-card px-4 py-3"
-            >
-              <Text className="font-body-semibold text-[15px] leading-[21px] text-danger">
-                The old key may still be on this device.
-              </Text>
-              <Text className="font-body text-[14px] leading-[20px] text-ink-soft">
-                {`Raphael has stopped using it, but deleting it from secure storage failed, so it may be read again the next time the app opens. ${removalProblem}`}
-              </Text>
-              <View className="flex-row pt-1">
-                <Chip
-                  accessibilityHint="Tries to delete the saved key from this device again"
-                  label={retryingRemoval ? 'Removing…' : 'Try removing it again'}
-                  onPress={() => {
-                    setRetryingRemoval(true);
-                    void retryRemoval().finally(() => {
-                      setRetryingRemoval(false);
-                    });
-                  }}
-                />
-              </View>
-            </View>
-          )}
-
-          {replacing === undefined ? (
-            <View className="gap-2">
-              <Text
-                accessibilityRole="header"
-                className="font-heading text-[38px] leading-[46px] text-ink"
-              >
-                raphael
-              </Text>
-              <Text className="font-body text-[16px] leading-[23px] text-ink-soft">
-                Point this device at your server. Nothing is saved until it answers.
-              </Text>
-            </View>
-          ) : (
-            <View className="gap-8">
-              <ConnectionArt mode={threadMode(phase)} travelling={verifying} />
-              <View className="gap-2">
-                <Text
-                  accessibilityRole="header"
-                  className="text-center font-heading text-[28px] leading-[34px] text-ink"
-                >
-                  Change server
-                </Text>
-                {/* Through the success hold the new server has answered, but nothing is switched
-                    until it is written down and activated, which can still fail - so this says a
-                    switch is under way, never that it is done. */}
-                <Text
-                  accessibilityLiveRegion="polite"
-                  className="text-center font-body text-[16px] leading-[24px] text-ink-soft"
-                >
-                  {phase.kind === 'connected' ? (
-                    <>
-                      <Text className="font-body-semibold text-ink">{endpoint.trim()}</Text>{' '}
-                      answered. Switching to it…
-                    </>
-                  ) : (
-                    <>
-                      {currentReachable ? 'Connected to ' : 'Can’t reach '}
-                      <Text className="font-body-semibold text-ink">{replacing.origin}</Text>
-                      {currentReachable ? '. ' : ' right now. '}
-                      It stays your server until a new one answers.
-                    </>
-                  )}
-                </Text>
-              </View>
-            </View>
-          )}
-
-          <View className="gap-2.5">
-            <ConnectionField
-              accessibilityHint="The address your Raphael server answers on"
-              editable={!verifying}
-              keyboardType="url"
-              label="Address"
-              onBlur={settle('endpoint')}
-              onChangeText={edit(setEndpoint, 'endpoint')}
-              placeholder="https://raphael.example.com"
-              returnKeyType="next"
-              testID="setup-endpoint"
-              value={endpoint}
+    <View className="flex-1 bg-canvas">
+      {/* Outside the keyboard's reach: it covers the coast rather than pushing it up the form. */}
+      <Lighthouse
+        lamp={lampFor(phase, replacing !== undefined && currentReachable)}
+        playing={playing}
+      />
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        {replacing === undefined ? null : (
+          <View className="absolute z-10" style={{ left: gutter - 10, top: insets.top + 14 }}>
+            <IconButton
+              icon={ChevronLeft}
+              label="Back"
+              onPress={() => {
+                // Abandons any pending success hold as well as leaving: the connection this device
+                // has is the one it keeps.
+                verification.current += 1;
+                onCancel?.();
+              }}
             />
-            <ConnectionField
-              accessibilityHint="The API key your server was started with"
-              editable={!verifying}
-              label="Key"
-              onBlur={settle('key')}
-              onChangeText={edit(setKey, 'key')}
-              onSubmitEditing={onConnect}
-              placeholder="Paste the key"
-              returnKeyType="go"
-              secure={!revealed}
-              testID="setup-key"
-              trailing={
-                <View className="flex-row items-center gap-1">
-                  {key.length === 0 ? null : (
-                    <Text className="font-body text-[13px] text-ink-soft">
-                      {String(key.length)}
-                    </Text>
-                  )}
-                  <IconButton
-                    accessibilityHint={
-                      revealed
-                        ? 'Hides the key again'
-                        : 'Shows the key so you can check what you pasted'
-                    }
-                    icon={revealed ? EyeOff : Eye}
-                    iconSize={19}
-                    label={revealed ? 'Hide key' : 'Show key'}
+          </View>
+        )}
+        <ScrollView
+          contentContainerStyle={
+            replacing === undefined
+              ? { paddingHorizontal: gutter, paddingTop: insets.top + 28, paddingBottom: 24 }
+              : {
+                  paddingHorizontal: gutter,
+                  paddingTop: insets.top + 56,
+                  paddingBottom: 24,
+                }
+          }
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View className="gap-5">
+            {removalProblem === null ? null : (
+              <View
+                accessibilityLiveRegion="assertive"
+                accessibilityRole="alert"
+                className="gap-2 rounded-card border border-danger bg-card px-4 py-3"
+              >
+                <Text className="font-body-semibold text-[15px] leading-[21px] text-danger">
+                  The old key may still be on this device.
+                </Text>
+                <Text className="font-body text-[14px] leading-[20px] text-ink-soft">
+                  {`Raphael has stopped using it, but deleting it from secure storage failed, so it may be read again the next time the app opens. ${removalProblem}`}
+                </Text>
+                <View className="flex-row pt-1">
+                  <Chip
+                    accessibilityHint="Tries to delete the saved key from this device again"
+                    label={retryingRemoval ? 'Removing…' : 'Try removing it again'}
                     onPress={() => {
-                      setRevealed(!revealed);
+                      setRetryingRemoval(true);
+                      void retryRemoval().finally(() => {
+                        setRetryingRemoval(false);
+                      });
                     }}
                   />
                 </View>
-              }
-              value={key}
+              </View>
+            )}
+
+            {replacing === undefined ? (
+              <SkyWords>
+                <Text
+                  accessibilityRole="header"
+                  className="text-center font-heading text-[38px] leading-[46px] text-ink"
+                >
+                  raphael
+                </Text>
+                <Text className="text-center font-body text-[16px] leading-[23px] text-ink-soft">
+                  Point this device at your server. Nothing is saved until it answers.
+                </Text>
+              </SkyWords>
+            ) : (
+              <SkyWords>
+                <ConnectionArt mode={threadMode(phase)} travelling={verifying} />
+                <View className="gap-2">
+                  <Text
+                    accessibilityRole="header"
+                    className="text-center font-heading text-[28px] leading-[34px] text-ink"
+                  >
+                    Change server
+                  </Text>
+                  {/* Through the success hold the new server has answered, but nothing is switched
+                    until it is written down and activated, which can still fail - so this says a
+                    switch is under way, never that it is done. */}
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    className="text-center font-body text-[16px] leading-[24px] text-ink-soft"
+                  >
+                    {phase.kind === 'connected' ? (
+                      <>
+                        <Text className="font-body-semibold text-ink">{endpoint.trim()}</Text>{' '}
+                        answered. Switching to it…
+                      </>
+                    ) : (
+                      <>
+                        {currentReachable ? 'Connected to ' : 'Can’t reach '}
+                        <Text className="font-body-semibold text-ink">{replacing.origin}</Text>
+                        {currentReachable ? '. ' : ' right now. '}
+                        It stays your server until a new one answers.
+                      </>
+                    )}
+                  </Text>
+                </View>
+              </SkyWords>
+            )}
+
+            <View
+              className="gap-3 rounded-sheet bg-canvas p-2.5"
+              style={{ boxShadow: floatingPillShadow }}
+            >
+              <View className="gap-2.5">
+                <ConnectionField
+                  accessibilityHint="The address your Raphael server answers on"
+                  editable={!verifying}
+                  keyboardType="url"
+                  label="Address"
+                  onBlur={settle('endpoint')}
+                  onChangeText={edit(setEndpoint, 'endpoint')}
+                  placeholder="https://your-server"
+                  returnKeyType="next"
+                  testID="setup-endpoint"
+                  value={endpoint}
+                />
+                <ConnectionField
+                  accessibilityHint="The API key your server was started with"
+                  editable={!verifying}
+                  label="Key"
+                  onBlur={settle('key')}
+                  onChangeText={edit(setKey, 'key')}
+                  onSubmitEditing={onConnect}
+                  placeholder="Paste the key"
+                  returnKeyType="go"
+                  secure={!revealed}
+                  testID="setup-key"
+                  trailing={
+                    <View className="flex-row items-center gap-1">
+                      {key.length === 0 ? null : (
+                        <Text className="font-body text-[13px] text-ink-soft">
+                          {String(key.length)}
+                        </Text>
+                      )}
+                      <IconButton
+                        accessibilityHint={
+                          revealed
+                            ? 'Hides the key again'
+                            : 'Shows the key so you can check what you pasted'
+                        }
+                        icon={revealed ? EyeOff : Eye}
+                        iconSize={19}
+                        label={revealed ? 'Hide key' : 'Show key'}
+                        onPress={() => {
+                          setRevealed(!revealed);
+                        }}
+                      />
+                    </View>
+                  }
+                  value={key}
+                />
+              </View>
+
+              <View className="px-3 pb-1">
+                <Handshake rows={rows} />
+              </View>
+            </View>
+          </View>
+        </ScrollView>
+
+        <AnimatedSurface className="gap-3 px-5 pt-2" style={footerClearance}>
+          {replacing === undefined || unsent === 0 || phase.kind === 'connected' ? null : (
+            <Text
+              accessibilityLiveRegion="polite"
+              className={`text-center font-body text-[15px] leading-[22px] text-ink-soft ${NOTE}`}
+            >
+              Switching discards{' '}
+              <Text className="font-body-semibold text-ink">{unfinishedNotes(unsent)}</Text> on this
+              phone.
+            </Text>
+          )}
+          {notDiscarded ? (
+            <Text
+              accessibilityLiveRegion="assertive"
+              className={`font-body text-[14px] leading-[20px] text-danger ${NOTE}`}
+            >
+              {`Raphael could not remove the unfinished notes from this phone, so it did not switch. You are still connected to ${replacing?.origin ?? 'your server'}.`}
+            </Text>
+          ) : null}
+          {notSaved === null ? null : (
+            <View accessibilityLiveRegion="assertive" accessibilityRole="alert" className={NOTE}>
+              <Text className="font-body-semibold text-[15px] leading-[21px] text-danger">
+                That server answered, but this device could not save it.
+              </Text>
+              <Text className="font-body text-[14px] leading-[20px] text-ink-soft">
+                {`${notSaved} You are still connected to ${replacing?.origin ?? 'your server'}, which has not changed.`}
+              </Text>
+            </View>
+          )}
+          {/* Busy, the button goes translucent; canvas under it keeps its label off the sea. */}
+          <View className="rounded-full bg-canvas">
+            <PrimaryButton
+              busy={verifying || (replacing !== undefined && phase.kind === 'connected')}
+              label={connectLabel(phase.kind, replacing !== undefined)}
+              onPress={onConnect}
+              testID="setup-connect"
             />
           </View>
-
-          <Handshake rows={rows} />
-        </View>
-      </ScrollView>
-
-      <AnimatedSurface className="gap-3 bg-canvas px-5 pt-2" style={footerClearance}>
-        {replacing === undefined || unsent === 0 || phase.kind === 'connected' ? null : (
-          <Text
-            accessibilityLiveRegion="polite"
-            className="text-center font-body text-[15px] leading-[22px] text-ink-soft"
-          >
-            Switching discards{' '}
-            <Text className="font-body-semibold text-ink">{unfinishedNotes(unsent)}</Text> on this
-            phone.
-          </Text>
-        )}
-        {notDiscarded ? (
-          <Text
-            accessibilityLiveRegion="assertive"
-            className="font-body text-[14px] leading-[20px] text-danger"
-          >
-            {`Raphael could not remove the unfinished notes from this phone, so it did not switch. You are still connected to ${replacing?.origin ?? 'your server'}.`}
-          </Text>
-        ) : null}
-        {notSaved === null ? null : (
-          <View accessibilityLiveRegion="assertive" accessibilityRole="alert">
-            <Text className="font-body-semibold text-[15px] leading-[21px] text-danger">
-              That server answered, but this device could not save it.
-            </Text>
-            <Text className="font-body text-[14px] leading-[20px] text-ink-soft">
-              {`${notSaved} You are still connected to ${replacing?.origin ?? 'your server'}, which has not changed.`}
-            </Text>
-          </View>
-        )}
-        <PrimaryButton
-          busy={verifying || (replacing !== undefined && phase.kind === 'connected')}
-          label={connectLabel(phase.kind, replacing !== undefined)}
-          onPress={onConnect}
-          testID="setup-connect"
-        />
-      </AnimatedSurface>
-    </KeyboardAvoidingView>
+        </AnimatedSurface>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -427,6 +448,16 @@ const threadMode = (phase: SetupPhase): ThreadMode => {
   if (phase.kind === 'failed') return 'broken';
   return 'open';
 };
+
+/** The server being looked for: the new one while it is asked, the current one the rest of the time. */
+const lampFor = (phase: SetupPhase, current: boolean): Lamp => {
+  if (phase.kind === 'verifying') return 'waking';
+
+  return phase.kind === 'connected' || current ? 'lit' : 'out';
+};
+
+/** What the footer has to say, on a surface of its own because the sea is behind it. */
+const NOTE = 'overflow-hidden rounded-card bg-canvas px-4 py-2.5';
 
 /** How long the completed handshake stays on screen before the app moves on. */
 const SUCCESS_HOLD_MS = 850;

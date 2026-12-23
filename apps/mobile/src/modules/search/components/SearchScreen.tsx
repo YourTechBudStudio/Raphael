@@ -1,6 +1,7 @@
 import { describeQueryRejection } from '@raphael/contracts/nodes';
-import { Archive, ChevronLeft, SlidersHorizontal } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import clsx from 'clsx';
+import { Archive, ChevronLeft, SlidersHorizontal, X } from 'lucide-react-native';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
 import type { ContainerRef } from '../../../infrastructure/api/contracts';
@@ -28,6 +29,7 @@ import type { SearchDescriptor, SearchResultItem, SearchTypeFilter } from '../cl
 import { useSearchResults } from '../client/results.ts';
 import { describeTagsRejection } from './filter-copy';
 import { FilterSheet } from './FilterSheet';
+import { FireflyMeadow } from './FireflyMeadow';
 
 /**
  * Long enough that a fast typist runs one search, short enough to feel immediate.
@@ -88,7 +90,11 @@ function MoreFooter({
     <View className="gap-3" testID="more-failed">
       <StateLine>More results did not load.</StateLine>
       <View className="flex-row">
-        <Chip accessibilityHint="Asks for the next results again" label="Retry" onPress={onRetry} />
+        <Chip
+          accessibilityHint="Asks for the next results again"
+          label="Try again"
+          onPress={onRetry}
+        />
       </View>
     </View>
   );
@@ -99,21 +105,58 @@ function MoreFooter({
  * then, so pressing its button always adds something: Search is the only way back to archived
  * material on the phone, and someone who forgot the filter still learns something is hidden.
  */
-function ArchivedLeftOut({ onInclude }: { onInclude: () => void }) {
+function ArchivedLeftOut({
+  centered = false,
+  onInclude,
+}: {
+  /** Under a centered sentence rather than at the end of a list. */
+  centered?: boolean | undefined;
+  onInclude: () => void;
+}) {
   return (
-    <View className="gap-1" testID="archived-left-out">
+    <View className={clsx('gap-1', centered && 'items-center')} testID="archived-left-out">
       <StateLine>{ARCHIVED_LEFT_OUT_SENTENCE}</StateLine>
       <PressableFeedback
         accessibilityHint={INCLUDE_ARCHIVED_HINT}
         accessibilityLabel={INCLUDE_ARCHIVED_LABEL}
         accessibilityRole="button"
-        className="min-h-11 justify-center self-start pr-2"
+        className={clsx('min-h-11 justify-center', centered ? 'px-2' : 'self-start pr-2')}
         onPress={onInclude}
         testID="include-archived-inline"
         treatment="button"
       >
         <Text className="font-body-medium text-[15px] text-primary">{INCLUDE_ARCHIVED_LABEL}</Text>
       </PressableFeedback>
+    </View>
+  );
+}
+
+/**
+ * What Search says when there is nothing to list, in the open sky of the scene behind it. Smaller and
+ * higher than `EmptyCanvas`: it repeats whatever was typed, and it has to clear the keyboard.
+ */
+function SearchMessage({
+  title,
+  body,
+  children,
+}: {
+  title: string;
+  body?: string | undefined;
+  children?: ReactNode;
+}) {
+  return (
+    <View className="items-center gap-2 px-4 pt-6">
+      <View accessibilityLiveRegion="polite" className="items-center gap-2">
+        <Text className="max-w-[320px] text-center font-heading text-[20px] leading-[27px] text-ink">
+          {title}
+        </Text>
+        {body === undefined ? null : (
+          <Text className="max-w-[320px] text-center font-body text-[16px] leading-[23px] text-ink-soft">
+            {body}
+          </Text>
+        )}
+      </View>
+      {children}
     </View>
   );
 }
@@ -184,12 +227,20 @@ export function SearchScreen({ scope = null }: SearchScreenProps) {
         ? `Search in this ${effectiveScope.type}`
         : `Search in ${scopeTitle}`;
 
+  const scopeName = scopeTitle ?? `this ${effectiveScope?.type ?? 'place'}`;
+
   const filterActive = type !== 'all' || tags.length > 0 || includeArchived;
+  const clearFilters = () => {
+    setType('all');
+    setTags([]);
+    setIncludeArchived(false);
+  };
   // Checked against the filter as well as the page, so a reading taken before it was turned on can
   // never offer to turn it on again.
   const leftOut =
     !includeArchived && view.archivedLeftOut ? (
       <ArchivedLeftOut
+        centered={view.isEmpty}
         onInclude={() => {
           setIncludeArchived(true);
         }}
@@ -200,12 +251,16 @@ export function SearchScreen({ scope = null }: SearchScreenProps) {
   const scopeGone = view.isScopeGone && effectiveScope !== null;
   const unavailable = view.isUnavailable || (view.isScopeGone && effectiveScope === null);
 
+  // Only where there is nothing to read past: never behind results, a wait, or anything that failed.
+  const calm = view.isIdle || (view.isEmpty && !view.isStale);
+
   return (
     <Screen
-      captureBar={false}
+      backdrop={calm ? <FireflyMeadow /> : undefined}
+      createDock={false}
       onEndReached={loadMore}
       header={
-        <View className="flex-row items-center gap-3 pb-2">
+        <View className="-ml-2.5 h-14 flex-row items-center gap-1.5">
           <IconButton
             accessibilityHint="Leaves search and returns to the previous screen"
             icon={ChevronLeft}
@@ -238,14 +293,32 @@ export function SearchScreen({ scope = null }: SearchScreenProps) {
       testID="search-screen"
     >
       <View className="gap-4">
+        {/* The field stops saying where it looks once something is typed, so this goes on saying it. */}
+        {effectiveScope === null || scopeGone ? null : (
+          <View className="flex-row">
+            <Chip
+              accessibilityHint="Searches everything instead"
+              accessibilityLabel={`Only in ${scopeName}`}
+              label={`In ${scopeName}`}
+              mark={{ kind: effectiveScope.type, id: effectiveScope.id }}
+              onPress={() => {
+                setScopeCleared(true);
+              }}
+              style={{ flexShrink: 1 }}
+              testID="search-scope"
+              trailingIcon={X}
+            />
+          </View>
+        )}
         {view.isIdle ? (
           // Only for a query nobody has started. An open quote is also idle - nothing is searched
           // while a phrase is unfinished - but this sentence would be false then, because the
           // person plainly is searching.
           query === '' ? (
-            <StateLine>
-              Titles, descriptions and note text all count. Nothing is searched until you do.
-            </StateLine>
+            <SearchMessage
+              body="Titles, descriptions and everything written in your notes."
+              title={effectiveScope === null ? 'Search it all.' : `Search ${scopeName}.`}
+            />
           ) : null
         ) : view.invalid !== undefined ? (
           <StateLine>
@@ -273,14 +346,18 @@ export function SearchScreen({ scope = null }: SearchScreenProps) {
         ) : view.isEmpty ? (
           // The filters are named when any are on. "Nothing matches" on its own is a claim about
           // everything they have, and it would be false about the half this search excluded.
-          <View className="gap-4">
-            <StateLine>
-              {filterActive
-                ? `Nothing matches “${query}” with these filters.`
-                : `Nothing matches “${query}”.`}
-            </StateLine>
+          <SearchMessage
+            title={`Nothing${effectiveScope === null ? '' : ` in ${scopeName}`} matches “${query}”${filterActive ? ' with these filters' : ''}.`}
+          >
+            {filterActive ? (
+              <Chip
+                accessibilityHint="Searches every type, with no tags and nothing archived"
+                label="Clear filters"
+                onPress={clearFilters}
+              />
+            ) : null}
             {leftOut}
-          </View>
+          </SearchMessage>
         ) : view.items.length > 0 ? (
           <View className="gap-4">
             <View className="gap-0.5">
@@ -321,6 +398,7 @@ export function SearchScreen({ scope = null }: SearchScreenProps) {
       </View>
 
       <FilterSheet
+        onClear={filterActive ? clearFilters : undefined}
         includeArchived={includeArchived}
         onClose={() => {
           setFiltersOpen(false);

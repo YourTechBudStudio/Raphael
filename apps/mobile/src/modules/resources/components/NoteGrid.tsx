@@ -5,7 +5,7 @@ import { useWindowDimensions, View } from 'react-native';
 import { useScreenReader } from '../../../ui';
 import type { NoteSummaryItem } from '../client/summary';
 import { buildColumnGrid, shouldCollapseColumns, type GridItem } from './layout';
-import { NoteCard } from './NoteCard';
+import { NoteCard, type NoteLocation } from './NoteCard';
 
 /** Every cell in this grid is a note card, and the arrangement sizes them all alike. */
 const NOTE_HEIGHT = 0.9;
@@ -13,7 +13,7 @@ const NOTE_HEIGHT = 0.9;
 /**
  * This grid draws the server's notes and nothing else.
  *
- * Home draws no unfinished cards: it carries one count beside the Notes heading, and Unfinished
+ * Home draws no unfinished cards: it carries one count above its sections, and Unfinished
  * carries the list.
  */
 export interface NoteGridProps {
@@ -22,7 +22,7 @@ export interface NoteGridProps {
    * The title of the container a note sits in, when it is known. Returning undefined is the honest
    * answer while the hierarchy is absent, failed or no longer current.
    */
-  locationFor?: ((parentId: number) => string | undefined) | undefined;
+  locationFor?: ((parentId: number) => NoteLocation | undefined) | undefined;
   onOpen?: ((id: number) => void) | undefined;
   /** Draw the Archived pill on archived notes. Only Search sets it (`NoteCard`). */
   markArchived?: boolean | undefined;

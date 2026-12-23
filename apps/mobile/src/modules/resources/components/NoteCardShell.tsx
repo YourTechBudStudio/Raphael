@@ -1,16 +1,24 @@
 import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import { Text, View } from 'react-native';
 
-import { Card, type CardVariant } from '../../../ui';
-import { CardSummary, CardTitle } from './card-text';
+import { Card, colors, type CardVariant } from '../../../ui';
+
+/** The `p-4` around the content, which the artwork runs underneath. */
+const CARD_PADDING = 16;
 
 export interface NoteCardShellProps {
-  /** The line above the title: a location, or a status. Whoever draws it decides. */
-  eyebrow: ReactNode;
+  /** Metadata footer below the title: location, archived pill, or kind label. */
+  footer: ReactNode;
   title: string;
-  /** The line under the title. Omitted entirely when empty; an empty line is not a line. */
-  description?: string | undefined;
-  /** Spoken as one sentence, because a card is one control rather than four pieces of text. */
+  /** Short plain-text body preview shown under the title when non-empty. */
+  excerpt?: string | undefined;
+  /** Optional tags rendered as frosted pills above the footer. */
+  tags?: readonly string[] | undefined;
+  /** Optional artwork behind the content, clipped cleanly to the card corners. */
+  background?: ReactNode | undefined;
+  /** Height the artwork fills from the card's foot. The title and excerpt stay above it. */
+  backgroundHeight?: number | undefined;
+  /** Spoken as one sentence, because a card is one control rather than separate pieces of text. */
   accessibilityLabel: string;
   /** A draft's dotted edge. Plain otherwise. */
   className?: string | undefined;
@@ -20,20 +28,16 @@ export interface NoteCardShellProps {
 }
 
 /**
- * The shape of a note card: an eyebrow, a title, and a description when there is one.
- *
- * It exists as its own piece because two different cards have to look identical and are produced by
- * different capabilities. This one draws a note the server holds; Phase 06 draws a note that is only
- * on this phone, from capture's records, with a status where the location goes. They are the same
- * card to look at and must stay that way, and the way to guarantee that is for there to be one of
- * them rather than two that are currently in agreement.
- *
- * It is presentation and nothing else: no query, no navigation, no knowledge of what a note is.
+ * The shape of a note card: title at top, frosted tag pills and location footer anchored below,
+ * with optional artwork behind the foot of the card.
  */
 export function NoteCardShell({
-  eyebrow,
+  footer,
   title,
-  description,
+  excerpt,
+  tags = [],
+  background,
+  backgroundHeight = 0,
   accessibilityLabel,
   className,
   variant = 'lilac',
@@ -48,12 +52,38 @@ export function NoteCardShell({
       testID={testID}
       variant={variant}
     >
-      <View className="p-4">
-        {eyebrow}
-        <CardTitle className="mt-3">{title}</CardTitle>
-        {description === undefined || description === '' ? null : (
-          <CardSummary className="mt-1">{description}</CardSummary>
-        )}
+      {background}
+      <View className="justify-between p-4">
+        <View>
+          <Text className="font-heading text-[16px] leading-[22px] text-ink">{title}</Text>
+          {excerpt !== undefined && excerpt !== '' ? (
+            <Text
+              className="mt-1.5 font-body text-[14px] leading-[20px] text-ink-soft"
+              numberOfLines={3}
+            >
+              {excerpt}
+            </Text>
+          ) : null}
+        </View>
+        <View
+          className="mt-4 justify-end gap-2"
+          style={{ minHeight: Math.max(0, backgroundHeight - CARD_PADDING) }}
+        >
+          {tags.length > 0 ? (
+            <View className="flex-row flex-wrap gap-1.5">
+              {tags.map((tag) => (
+                <View
+                  className="rounded-full px-2.5 py-0.5"
+                  key={tag}
+                  style={{ backgroundColor: colors.tagPill }}
+                >
+                  <Text className="font-body-semibold text-[12px] text-primary">#{tag}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {footer}
+        </View>
       </View>
     </Card>
   );
