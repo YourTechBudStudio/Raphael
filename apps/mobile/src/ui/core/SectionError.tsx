@@ -44,12 +44,14 @@ export function SectionError({
         title={title}
       />
       {onRetry === undefined ? null : (
-        <Chip
-          accessibilityHint="Loads this section again"
-          disabled={retrying}
-          label={retrying ? 'Trying again…' : 'Try again'}
-          onPress={onRetry}
-        />
+        <View className="flex-row">
+          <Chip
+            accessibilityHint="Loads this section again"
+            disabled={retrying}
+            label={retrying ? 'Trying again…' : 'Try again'}
+            onPress={onRetry}
+          />
+        </View>
       )}
     </View>
   );

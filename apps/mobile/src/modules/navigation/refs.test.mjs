@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { parseContainerRef, parseNodeId } from './refs.ts';
+import { parseContainerRef, parseNodeId, placeOf } from './refs.ts';
 
 test('only a positive safe integer names a container', () => {
   assert.equal(parseNodeId('1'), 1);
@@ -40,4 +40,19 @@ test('a reference needs both a known type and an id, and a stale link is not an 
   assert.equal(parseContainerRef(undefined, '7'), null);
   assert.equal(parseContainerRef('area', undefined), null);
   assert.equal(parseContainerRef('area', 'work'), null);
+});
+
+test('a pathname says which screen is in front, and which container', () => {
+  const at = (screen, container = null) => ({ screen, container });
+
+  assert.deepEqual(placeOf('/'), at('home'));
+  assert.deepEqual(placeOf('/browse'), at('browse'));
+  assert.deepEqual(placeOf('/unfinished'), at('unfinished'));
+  assert.deepEqual(placeOf('/area/7'), at('container', { type: 'area', id: 7 }));
+  assert.deepEqual(placeOf('/project/12'), at('container', { type: 'project', id: 12 }));
+  assert.deepEqual(placeOf('/area/nonsense'), at('container'), 'a dead link is still that screen');
+
+  for (const elsewhere of ['/capture/d1', '/edit/7', '/settings', '/search', '/change-server']) {
+    assert.deepEqual(placeOf(elsewhere), at('other'));
+  }
 });

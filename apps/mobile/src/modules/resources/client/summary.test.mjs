@@ -28,10 +28,12 @@ const summary = (over = {}) => ({
 
 describe('a note summary', () => {
   it('carries exactly what a card needs and nothing invented', () => {
-    assert.deepEqual(toNoteSummaryItem(summary()), {
+    assert.deepEqual(toNoteSummaryItem(summary({ excerpt: 'First line', tags: ['work'] })), {
       id: 12,
       title: 'A note',
       description: 'What it is about',
+      excerpt: 'First line',
+      tags: ['work'],
       slug: 'a-note',
       revision: 2,
       parentId: 3,
@@ -44,10 +46,8 @@ describe('a note summary', () => {
     assert.equal(toNoteSummaryItem(summary({ archived: true })).archived, true);
   });
 
-  it('keeps an empty description empty rather than filling it in', () => {
-    // There is no body in a list response, so the only thing an "excerpt" could be made of is a
-    // guess. An empty description means the card shows no second line.
-    assert.equal(toNoteSummaryItem(summary({ description: '' })).description, '');
+  it('keeps an absent excerpt empty rather than inventing one', () => {
+    assert.equal(toNoteSummaryItem(summary()).excerpt, '');
   });
 });
 

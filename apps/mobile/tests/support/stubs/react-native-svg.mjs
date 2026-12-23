@@ -15,6 +15,8 @@ export const G = shape('g');
 export const Defs = shape('defs');
 export const ClipPath = shape('clipPath');
 export const LinearGradient = shape('linearGradient');
+export const RadialGradient = shape('radialGradient');
+export const Ellipse = shape('ellipse');
 export const Stop = shape('stop');
 
 export default shape('svg');

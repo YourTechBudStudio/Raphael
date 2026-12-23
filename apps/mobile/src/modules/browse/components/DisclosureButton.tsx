@@ -58,11 +58,11 @@ export function DisclosureButton({
 
   const circle = (
     <View
-      className="items-center justify-center rounded-full border border-line bg-canvas"
+      className="items-center justify-center rounded-full"
       style={{ height: CIRCLE, width: CIRCLE }}
     >
       <Animated.View style={chevronStyle}>
-        <ChevronRight color={colors.ink} size={18} strokeWidth={2} />
+        <ChevronRight color={colors.inkSoft} size={20} strokeWidth={2} />
       </Animated.View>
     </View>
   );

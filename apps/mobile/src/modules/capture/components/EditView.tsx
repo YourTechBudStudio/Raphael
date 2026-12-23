@@ -11,18 +11,22 @@ import type {
 } from '../../editor';
 import { ArchiveIconToggle, READ_ONLY_DETAILS_HINT, type LifecycleView } from '../../lifecycle';
 import type { DetailsChip, StatusLine } from '../copy.ts';
-import { ComposerShell, type ComposerEyebrow } from './ComposerShell';
+import { ComposerShell, type ComposerEyebrow, type ComposerPlace } from './ComposerShell';
 import { ConflictBand } from './ConflictBand';
+import type { WritingSubject } from './WritingScene';
 
 export interface EditViewProps {
+  /** What is being edited, for the landscape over it. */
+  subject: WritingSubject;
   title: string;
-  description: string;
   /** Identity of the document under edit. Changing it replaces the renderer. */
   documentId: string;
   document: unknown;
   status: StatusLine;
   /** Where this is filed, deepest last. Empty draws no eyebrow rather than implying the top level. */
   location: readonly string[];
+  /** The mark of the last of them. The top level has none. */
+  locationMark?: ComposerPlace | undefined;
   details: DetailsChip;
   /** The Move control in the eyebrow. Null keeps the eyebrow a label. */
   move: { readonly onPress: () => void; readonly disabled: boolean; readonly hint: string } | null;
@@ -43,7 +47,6 @@ export interface EditViewProps {
   selection: EditorSelectionState;
   onSelectionChange: (state: EditorSelectionState) => void;
   onTitleChange: (value: string) => void;
-  onDescriptionChange: (value: string) => void;
   onSnapshot: (snapshot: EditorSnapshot) => void;
   onProblem?: ((problem: EditorProblem) => void) | undefined;
   onDetails: () => void;
@@ -57,12 +60,13 @@ export interface EditViewProps {
  * control; the conflict band sits above the bar.
  */
 export function EditView({
+  subject,
   title,
-  description,
   documentId,
   document,
   status,
   location,
+  locationMark,
   details,
   move,
   readOnly,
@@ -73,25 +77,31 @@ export function EditView({
   selection,
   onSelectionChange,
   onTitleChange,
-  onDescriptionChange,
   onSnapshot,
   onProblem,
   onDetails,
   onClose,
   testID,
 }: EditViewProps) {
-  const segments = location.length > 2 ? ['…', ...location.slice(-2)] : location;
+  // The mark says which kind of place it is, so its own name is enough to read; the way there is spoken.
+  const segments =
+    locationMark !== undefined
+      ? location.slice(-1)
+      : location.length > 2
+        ? ['…', ...location.slice(-2)]
+        : location;
   const spoken = `Filed in ${location.join(', ')}`;
   const eyebrow: ComposerEyebrow =
     segments.length === 0
       ? { kind: 'absent' }
       : move === null
-        ? { kind: 'label', label: segments.join(' / '), spoken }
+        ? { kind: 'label', label: segments.join(' / '), spoken, mark: locationMark }
         : {
             kind: 'button',
             label: segments.join(' / '),
             spoken,
             hint: move.hint,
+            mark: locationMark,
             disabled: move.disabled,
             onPress: move.onPress,
           };
@@ -103,7 +113,7 @@ export function EditView({
           <ConflictBand onKeepMine={conflict.onKeepMine} onTakeServers={conflict.onTakeServers} />
         )
       }
-      barLeading={
+      details={
         <Chip
           // Still available while archived: the sheet opens read-only, and says so.
           accessibilityHint={readOnly ? READ_ONLY_DETAILS_HINT : details.hint}
@@ -111,12 +121,10 @@ export function EditView({
           icon={Tag}
           label={details.label}
           onPress={onDetails}
-          style={{ flexShrink: 1 }}
           testID="edit-details"
         />
       }
       closeDisabled={false}
-      description={description}
       document={document}
       documentId={documentId}
       editorRef={editorRef}
@@ -125,7 +133,6 @@ export function EditView({
       namespace="edit"
       onClose={onClose}
       onCommand={onCommand}
-      onDescriptionChange={onDescriptionChange}
       onProblem={onProblem}
       onSelectionChange={onSelectionChange}
       onSnapshot={onSnapshot}
@@ -133,6 +140,7 @@ export function EditView({
       readOnly={readOnly}
       selection={selection}
       status={status}
+      subject={subject}
       statusTrailing={
         <ArchiveIconToggle
           busy={archive.busy}

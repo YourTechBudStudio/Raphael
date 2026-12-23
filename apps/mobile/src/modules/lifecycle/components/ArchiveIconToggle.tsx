@@ -57,6 +57,7 @@ export function ArchiveIconToggle({
         <BloomIcon
           dropColor={ARCHIVE_MARK.dropColor}
           inactiveColor={ARCHIVE_MARK.inactiveColor}
+          detail={ARCHIVE_MARK.detail}
           path={ARCHIVE_MARK.path}
           selected={selected}
           size={20}

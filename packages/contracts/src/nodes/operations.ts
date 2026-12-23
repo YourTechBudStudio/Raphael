@@ -486,6 +486,8 @@ const NodeSummaryFields = {
   updatedAt: UpdatedAt,
   /** The item's current path, computed on request (`includePaths`) and never stored (ADR 0004). */
   path: Schema.optionalWith(AnsweredPath, { exact: true }),
+  /** Short plain-text preview derived from the body, omitted when empty. */
+  excerpt: Schema.optionalWith(Schema.String, { exact: true }),
   /** What a file holds: its original name, media type and size. Present exactly on a file. */
   file: Schema.optionalWith(FileDescriptor, { exact: true }),
 };

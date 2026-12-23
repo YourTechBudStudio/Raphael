@@ -1,9 +1,9 @@
 import clsx from 'clsx';
-import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
 import { SectionHeading, SkeletonBlock, SkeletonGroup } from '../../../ui';
 import type { NoteFeedView } from '../client/feed-state';
+import type { NoteLocation } from './NoteCard';
 import { NoteGrid } from './NoteGrid';
 import type { NoteSectionCopy } from './notes-copy';
 
@@ -21,15 +21,7 @@ import type { NoteSectionCopy } from './notes-copy';
 export interface NoteSectionProps {
   view: NoteFeedView;
   copy: NoteSectionCopy;
-  /**
-   * Drawn on the heading's own row, at its end.
-   *
-   * The prop exists because the heading is here rather than in each screen, and Home has one thing to
-   * put beside it: the count of everything that is not on the server. Duplicating the heading in Home
-   * to hang a chip off it would be two renderings of one heading, free to drift.
-   */
-  headingTrailing?: ReactNode | undefined;
-  locationFor?: ((parentId: number) => string | undefined) | undefined;
+  locationFor?: ((parentId: number) => NoteLocation | undefined) | undefined;
   onOpen?: ((id: number) => void) | undefined;
   className?: string | undefined;
   testID?: string | undefined;
@@ -66,7 +58,6 @@ function Line({ children, live }: { children: string; live?: boolean | undefined
 export function NoteSection({
   view,
   copy,
-  headingTrailing,
   locationFor,
   onOpen,
   className,
@@ -76,14 +67,7 @@ export function NoteSection({
 
   return (
     <View className={clsx('gap-3', className)} testID={testID}>
-      {headingTrailing === undefined ? (
-        <SectionHeading>Notes</SectionHeading>
-      ) : (
-        <View className="flex-row items-center justify-between gap-3">
-          <SectionHeading>Notes</SectionHeading>
-          {headingTrailing}
-        </View>
-      )}
+      <SectionHeading>Notes</SectionHeading>
 
       {/* Nothing has arrived and nothing has failed. */}
       {view.isLoading && !hasCards ? <NotesSkeleton /> : null}

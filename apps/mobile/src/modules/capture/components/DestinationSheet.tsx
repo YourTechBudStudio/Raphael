@@ -1,21 +1,26 @@
 import { X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 
 import type { ContainerRef, ContainerType } from '../../../infrastructure/api/contracts';
 import {
   Chip,
   colors,
   IconButton,
+  KIND_ICONS,
   SavePill,
   SearchField,
   Sheet,
   SheetBody,
   SheetHeader,
+  WaitingLine,
 } from '../../../ui';
 import { filterTree, SelectableTree } from '../../browse';
 import {
   ancestorsOf,
+  destinationFor,
+  HierarchyError,
+  HierarchyStale,
   useContainerDraft,
   useHierarchy,
   type HierarchyNode,
@@ -31,9 +36,13 @@ export interface DestinationSheetProps {
   onClose: () => void;
 }
 
-const SUBTITLE_UNCHOSEN = 'Pick an area or a project. Raphael will not choose one for you.';
+const SUBTITLE_UNCHOSEN = 'An area or a project.';
 
-const CREATED_NOTE = 'Created on your server, whether or not this note is saved.';
+/** Said over the title field. It is made straight away, whether or not the note is ever saved. */
+const createdNote = (type: ContainerType, place: string | null): string =>
+  place === null && type === 'project'
+    ? 'Tap the area it goes in.'
+    : `Goes ${place === null ? 'at the top level' : `in ${place}`}. It’s made straight away.`;
 
 /** Said when a new container did not reach the server: it is kept, and Unfinished has it. */
 const KEPT_NOTE = 'Couldn’t save it yet. It’s kept in Unfinished and will keep trying.';
@@ -41,9 +50,9 @@ const KEPT_NOTE = 'Couldn’t save it yet. It’s kept in Unfinished and will ke
 /**
  * Where does this go?
  *
- * The same tree Browse draws, as radios. Nothing is chosen for anybody: there is no default area, no
- * inbox and no inference from whatever screen this was opened over, which is the rule the whole
- * capture flow turns on.
+ * The same tree Browse draws, as radios. A note started inside an area or a project arrives with that
+ * place already checked; one started anywhere else has nothing checked, because there is no inbox and
+ * no default area to fall back on.
  *
  * Because the draft is durable, this sheet can no longer lose writing. Cancelling, a failed create
  * and a refused create all leave the earlier selection and everything written exactly where they
@@ -66,6 +75,13 @@ export function DestinationSheet({
   const [creating, setCreating] = useState<ContainerType | null>(null);
   /** Counts forms, so each New area or New project press is its own draft. */
   const [form, setForm] = useState(0);
+  /** The area tapped for a new project, when nothing already chosen says where it goes. */
+  const [within, setWithin] = useState<HierarchyNode | null>(null);
+  /** A new container is on its way to the server, so where it goes can no longer change. */
+  const [held, setHeld] = useState(false);
+  // Read when an answer arrives: one that comes after the sheet has closed chooses nothing.
+  const showing = useRef(visible);
+  showing.current = visible;
   const hierarchy = tree.hierarchy;
   const roots = hierarchy?.roots ?? [];
   const filtering = query.trim() !== '';
@@ -85,48 +101,41 @@ export function DestinationSheet({
 
   useEffect(() => {
     setCreating(null);
+    setWithin(null);
     setQuery('');
   }, [sessionId]);
 
   const selectedNode = selected === null ? null : (hierarchy?.byId.get(selected.id) ?? null);
-  const subtitle =
-    selectedNode === null
-      ? SUBTITLE_UNCHOSEN
-      : `Going in ${selectedNode.title}. Choose somewhere else, or close.`;
+  const subtitle = selectedNode === null ? SUBTITLE_UNCHOSEN : `In ${selectedNode.title} now.`;
 
   /**
    * Where a new container goes, from what is selected and nothing else.
    *
-   * Only a **selected area** is a place to create inside. A selected project is not: reaching for
-   * its parent would file the new area beside the project, in an area nobody picked, and the
-   * control would be describing somewhere other than where it was putting things. The rule is
-   * "inside a selected area, otherwise at root", and "otherwise" includes a chosen project.
+   * The selected area, or the area a selected project lives in, the same as the create buttons on
+   * that project's page. With nothing selected, a new area goes to the top level.
    *
    * New project needs an area to sit in either way, because the root holds only areas.
    */
-  const insideArea = selected?.type === 'area' ? selected.id : null;
-  const canCreateProject = insideArea !== null;
+  const area =
+    within ?? ancestorsOf(hierarchy, selected?.id ?? null).findLast((step) => step.type === 'area');
+  const insideArea = area?.id ?? null;
 
   const startCreating = (type: ContainerType) => {
     setForm((value) => value + 1);
+    setWithin(null);
     setCreating(type);
   };
 
   return (
     <Sheet
-      className="gap-4 px-5 pb-4 pt-3"
+      className="gap-4 px-5 pb-4"
       label="the destination sheet"
       onClose={onClose}
       snapHeight={560}
       testID="destination-sheet"
       visible={visible}
     >
-      <SheetHeader
-        leading={<IconButton icon={X} label="Close" onPress={onClose} />}
-        subtitle={subtitle}
-        title="Where does this go?"
-        trailing={<View className="w-11" />}
-      />
+      <SheetHeader onClose={onClose} subtitle={subtitle} title="Choose a place" />
 
       <SearchField
         accessibilityLabel="Filter areas and projects"
@@ -139,20 +148,14 @@ export function DestinationSheet({
       />
 
       <SheetBody className="flex-1">
+        <HierarchyStale className="mb-3" tree={tree} />
         {tree.isError && hierarchy === undefined ? (
-          <Text
-            accessibilityLiveRegion="polite"
-            className="font-body text-[15px] leading-[22px] text-ink-soft"
-          >
-            Unable to load areas and projects. Where this note is going has not changed.
-          </Text>
+          <HierarchyError
+            title="Areas and projects did not load. Where this note is going has not changed."
+            tree={tree}
+          />
         ) : hierarchy === undefined ? (
-          <View className="items-center py-8">
-            <ActivityIndicator
-              accessibilityLabel="Loading areas and projects"
-              color={colors.primary}
-            />
-          </View>
+          <WaitingLine>Loading areas and projects…</WaitingLine>
         ) : nodes.length === 0 ? (
           <Text className="font-body text-[15px] leading-[22px] text-ink-soft">
             {filtering
@@ -165,6 +168,18 @@ export function DestinationSheet({
             forceExpanded={filtering}
             nodes={nodes}
             onSelect={(node: HierarchyNode) => {
+              // A new project is waiting to be told its area, so this answers that instead.
+              if (!held && creating === 'project' && node.type === 'area') {
+                setWithin(node);
+
+                return;
+              }
+              // One already on its way keeps its place and is sent from Unfinished. Letting go of its
+              // form is what stops a late answer from replacing this choice.
+              if (held) {
+                setCreating(null);
+                setWithin(null);
+              }
               onSelect({ type: node.type, id: node.id });
             }}
             onToggle={(id) => {
@@ -175,7 +190,7 @@ export function DestinationSheet({
                 return next;
               });
             }}
-            selected={selected}
+            selected={within === null ? selected : { type: within.type, id: within.id }}
           />
         )}
       </SheetBody>
@@ -188,19 +203,20 @@ export function DestinationSheet({
             accessibilityHint={
               insideArea === null
                 ? 'Creates an area at the top level'
-                : `Creates an area inside ${selectedNode?.title ?? 'the chosen area'}`
+                : `Creates an area inside ${area?.title ?? 'the chosen area'}`
             }
             label="New area"
+            icon={KIND_ICONS.area}
             onPress={() => {
               startCreating('area');
             }}
           />
           <Chip
             accessibilityHint={
-              canCreateProject ? 'Creates a project inside the chosen area' : 'Choose an area first'
+              area === undefined ? 'Then asks which area' : `Creates a project inside ${area.title}`
             }
-            disabled={!canCreateProject}
             label="New project"
+            icon={KIND_ICONS.project}
             onPress={() => {
               startCreating('project');
             }}
@@ -212,9 +228,14 @@ export function DestinationSheet({
           key={form}
           onCancel={() => {
             setCreating(null);
+            setWithin(null);
           }}
-          onCreated={onSelect}
+          onCreated={(container) => {
+            if (showing.current) onSelect(container);
+          }}
+          onHeld={setHeld}
           parentAreaId={insideArea}
+          place={area?.title ?? null}
         />
       )}
     </Sheet>
@@ -224,12 +245,23 @@ export function DestinationSheet({
 interface InlineCreateProps {
   containerType: ContainerType;
   parentAreaId: number | null;
+  /** Its name, for the sentence that says where this will be. */
+  place: string | null;
   onCreated: (container: ContainerRef) => void;
+  /** Whether its request is out, or will be retried. */
+  onHeld: (held: boolean) => void;
   onCancel: () => void;
 }
 
 /** A title and Create, inside the sheet. Nothing is navigated to: the new place is selected. */
-function InlineCreate({ containerType, parentAreaId, onCreated, onCancel }: InlineCreateProps) {
+function InlineCreate({
+  containerType,
+  parentAreaId,
+  place,
+  onCreated,
+  onHeld,
+  onCancel,
+}: InlineCreateProps) {
   const draft = useContainerDraft({ draftId: null, containerType, parentAreaId });
   const [title, setTitle] = useState('');
   const [kept, setKept] = useState(false);
@@ -244,25 +276,51 @@ function InlineCreate({ containerType, parentAreaId, onCreated, onCancel }: Inli
     };
   }, []);
 
-  const create = () => {
-    if (draft.saving || title.trim() === '') return;
+  const held = draft.saving || draft.row?.status === 'pending';
+  const mounted = useRef(true);
 
-    void draft.save({ title }).then((outcome) => {
-      if (outcome.kind === 'created') onCreated(outcome.container);
-      setKept(outcome.kind === 'kept');
-      setUnwritable(outcome.kind === 'unwritable');
-    });
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    onHeld(held);
+
+    return () => {
+      onHeld(false);
+    };
+  }, [held, onHeld]);
+
+  const ready = title.trim() !== '' && (containerType === 'area' || parentAreaId !== null);
+
+  const create = () => {
+    if (draft.saving || !ready) return;
+
+    void draft
+      .save({ title, destination: destinationFor(containerType, parentAreaId) })
+      .then((outcome) => {
+        if (!mounted.current) return;
+        if (outcome.kind === 'created') onCreated(outcome.container);
+        setKept(outcome.kind === 'kept');
+        setUnwritable(outcome.kind === 'unwritable');
+      });
   };
 
   const refusal = draft.row?.status === 'refused' ? `Not saved: ${draft.row.error ?? ''}` : null;
 
   return (
     <View className="gap-2">
-      <Text className="font-body text-[13px] leading-[18px] text-ink-soft">{CREATED_NOTE}</Text>
+      <Text className="font-body text-[14px] leading-[20px] text-ink-soft">
+        {createdNote(containerType, place)}
+      </Text>
       <View className="flex-row items-center gap-2">
         <TextInput
           accessibilityLabel={containerType === 'area' ? 'Area title' : 'Project title'}
-          className="h-11 flex-1 rounded-full bg-card px-4 font-body text-[16px] text-ink"
+          className="h-11 flex-1 rounded-full border border-line bg-canvas px-4 font-body text-[16px] text-ink"
           editable={!draft.saving}
           onChangeText={(value) => {
             setTitle(value);
@@ -277,7 +335,7 @@ function InlineCreate({ containerType, parentAreaId, onCreated, onCancel }: Inli
         />
         <SavePill
           accessibilityHint={`Creates this ${containerType} on your server`}
-          disabled={draft.saving || title.trim() === ''}
+          disabled={draft.saving || !ready}
           label={draft.saving ? 'Saving…' : 'Create'}
           onPress={create}
         />
@@ -307,7 +365,7 @@ function InlineCreate({ containerType, parentAreaId, onCreated, onCancel }: Inli
           accessibilityLiveRegion="assertive"
           className="font-body text-[15px] leading-[22px] text-ink"
         >
-          {KEPT_NOTE}
+          {draft.problem === 'slug' ? 'The title needs a letter or number.' : KEPT_NOTE}
         </Text>
       ) : null}
     </View>

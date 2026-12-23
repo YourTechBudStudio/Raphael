@@ -16,8 +16,9 @@ import type { EffectiveCause, StoredEntity, StoredSummary } from './types.ts';
 
 /**
  * Building responses. Public fields are listed one by one, never spread from a row, so internal
- * columns such as `body_text` and `created_at` never reach the wire. `updated_at` is published as
- * `updatedAt` in its one wire spelling.
+ * columns such as `created_at` and full `body_text` never reach the wire (only a bounded prefix of
+ * `body_text` is projected into `excerpt`). `updated_at` is published as `updatedAt` in its one
+ * wire spelling.
  */
 
 export const bodyProjection = (
@@ -39,10 +40,45 @@ export const favoriteExpression = (nodeId: SQLWrapper): SQL<number> =>
 
 const PAGE_FILE = fileDescriptorColumns(sql`n.id`);
 
+const EXCERPT_MAX_CHARS = 140;
+/** Prefix length read from `body_text`; one extra character reveals whether more text follows. */
+export const EXCERPT_PREVIEW_CHARS = 240;
+
+/** Bounded plain-text prefix of `body_text`, shared between raw SQL and Drizzle summary selects. */
+export const bodyPreviewExpression = (bodyTextColumn: SQLWrapper): SQL<string> =>
+  sql<string>`substr(${bodyTextColumn}, 1, ${sql.raw(String(EXCERPT_PREVIEW_CHARS + 1))})`;
+
+/**
+ * Turns a bounded `body_text` prefix into a single-line plain-text card excerpt.
+ *
+ * Counts Unicode code points so surrogate pairs (emoji) are never split, and preserves the trailing
+ * ellipsis when the raw prefix reached `EXCERPT_PREVIEW_CHARS + 1` even if whitespace collapse
+ * brought the result under `EXCERPT_MAX_CHARS`.
+ */
+export const excerptProjection = (preview: string): string | undefined => {
+  const truncatedAtSource = [...preview].length > EXCERPT_PREVIEW_CHARS;
+  const bounded = truncatedAtSource
+    ? [...preview].slice(0, EXCERPT_PREVIEW_CHARS).join('')
+    : preview;
+  const clean = bounded.replace(/\s+/g, ' ').trim();
+  if (clean === '') return undefined;
+
+  const points = [...clean];
+  if (points.length <= EXCERPT_MAX_CHARS) {
+    return truncatedAtSource ? `${clean}…` : clean;
+  }
+
+  const cut = points.slice(0, EXCERPT_MAX_CHARS).join('');
+  const lastSpace = cut.lastIndexOf(' ');
+  const trimmed = lastSpace > EXCERPT_MAX_CHARS * 0.6 ? cut.slice(0, lastSpace) : cut;
+  return `${trimmed.trimEnd()}…`;
+};
+
 /** The columns a summary is read from, aliased as `StoredSummary` names them. */
 export const SUMMARY_COLUMNS: SQL = sql`n.id AS id, n.type AS type, n.kind AS kind,
   n.parent_id AS parentId, n.slug AS slug, n.revision AS revision, n.title AS title,
-  n.description AS description, n.tags AS tags, n.active AS active, n.updated_at AS updatedAt,
+  n.description AS description, ${bodyPreviewExpression(sql`n.body_text`)} AS bodyPreview,
+  n.tags AS tags, n.active AS active, n.updated_at AS updatedAt,
   ${favoriteExpression(sql`n.id`)} AS isFavorite, ${PAGE_FILE.fileName} AS fileName,
   ${PAGE_FILE.mediaType} AS mediaType, ${PAGE_FILE.sizeBytes} AS sizeBytes`;
 
@@ -65,24 +101,29 @@ export const summaryProjection = (
   row: StoredSummary,
   archived: boolean,
   path?: string,
-): NodeSummary => ({
-  id: row.id,
-  type: row.type,
-  // The table's CHECK constraints tie a kind to resources and `active` to projects.
-  kind: row.kind as ResourceKind | null,
-  parentId: row.parentId,
-  slug: row.slug,
-  revision: row.revision,
-  title: row.title,
-  description: row.description,
-  tags: JSON.parse(row.tags) as string[],
-  active: row.active === 1,
-  archived,
-  isFavorite: row.isFavorite === 1,
-  updatedAt: formatUpdatedAt(row.updatedAt),
-  ...(path === undefined ? {} : { path }),
-  ...(row.kind === 'file' ? { file: fileProjection(row) } : {}),
-});
+): NodeSummary => {
+  const excerpt = excerptProjection(row.bodyPreview);
+
+  return {
+    id: row.id,
+    type: row.type,
+    // The table's CHECK constraints tie a kind to resources and `active` to projects.
+    kind: row.kind as ResourceKind | null,
+    parentId: row.parentId,
+    slug: row.slug,
+    revision: row.revision,
+    title: row.title,
+    description: row.description,
+    tags: JSON.parse(row.tags) as string[],
+    active: row.active === 1,
+    archived,
+    isFavorite: row.isFavorite === 1,
+    updatedAt: formatUpdatedAt(row.updatedAt),
+    ...(path === undefined ? {} : { path }),
+    ...(excerpt === undefined ? {} : { excerpt }),
+    ...(row.kind === 'file' ? { file: fileProjection(row) } : {}),
+  };
+};
 
 /** Archive causes as the wire names them, nearest origin first. */
 export const causeProjection = (causes: readonly EffectiveCause[]): ArchiveCause[] =>

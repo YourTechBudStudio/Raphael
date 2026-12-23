@@ -7,6 +7,8 @@
 
 import type { NodeType, ResourceKind } from '@raphael/contracts/nodes';
 
+import { TOP_LEVEL } from '../collections/hierarchy';
+
 export interface StatusLine {
   readonly text: string;
   readonly tone: 'quiet' | 'alert';
@@ -74,6 +76,8 @@ export interface DestinationName {
 }
 
 export interface DestinationEyebrow {
+  /** Nothing is chosen yet. */
+  readonly asking: boolean;
   readonly label: string;
   readonly spoken: string;
   readonly hint: string;
@@ -84,10 +88,16 @@ export const destinationEyebrow = (name: DestinationName): DestinationEyebrow =>
   const hint = 'Chooses the area or project this note goes in';
 
   if (name.chip === null) {
-    return { label: 'Where does this go?', spoken: 'Choose where this note goes', hint };
+    return {
+      asking: true,
+      label: 'Where does this go?',
+      spoken: 'Choose where this note goes',
+      hint,
+    };
   }
 
   return {
+    asking: false,
     label: name.chip,
     spoken:
       name.spoken === null
@@ -185,7 +195,7 @@ export const detailsChip = (input: {
   }
 
   return {
-    label: input.tagCount === 0 ? input.slug : `${input.slug} · ${tags}`,
+    label: input.tagCount === 0 ? 'Tags' : tags,
     spoken: `Details: ${idLabel} ${input.slug}, ${tags}`,
     hint: `Changes the ${idLabel} and tags`,
   };
@@ -193,13 +203,11 @@ export const detailsChip = (input: {
 
 /* ---------------------------------------------------------------------------------- move sheet */
 
-export const MOVE_SHEET_TITLE = 'Where should this go?';
+export const MOVE_SHEET_TITLE = 'Move to';
 export const moveSheetSubtitle = (current: string): string =>
-  `In ${current} now. Tap a place to move this there.`;
+  current === TOP_LEVEL ? 'At the top level now.' : `In ${current} now.`;
 export const moveBusySubtitle = (place: string): string => `Moving to ${place}…`;
 
-export const MOVE_ROOT_LABEL = 'Areas';
-export const MOVE_ROOT_TAG = 'Top level';
 export const MOVE_ROOT_HINT = 'Moves this area to the top level';
 export const MOVE_ROOT_CURRENT_HINT = 'It is here now. Closes this sheet';
 export const MOVE_ROOT_PLACE = 'the top level';
@@ -237,7 +245,9 @@ export const UNFINISHED_OPEN_HINT: Record<UnfinishedStanding, string> = {
 };
 
 export const UNFINISHED_INTRO = 'Writing that hasn’t reached your server yet.';
-export const UNFINISHED_EMPTY = 'Nothing unfinished. Everything you wrote made it to your server.';
+export const UNFINISHED_EMPTY_TITLE = 'All caught up!';
+export const UNFINISHED_EMPTY_BODY =
+  'Everything you wrote made it to your server. Time to capture something new and get the wheels turning.';
 
 /** Discard is a shortcut for rows nobody cares about any more; opening a row is how to resolve it. */
 export const unfinishedDiscardPrompt = (standing: UnfinishedStanding) =>

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Text, View } from 'react-native';
+import { BackHandler } from 'react-native';
 
 import type { ContainerRef } from '../../../infrastructure/api/contracts';
-import { PrimaryButton } from '../../../ui';
 import type { EditorPort, EditorSelectionState } from '../../editor';
 import { goBack, openHome } from '../../navigation';
+import { useKnownTags } from '../../resources';
 import {
   announce,
   createProblem,
@@ -30,6 +30,7 @@ import {
 import { CaptureView } from './CaptureView';
 import { DestinationSheet } from './DestinationSheet';
 import { DetailsSheet } from './DetailsSheet';
+import { EntityUnavailable } from './EntityUnavailable';
 
 /** How long Save waits for the server before saying it will keep trying. */
 const SAVE_WAIT_MS = 10_000;
@@ -62,20 +63,10 @@ export function CaptureScreen({ draftId }: CaptureScreenProps) {
     goBack();
   }, [draft, nameOf]);
 
-  if (draft === null) return last.current === null ? <Missing /> : null;
+  if (draft === null)
+    return last.current === null ? <EntityUnavailable onClose={openHome} reason="gone" /> : null;
 
   return <Composer key={draftId} row={draft} />;
-}
-
-function Missing() {
-  return (
-    <View className="flex-1 justify-center gap-4 bg-canvas px-6">
-      <Text accessibilityRole="header" className="font-heading text-[24px] leading-[30px] text-ink">
-        That note is no longer on this phone.
-      </Text>
-      <PrimaryButton label="Back to Home" onPress={openHome} />
-    </View>
-  );
 }
 
 function Composer({ row }: { row: UnsentRow }) {
@@ -83,7 +74,7 @@ function Composer({ row }: { row: UnsentRow }) {
   const nameOf = useDestinationName();
   const port = useRef<EditorPort>(null);
   const [title, setTitle] = useState(row.title);
-  const [description, setDescription] = useState(row.description);
+  const description = row.description;
   // What the sheets committed is shown from here and flushed with the fields, so a sheet's write that
   // did not land is written again before Save or Close rather than lost.
   const [tags, setTags] = useState(row.tags);
@@ -98,12 +89,18 @@ function Composer({ row }: { row: UnsentRow }) {
   const [saving, setSaving] = useState(false);
   const [unwritable, setUnwritable] = useState(false);
   const [sheet, setSheet] = useState<'destination' | 'details' | null>(null);
+  const suggestions = useKnownTags(sheet === 'details');
   const [sheetSession, setSheetSession] = useState(0);
   const leaving = useRef(false);
 
   const shown = { ...row, title, description, tags, destination: chosen };
   const destination = placeOf(shown);
   const name = nameOf(destination);
+
+  const choose = (place: ContainerRef) => {
+    setChosen(place);
+    writing.write({ destination: place });
+  };
 
   const standing: CreateStanding = saving
     ? { kind: 'saving' }
@@ -192,8 +189,11 @@ function Composer({ row }: { row: UnsentRow }) {
           label: saveLabel(standing),
           enabled: !saving && (problem === null || standing.kind === 'retrying'),
         }}
-        description={description}
-        destination={destinationEyebrow(name)}
+        // Its mark is beside it, so its own name is enough; the way there is spoken.
+        destination={destinationEyebrow({ ...name, chip: name.leaf ?? name.chip })}
+        destinationMark={
+          destination === null ? undefined : { kind: destination.type, id: destination.id }
+        }
         details={detailsChip({
           nodeType: 'resource',
           kind: 'note',
@@ -206,10 +206,6 @@ function Composer({ row }: { row: UnsentRow }) {
         onClose={close}
         onCommand={(command) => {
           port.current?.send(command);
-        }}
-        onDescriptionChange={(value) => {
-          setDescription(value);
-          writing.write({ description: value });
         }}
         onDestination={() => {
           openSheet('destination');
@@ -234,8 +230,7 @@ function Composer({ row }: { row: UnsentRow }) {
       <DestinationSheet
         onClose={closeSheet}
         onSelect={(place) => {
-          setChosen(place);
-          writing.write({ destination: place });
+          choose(place);
           closeSheet();
         }}
         selected={destination}
@@ -253,6 +248,7 @@ function Composer({ row }: { row: UnsentRow }) {
         }}
         sessionId={sheetSession}
         slug={null}
+        suggestions={suggestions}
         tags={tags}
         visible={sheet === 'details'}
       />

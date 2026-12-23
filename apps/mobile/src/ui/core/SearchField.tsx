@@ -35,7 +35,7 @@ export function SearchField({
   return (
     <View
       className={clsx(
-        'min-h-12 flex-row items-center gap-2 rounded-card border border-line bg-card px-4',
+        'min-h-12 flex-row items-center gap-2 rounded-full border border-line bg-canvas px-4',
         className,
       )}
     >

@@ -265,6 +265,15 @@ const searchFor = async (query, hits, { first = 'answer', scope } = {}) => {
         scroller.dispatchEvent(event);
       });
     },
+    type: async (selector, text) => {
+      const input = $(selector);
+
+      assert.ok(input !== null, `${selector} is on screen`);
+      await settle(() => {
+        setter.set.call(input, text);
+        input.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+      });
+    },
     filterButton: () => $('[aria-label="Filters"]') ?? $('[aria-label="Filters, active"]'),
     press: async (selector) => {
       const element = $(selector);
@@ -291,6 +300,19 @@ describe('the Include archived filter', () => {
 
     assert.equal(screen.filterButton().getAttribute('aria-label'), 'Filters, active');
     assert.equal(server.searches.at(-1).includeArchived, true);
+  });
+
+  it('clears a tag that was typed and not added along with the filters', async () => {
+    const screen = await searchFor('auth', [ACTIVE_PROJECT, ARCHIVED_PROJECT]);
+
+    await screen.press('[aria-label="Filters"]');
+    await screen.press('[data-testid="include-archived"]');
+    await screen.type('[aria-label="Tag to filter by"]', 'varnish');
+    await screen.press('[aria-label="Clear"]');
+    await screen.press('[aria-label="Close"]');
+
+    assert.equal(screen.filterButton().getAttribute('aria-label'), 'Filters');
+    assert.equal(server.searches.at(-1).tags, undefined);
   });
 
   it('adds archived hits, each with the Archived pill and saying so aloud', async () => {
@@ -476,7 +498,7 @@ describe('the states that are not a list', () => {
   it('explains itself before anything is typed, and asks nothing', async () => {
     const screen = await searchFor('', [ACTIVE_PROJECT]);
 
-    assert.ok(screen.text().includes('Titles, descriptions and note text all count.'));
+    assert.ok(screen.text().includes('Titles, descriptions and everything written in your notes.'));
     assert.equal(server.searches.length, 0);
   });
 
@@ -538,5 +560,21 @@ describe('the states that are not a list', () => {
 
     assert.ok(screen.text().includes('Nothing matches “zebra”.'));
     assert.equal(screen.count('[data-testid="search-result"]'), 0);
+  });
+
+  it('keeps the scene to the states with nothing to read past', async () => {
+    const SCENE = '[data-testid="search-scene"]';
+
+    assert.ok((await searchFor('', [ACTIVE_PROJECT])).has(SCENE), 'before anything is typed');
+    assert.ok((await searchFor('zebra', [])).has(SCENE), 'when nothing matched');
+    assert.ok(!(await searchFor('auth', [ACTIVE_PROJECT])).has(SCENE), 'never behind results');
+    assert.ok(!(await searchFor('auth', [], { first: 'fail' })).has(SCENE), 'nor a failure');
+
+    const waiting = await searchFor('auth', [], { first: 'hold' });
+
+    assert.ok(!waiting.has(SCENE), 'nor a wait');
+    await settle(() => {
+      server.release();
+    });
   });
 });

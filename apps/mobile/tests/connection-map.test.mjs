@@ -28,7 +28,7 @@ const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { Unplug } = await import('lucide-react-native');
 const { ConnectionMap } = await import('../src/modules/connection/components/ConnectionMap.tsx');
-const { DiscAction } = await import('../src/ui/index.ts');
+const { ActionRow } = await import('../src/ui/index.ts');
 const { SettingsScreen } = await import('../src/modules/connection/components/SettingsScreen.tsx');
 const { useConnectionStore } = await import('../src/modules/connection/state/connection.ts');
 
@@ -126,14 +126,15 @@ describe('the connection map', () => {
   });
 });
 
-describe('a disc action', () => {
-  it('is one button named by the words under the disc', () => {
+describe('an action row', () => {
+  it('is one button named by its label, with what it does beside it', () => {
     const view = render(
-      createElement(DiscAction, {
+      createElement(ActionRow, {
+        detail: 'Forget this server.',
         icon: Unplug,
         label: 'Disconnect',
         onPress: () => undefined,
-        tone: 'danger',
+        danger: true,
       }),
     );
     const button = view.$('[role="button"]');

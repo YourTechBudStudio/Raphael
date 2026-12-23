@@ -34,6 +34,9 @@ export const needsLookup = (sent: UnsentRow, failure: ClientFailure): boolean =>
 
 const NO_FREE_SLUG = 'Too many things here already have this name. Change the title and try again.';
 
+/** The person sees this field as an ID, so a clash over it is said in that word. */
+const ID_TAKEN = 'That ID is already used here.';
+
 const saved = (row: UnsentRow, sent: UnsentRow, entity: NodeEntity): Step => {
   const sentVersion = Math.max(row.sentVersion, sent.version);
   const clean = row.version === sentVersion;
@@ -91,7 +94,12 @@ export const transition = (row: UnsentRow, sent: UnsentRow, answer: Answer): Ste
   }
 
   return {
-    row: { ...row, status: 'refused', error: failure.message },
+    row: {
+      ...row,
+      status: 'refused',
+      error:
+        failure.kind === 'http' && failure.code === 'slug_conflict' ? ID_TAKEN : failure.message,
+    },
     entity: null,
     outcome: 'refused',
   };

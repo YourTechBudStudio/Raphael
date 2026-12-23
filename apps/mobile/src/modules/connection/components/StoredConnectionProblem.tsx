@@ -1,8 +1,11 @@
 import { ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Chip } from '../../../ui';
 import { gutter } from '../../../ui/theme';
 import { useConnectionStore } from '../state/connection';
+import { Lighthouse } from './Lighthouse';
+import { SkyWords } from './SkyWords';
 
 export interface StoredConnectionProblemProps {
   message: string;
@@ -21,40 +24,49 @@ export interface StoredConnectionProblemProps {
  * "start again". Nothing on the server is touched, and the address and key can be entered again.
  */
 export function StoredConnectionProblem({ message }: StoredConnectionProblemProps) {
+  const insets = useSafeAreaInsets();
   const disconnect = useConnectionStore((state) => state.disconnect);
 
   return (
-    <ScrollView
-      className="flex-1 bg-canvas"
-      contentContainerStyle={{ padding: gutter, flexGrow: 1, justifyContent: 'center' }}
-    >
-      <View className="max-w-[420px] gap-3 self-center">
-        <Text
-          accessibilityRole="header"
-          className="font-heading text-[28px] leading-[34px] text-ink"
-        >
-          The saved connection cannot be read.
-        </Text>
-        <Text
-          accessibilityLiveRegion="polite"
-          className="font-body text-[16px] leading-[23px] text-ink-soft"
-        >
-          {message}
-        </Text>
-        <Text className="font-body text-[16px] leading-[23px] text-ink-soft">
-          Nothing on your server is affected. Clearing what is saved here lets you enter the address
-          and key again.
-        </Text>
-        <View className="flex-row pt-1">
-          <Chip
-            accessibilityHint="Deletes the unreadable connection from this device and returns to setup"
-            label="Clear it and set up again"
-            onPress={() => {
-              void disconnect();
-            }}
-          />
+    <View className="flex-1 bg-canvas">
+      <Lighthouse fog lamp="out" />
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: gutter,
+          paddingTop: insets.top + 48,
+          paddingBottom: insets.bottom + 24,
+        }}
+      >
+        <View className="w-full max-w-[420px] self-center">
+          <SkyWords long>
+            <Text
+              accessibilityRole="header"
+              className="font-heading text-[28px] leading-[34px] text-ink"
+            >
+              The saved connection cannot be read.
+            </Text>
+            <Text
+              accessibilityLiveRegion="polite"
+              className="font-body text-[16px] leading-[23px] text-ink-soft"
+            >
+              {message}
+            </Text>
+            <Text className="font-body text-[16px] leading-[23px] text-ink-soft">
+              Nothing on your server is affected. Clearing what is saved here lets you enter the
+              address and key again.
+            </Text>
+            <View className="flex-row pt-1">
+              <Chip
+                accessibilityHint="Deletes the unreadable connection from this device and returns to setup"
+                label="Clear it and set up again"
+                onPress={() => {
+                  void disconnect();
+                }}
+              />
+            </View>
+          </SkyWords>
         </View>
-      </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }

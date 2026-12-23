@@ -1,12 +1,14 @@
-import { ArrowLeftRight, ChevronLeft, RotateCcw, Unplug } from 'lucide-react-native';
+import { useIsFocused } from 'expo-router';
+import { ArrowLeftRight, RotateCcw, Unplug } from 'lucide-react-native';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { confirmDiscard, DiscAction, IconButton, Screen } from '../../../ui';
-import { goBack, openChangeServer } from '../../navigation';
+import { confirmDiscard, ActionRow, ScenePage } from '../../../ui';
+import { BackTopBar, goBack, openChangeServer } from '../../navigation';
 import { useRejectionRetry } from '../client/rejection';
-import { useConnectionStore } from '../state/connection';
+import { useConnectionStore, type Rejection } from '../state/connection';
 import { ConnectionMap } from './ConnectionMap';
+import { COAST, Lighthouse, type Lamp } from './Lighthouse';
 
 export interface SettingsScreenProps {
   /** Unsent writing on this phone, which disconnecting discards. Composed by the route. */
@@ -23,17 +25,19 @@ export interface SettingsScreenProps {
  * because a half-edited connection is a state the rest of the app would have to understand.
  *
  * There is no "On this phone" section either. Unfinished is reached from the one place that knows
- * whether there is anything in it: the chip beside Home's Notes heading, drawn only when it is true.
+ * whether there is anything in it: the warm pill at the top of Home, drawn only when there is.
  *
- * No cards: the connection is drawn as a small map, and the actions are round buttons under it. A
- * refusal is shown on the map itself rather than in the notice other screens carry, because here
- * the map is already the statement about the connection, and Try again joins the actions.
+ * No cards: the connection is drawn as a small map, and the actions are rows under it, each saying
+ * what it does. A refusal is shown on the map itself rather than in the notice other screens carry,
+ * because here the map is already the statement about the connection, and Try again joins the
+ * actions.
  */
 export function SettingsScreen({ unsent = 0, onDiscardUnsent }: SettingsScreenProps = {}) {
   const phase = useConnectionStore((state) => state.phase);
   const disconnect = useConnectionStore((state) => state.disconnect);
   const [notDiscarded, setNotDiscarded] = useState(false);
   const { checking, retry } = useRejectionRetry();
+  const playing = useIsFocused();
 
   const connection = phase.kind === 'active' ? phase.session.connection : null;
   const rejection = phase.kind === 'active' ? phase.rejection : null;
@@ -68,70 +72,64 @@ export function SettingsScreen({ unsent = 0, onDiscardUnsent }: SettingsScreenPr
   };
 
   return (
-    <Screen
-      captureBar={false}
-      contentContainerStyle={{ flexGrow: 1 }}
-      header={
-        <View className="h-14 flex-row items-center">
-          <IconButton icon={ChevronLeft} label="Back" onPress={goBack} />
-        </View>
-      }
+    <ScenePage
+      createDock={false}
+      header={(scrolledTitle) => <BackTopBar onBack={goBack} title={scrolledTitle} />}
+      scene={{
+        art: <Lighthouse fit="slot" lamp={lampFor(rejection, checking)} playing={playing} />,
+        ground: COAST.mid,
+      }}
+      title="Settings"
     >
-      <View className="flex-1 gap-8">
-        <Text
-          accessibilityRole="header"
-          className="font-heading text-[34px] leading-[42px] text-ink"
-        >
-          Settings
-        </Text>
+      {connection === null ? null : <ConnectionMap connection={connection} rejection={rejection} />}
 
-        {connection === null ? null : (
-          <ConnectionMap connection={connection} rejection={rejection} />
-        )}
-
-        <View className="gap-3">
-          <View className="flex-row flex-wrap gap-x-5 gap-y-4">
-            {rejection === null ? null : (
-              <DiscAction
-                accessibilityHint="Asks the server whether it accepts this phone now"
-                disabled={checking}
-                icon={RotateCcw}
-                label={checking ? 'Checking…' : 'Try again'}
-                onPress={retry}
-                tone="primary"
-              />
-            )}
-            <DiscAction
-              accessibilityHint="Points this device at a different server"
-              icon={ArrowLeftRight}
-              label="Change server"
-              onPress={openChangeServer}
+      <View className="gap-3">
+        <View className="gap-1">
+          {rejection === null ? null : (
+            <ActionRow
+              detail="Check whether the key works now."
+              unavailable={checking}
+              icon={RotateCcw}
+              label={checking ? 'Checking…' : 'Try again'}
+              onPress={retry}
             />
-            <DiscAction
-              accessibilityHint="Forgets this server and returns to setup"
-              icon={Unplug}
-              label="Disconnect"
-              onPress={onDisconnect}
-              tone="danger"
-            />
-          </View>
-          {notDiscarded ? (
-            <Text
-              accessibilityLiveRegion="assertive"
-              className="font-body text-[14px] leading-[20px] text-danger"
-            >
-              Raphael could not remove the unfinished notes from this phone, so it stayed connected.
-            </Text>
-          ) : null}
+          )}
+          <ActionRow
+            detail="Use a different server or key."
+            icon={ArrowLeftRight}
+            label="Change server"
+            onPress={openChangeServer}
+          />
+          <ActionRow
+            detail="Forget the server and its key."
+            icon={Unplug}
+            label="Disconnect"
+            onPress={onDisconnect}
+            danger
+          />
         </View>
-
-        <View className="flex-1 justify-end">
-          <Text className="font-body text-[14px] leading-[20px] text-ink-soft">
-            One server, one key, one brain. There is not much to configure yet, and that is on
-            purpose.
+        {notDiscarded ? (
+          <Text
+            accessibilityLiveRegion="assertive"
+            className="font-body text-[14px] leading-[20px] text-danger"
+          >
+            Raphael could not remove the unfinished notes from this phone, so it stayed connected.
           </Text>
-        </View>
+        ) : null}
       </View>
-    </Screen>
+
+      <View className="flex-1 justify-end">
+        <Text className="font-body text-[14px] leading-[20px] text-ink-soft">
+          One server, one key, one brain. There is not much to configure yet, and that is on
+          purpose.
+        </Text>
+      </View>
+    </ScenePage>
   );
 }
+
+const lampFor = (rejection: Rejection | null, checking: boolean): Lamp => {
+  if (rejection === null) return 'lit';
+
+  return checking ? 'waking' : 'out';
+};

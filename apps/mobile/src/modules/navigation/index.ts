@@ -1,4 +1,9 @@
-export { HomeTopBar, LocationTopBar, TitleTopBar } from './components/TopBar';
+export {
+  BackTopBar,
+  HomeTopBar,
+  LocationTopBar,
+  type LocationTopBarProps,
+} from './components/TopBar';
 export {
   goBack,
   leaveSearchFor,
@@ -18,5 +23,8 @@ export {
   parseNodeId,
   resetToHome,
 } from './routes';
+export type { Place } from './refs';
+export { useOpenParent } from './use-open-parent';
+export { usePlace } from './use-place';
 // One shared overlay state preserves mutual exclusion between the capture sheets.
 export { useSheetsStore, type OpenSheet } from './state/sheets';

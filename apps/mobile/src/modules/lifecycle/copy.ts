@@ -27,7 +27,7 @@ export const INCLUDE_ARCHIVED_LABEL = 'Include archived';
 export const INCLUDE_ARCHIVED_HINT = 'Adds archived areas, projects and notes to the results';
 
 /** The Details chip's hint while the entity is archived: it still opens, and changes nothing. */
-export const READ_ONLY_DETAILS_HINT = 'Shows the ID and tags. Nothing can change while archived';
+export const READ_ONLY_DETAILS_HINT = 'Shows the tags and ID. Nothing can change while archived';
 
 /** Shown only when the server says an archived node matched, followed by `INCLUDE_ARCHIVED_LABEL`. */
 export const ARCHIVED_LEFT_OUT_SENTENCE = 'Archived matches are left out.';

@@ -16,6 +16,7 @@ import {
 import {
   ancestorsOf,
   pathSegments,
+  TOP_LEVEL,
   useContainerPath,
   useHierarchy,
 } from '../../collections/hierarchy';
@@ -31,6 +32,7 @@ import {
   type LifecycleVerb,
 } from '../../lifecycle';
 import { goBack, openHome } from '../../navigation';
+import { useKnownTags } from '../../resources';
 import {
   discardUnsent,
   keepMine,
@@ -43,7 +45,6 @@ import { useMoveNode, useNode } from '../client/node.ts';
 import { useRowWriting } from '../client/writing.ts';
 import {
   MOVE_EYEBROW_HINT,
-  MOVE_ROOT_LABEL,
   NOT_KEPT_STATUS,
   UNAVAILABLE_UNTIL_SAVED_HINT,
   detailsChip,
@@ -134,7 +135,7 @@ function Opening() {
       leading={<IconButton icon={X} label="Close" onPress={goBack} />}
       status={<ComposerStatus>Opening…</ComposerStatus>}
     >
-      <SkeletonGroup className="gap-3 px-5 pt-2" label="Opening this">
+      <SkeletonGroup className="gap-3 px-5 pt-[84px]" label="Opening this">
         <SkeletonBlock height={32} width={240} />
         <SkeletonBlock height={20} width={180} />
         <SkeletonBlock height={220} />
@@ -146,15 +147,21 @@ function Opening() {
 /**
  * Where this is filed: from the hierarchy while that is a current reading, else the server's path.
  */
-const useLocation = (parentId: number | null): readonly string[] => {
+const useLocation = (parentId: number | null) => {
   const tree = useHierarchy();
   const ancestors = ancestorsOf(tree.hierarchy, parentId);
   const namedHere = ancestors.length > 0 && !tree.isStale;
   const canonical = useContainerPath(namedHere || parentId === null ? null : parentId);
 
-  if (parentId === null) return [MOVE_ROOT_LABEL];
+  const parent = namedHere ? ancestors.at(-1) : undefined;
 
-  return namedHere ? ancestors.map((step) => step.title) : pathSegments(canonical.data);
+  if (parentId === null) return { segments: [TOP_LEVEL], mark: undefined };
+
+  return {
+    segments: namedHere ? ancestors.map((step) => step.title) : pathSegments(canonical.data),
+    /** Known only from the hierarchy: a path names the parent but not what kind it is. */
+    mark: parent === undefined ? undefined : { kind: parent.type, id: parent.id },
+  };
 };
 
 const standingOf = (row: UnsentRow | undefined, online: boolean): EditStanding => {
@@ -188,11 +195,11 @@ function Editor({
   const online = useReachability((state) => state.online);
   const lifecycle = useLifecycleAction();
   const moveNode = useMoveNode();
-  const location = useLocation(entity.parentId);
+  const { segments: location, mark: locationMark } = useLocation(entity.parentId);
 
   // What opens: the phone's own writing when there is some, else the server's.
   const [title, setTitle] = useState(row?.title ?? entity.title);
-  const [description, setDescription] = useState(row?.description ?? entity.description);
+  const description = row?.description ?? entity.description;
   // What Details committed is shown from here and flushed with the fields, so a write of it that did
   // not land is made again before Close rather than lost.
   const [slug, setSlug] = useState(row?.slug ?? entity.slug);
@@ -205,6 +212,7 @@ function Editor({
   const [document] = useState<unknown>(() => row?.body ?? entity.body.value);
   const [selection, setSelection] = useState<EditorSelectionState>({ active: [], available: [] });
   const [sheet, setSheet] = useState<'details' | 'move' | null>(null);
+  const suggestions = useKnownTags(sheet === 'details');
   const [sheetSession, setSheetSession] = useState(0);
   const [snack, setSnack] = useState<string | null>(null);
   const [rendererFailed, setRendererFailed] = useState(false);
@@ -307,7 +315,6 @@ function Editor({
               }
             : null
         }
-        description={description}
         details={detailsChip({
           nodeType: entity.type,
           kind: entity.kind,
@@ -318,6 +325,7 @@ function Editor({
         documentId={String(entity.id)}
         editorRef={port}
         location={location}
+        locationMark={locationMark}
         // Archived by a cause of its own, it cannot move until that is restored.
         move={
           view.standing === 'direct'
@@ -334,10 +342,6 @@ function Editor({
         onClose={close}
         onCommand={(command) => {
           port.current?.send(command);
-        }}
-        onDescriptionChange={(value) => {
-          setDescription(value);
-          writing.write({ description: value });
         }}
         onDetails={() => {
           setSheetSession((value) => value + 1);
@@ -358,6 +362,7 @@ function Editor({
         readOnly={readOnly}
         selection={selection}
         status={status}
+        subject={{ kind: entity.type === 'resource' ? 'note' : entity.type, id: entity.id }}
         testID="edit-screen"
         title={title}
       />
@@ -380,12 +385,13 @@ function Editor({
         readOnly={readOnly ? { subtitle: readOnlyDetailsSubtitle(view) } : null}
         sessionId={sheetSession}
         slug={slug}
+        suggestions={suggestions}
         tags={tags}
         visible={sheet === 'details'}
       />
 
       <MoveSheet
-        currentName={location.at(-1) ?? MOVE_ROOT_LABEL}
+        currentName={location.at(-1) ?? TOP_LEVEL}
         entity={{ id: entity.id, type: entity.type, kind: entity.kind }}
         onClose={() => {
           setSheet(null);

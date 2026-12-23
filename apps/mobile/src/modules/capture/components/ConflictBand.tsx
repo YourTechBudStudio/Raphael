@@ -1,7 +1,7 @@
 import { GitCompareArrows } from 'lucide-react-native';
 import { Text, View } from 'react-native';
 
-import { colors, confirmDiscard, PressableFeedback } from '../../../ui';
+import { colors, confirmDiscard, floatingPillShadow, PressableFeedback } from '../../../ui';
 import { CONFLICT_BAND, KEEP_MINE_PROMPT, TAKE_SERVERS_PROMPT } from '../copy.ts';
 
 export interface ConflictBandProps {
@@ -13,11 +13,15 @@ export interface ConflictBandProps {
 
 /**
  * The editor's answer to "this changed on your server while you were editing": one sentence and two
- * ways out, both confirmed, above the bar. Not the error colour - nothing failed, two versions exist.
+ * ways out, both confirmed, above the formatting controls. Not the error colour - nothing failed, two versions exist.
  */
 export function ConflictBand({ onTakeServers, onKeepMine }: ConflictBandProps) {
   return (
-    <View accessibilityLiveRegion="polite" className="gap-1 border-b border-line py-2 pl-4 pr-2">
+    <View
+      accessibilityLiveRegion="polite"
+      className="gap-1 rounded-card border border-line bg-canvas py-3 pl-4 pr-3"
+      style={{ boxShadow: floatingPillShadow }}
+    >
       <View className="flex-row items-center gap-3">
         <GitCompareArrows color={colors.primary} size={20} strokeWidth={2} />
         <Text className="flex-1 font-body text-[15px] leading-[20px] text-ink">

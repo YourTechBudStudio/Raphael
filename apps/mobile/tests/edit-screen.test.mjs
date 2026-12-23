@@ -28,8 +28,6 @@ const { EditView } = await import('../src/modules/capture/components/EditView.ts
 const { DetailsSheet } = await import('../src/modules/capture/components/DetailsSheet.tsx');
 const { EntityUnavailable } =
   await import('../src/modules/capture/components/EntityUnavailable.tsx');
-const { ContainerEditAction } =
-  await import('../src/modules/collections/components/ContainerEditAction.tsx');
 
 /**
  * Put text into a field the way a person does.
@@ -115,6 +113,7 @@ const editor = (over = {}) =>
     selection: { active: [], available: [] },
     onSelectionChange: () => {},
     onCommand: () => {},
+    subject: { kind: 'note', id: 7 },
     onTitleChange: () => {},
     onDescriptionChange: () => {},
     onSnapshot: () => {},
@@ -140,7 +139,7 @@ describe('the editor over an existing entity', () => {
 
     try {
       assert.equal(screen.byTestId('edit-status').textContent, 'Saved');
-      assert.equal(screen.byTestId('edit-details').textContent, 'autosave-loop-notes · 3 tags');
+      assert.equal(screen.byTestId('edit-details').textContent, '3 tags');
       const eyebrow = screen.byTestId('edit-eyebrow');
 
       assert.ok(eyebrow.textContent.includes('Raphael / Sync notes'));
@@ -278,7 +277,7 @@ describe('the editor over an existing entity', () => {
       const chip = detailsChip({ nodeType, kind, slug: 'a-thing', tagCount: 1 });
 
       assert.equal(chip.spoken, `Details: ${expected} a-thing, 1 tag`);
-      assert.equal(chip.label, 'a-thing · 1 tag');
+      assert.equal(chip.label, '1 tag');
       assert.ok(!`${chip.label} ${chip.spoken} ${chip.hint}`.toLowerCase().includes('slug'));
     }
   });
@@ -359,7 +358,8 @@ describe('the details sheet', () => {
       // The same tag again, spelled differently. Both normalize onto `work`, and the second is a
       // repeat rather than a second tag.
       type(screen.byTestId('details-tag-entry'), ' work');
-      screen.press('Add tag');
+      assert.equal(screen.byLabel('Add tag'), null);
+      assert.ok(screen.text().includes('Already added.'));
       // Decomposed é, which the contract composes.
       type(screen.byTestId('details-tag-entry'), 'café');
       screen.press('Add tag');
@@ -441,6 +441,52 @@ describe('the details sheet', () => {
     }
   });
 
+  it('offers tags in use elsewhere, narrowed by what is typed, and adds one on a tap', () => {
+    const committed = [];
+    const screen = render(
+      sheet({
+        suggestions: ['sync', 'wood', 'workshop'],
+        onDone: (details) => {
+          committed.push(details.tags);
+        },
+      }),
+    );
+
+    try {
+      assert.equal(screen.byLabel('Add tag sync'), null, 'it is already on this note');
+      assert.ok(screen.byLabel('Add tag wood') !== null);
+
+      type(screen.byTestId('details-tag-entry'), 'WORK');
+      assert.equal(screen.byLabel('Add tag wood'), null);
+      screen.press('Add tag workshop');
+      assert.equal(
+        screen.byTestId('details-tag-entry').value,
+        '',
+        'the half-typed one is done with',
+      );
+      screen.pressTestId('details-done');
+
+      assert.deepEqual(committed, [['sync', 'design', 'workshop']]);
+    } finally {
+      screen.unmount();
+    }
+  });
+
+  it('lets nothing change while archived, and still shows the tags and ID', () => {
+    const screen = render(sheet({ readOnly: { subtitle: 'Archived.' }, suggestions: ['wood'] }));
+
+    try {
+      assert.ok(screen.text().includes('sync'));
+      assert.equal(screen.byTestId('details-slug').value, 'autosave-loop-notes');
+      assert.equal(screen.byTestId('details-tag-entry'), null);
+      assert.equal(screen.byLabel('Remove tag sync'), null);
+      assert.equal(screen.byLabel('Add tag wood'), null);
+      assert.equal(screen.byTestId('details-done'), null);
+    } finally {
+      screen.unmount();
+    }
+  });
+
   it('shows tags only where there is no ID yet', () => {
     const screen = render(sheet({ slug: null }));
 
@@ -462,38 +508,6 @@ describe('an entity that could not be opened', () => {
     try {
       assert.ok(screen.text().includes('This is not here.'));
       assert.ok(screen.byLabel('Back to Home') !== null);
-    } finally {
-      screen.unmount();
-    }
-  });
-});
-
-describe('the Edit action on a container', () => {
-  it('is absent until the entity has loaded', () => {
-    const loading = render(createElement(ContainerEditAction, { kind: 'area', id: null }));
-
-    try {
-      assert.equal(loading.byTestId('container-edit'), null);
-    } finally {
-      loading.unmount();
-    }
-
-    const loaded = render(createElement(ContainerEditAction, { kind: 'area', id: 4 }));
-
-    try {
-      assert.ok(loaded.byTestId('container-edit') !== null);
-      assert.ok(loaded.byLabel('Edit this area') !== null);
-      assert.equal(loaded.text(), 'Edit');
-    } finally {
-      loaded.unmount();
-    }
-  });
-
-  it('is spoken by what it edits', () => {
-    const screen = render(createElement(ContainerEditAction, { kind: 'project', id: 9 }));
-
-    try {
-      assert.ok(screen.byLabel('Edit this project') !== null);
     } finally {
       screen.unmount();
     }

@@ -196,7 +196,9 @@ export const createEditorRuntime = (options: RuntimeOptions): EditorRuntime => {
     selectionPending = true;
     timers.setTimer(() => {
       selectionPending = false;
-      if (destroyed || sessionId === null) return;
+      // Only while someone is writing here: native reads this as the body having the focus, and loading
+      // a document moves the selection too. Taking focus is itself a transaction, so none is missed.
+      if (destroyed || sessionId === null || !editor.view.hasFocus()) return;
       send({ type: 'selection', sessionId, state: selectionStateOf(editor) });
     }, 0);
   };

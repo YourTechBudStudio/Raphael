@@ -60,7 +60,8 @@ export function ConnectionField({
   return (
     <View
       className={clsx(
-        'min-h-[54px] flex-row items-center gap-3 rounded-full bg-card pl-5 pr-2',
+        'min-h-[54px] flex-row items-center gap-3 rounded-full bg-card pl-5',
+        trailing === undefined ? 'pr-5' : 'pr-2',
         !editable && 'opacity-60',
       )}
     >

@@ -39,11 +39,14 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { QueryClientProvider } = await import('@tanstack/react-query');
-const { navigations, resetNavigations, setLocalSearchParams } =
+const { navigations, resetNavigations, setLocalSearchParams, setPathname } =
   await import('./support/stubs/expo-router.mjs');
 const { pullToRefresh } = await import('./support/stubs/react-native.mjs');
 const { default: ProjectRoute } = await import('../src/app/project/[id].tsx');
 const { default: AreaRoute } = await import('../src/app/area/[id].tsx');
+const { PlaceList } = await import('../src/modules/collections/components/PlaceList.tsx');
+const { CreateDock } = await import('../src/modules/capture/components/CreateDock.tsx');
+const { useSheetsStore } = await import('../src/modules/navigation/state/sheets.ts');
 const { useConnectionStore } = await import('../src/modules/connection/state/connection.ts');
 const { queryClient } = await import('../src/infrastructure/query/query-client.ts');
 const { MAX_CONTAINERS, PAGE_LIMIT } =
@@ -304,15 +307,28 @@ const flush = async (step) => {
   });
 };
 
-const open = async (Route, id) => {
+const open = (Route, id) => {
   setLocalSearchParams({ id: String(id) });
+  setPathname(`/${Route === AreaRoute ? 'area' : 'project'}/${String(id)}`);
 
+  return mount(createElement(Route), createElement(CreateDock));
+};
+
+/** The dock as it is over Browse, opened from the page of `id`. */
+const openBrowseDock = (type, id) => {
+  setLocalSearchParams({ currentType: type, currentId: String(id) });
+  setPathname('/browse');
+
+  return mount(createElement(CreateDock));
+};
+
+const mount = async (...children) => {
   const host = dom.window.document.createElement('div');
   dom.window.document.body.append(host);
   const root = createRoot(host);
 
   await flush(() => {
-    root.render(createElement(QueryClientProvider, { client: queryClient }, createElement(Route)));
+    root.render(createElement(QueryClientProvider, { client: queryClient }, ...children));
   });
   // The reads start once the first render has committed; this lets their answers reach the screen.
   await flush();
@@ -330,10 +346,11 @@ const open = async (Route, id) => {
     byLabel,
     text: () => host.textContent ?? '',
     archiveToggle,
-    /** The header toggles, in the order they are drawn, by the word each shows. */
+    /** The states under the title, by the word each shows. The star is wordless and not one. */
     toggleWords: () =>
-      // Only `ToggleLabel` states whether it is busy, so this is the toggle row and nothing else.
-      [...host.querySelectorAll('button[aria-busy]')].map((b) => b.textContent.trim()),
+      [...host.querySelectorAll('button[aria-busy]')]
+        .map((b) => b.textContent.trim())
+        .filter((word) => word !== ''),
     press: async (element) => {
       assert.ok(element !== null, 'the control is on screen');
       await flush(() => {
@@ -362,30 +379,49 @@ const unavailable = (element) => element?.getAttribute('aria-disabled') === 'tru
 const selected = (element) => element?.getAttribute('aria-selected') === 'true';
 const busy = (element) => element?.getAttribute('aria-busy') === 'true';
 
-/** The row "About this …" sits in, which is where Edit must be. */
-const aboutRow = (screen, kind) =>
-  [...screen.host.querySelectorAll('[data-view]')].find(
-    (view) =>
-      view.children.length === 2 &&
-      (view.children[0].textContent ?? '').trim() === `About this ${kind}`,
-  );
+/** Opens the page's menu, where About, Edit and Archive live. */
+const openMenu = (screen) => screen.press(screen.$('[data-testid="container-menu"]'));
+
+/** Archives an active container the way a person does. */
+const archive = async (screen) => {
+  await openMenu(screen);
+  await screen.press(screen.$('[data-testid="container-archive"]'));
+};
 
 /* ---------------------------------------------------------------------------------- the tests */
 
 describe('the project header', () => {
-  it('holds states only, with Edit beside "About this project"', async () => {
+  it('holds states only, and keeps what is written about it in the menu', async () => {
+    server.tree[PROJECT].body.value = 'Replace the session cookie.';
     const screen = await openProject();
 
     try {
-      assert.deepEqual(screen.toggleWords(), ['Active', 'Favorite', 'Archive']);
+      assert.deepEqual(screen.toggleWords(), [], 'nothing under the title');
+      assert.ok(
+        screen.byLabel('Mark Auth rework as inactive') !== null,
+        'the bolt is in the top bar',
+      );
+      assert.ok(screen.byLabel('Add Auth rework to favorites') !== null);
+      assert.ok(!screen.text().includes('Replace the session cookie.'), 'not on the page');
 
-      const row = aboutRow(screen, 'project');
-      assert.ok(row !== undefined, 'the heading renders');
-      assert.ok(row.querySelector('[data-testid="container-edit"]') !== null);
-      // No prose: the heading stays and says so, because Edit sits on its row.
-      assert.ok(screen.text().includes('Nothing written about this project yet.'));
+      await openMenu(screen);
+      await screen.press(screen.$('[data-testid="container-about"]'));
+      assert.ok(screen.text().includes('Replace the session cookie.'), 'there when asked for');
       // The capture pair's archived state comes from the same Get the screen made.
       assert.equal(server.of('get').length, 1);
+    } finally {
+      screen.unmount();
+    }
+  });
+
+  it('counts a description as something written, with no text of its own', async () => {
+    const screen = await openArea();
+
+    try {
+      await openMenu(screen);
+      assert.ok(!screen.text().includes('Nothing is written about it yet.'));
+      await screen.press(screen.$('[data-testid="container-about"]'));
+      assert.ok(screen.text().includes('Everything that keeps the lights on.'));
     } finally {
       screen.unmount();
     }
@@ -399,7 +435,7 @@ describe('the project header', () => {
       await flush(() => {
         server.settle('get');
       });
-      await screen.press(screen.archiveToggle());
+      await archive(screen);
 
       assert.deepEqual(server.of('archive')[0].body, {
         target: { id: PROJECT },
@@ -435,7 +471,7 @@ describe('the project header', () => {
     const screen = await openProject();
 
     try {
-      assert.deepEqual(screen.toggleWords(), ['Active', 'Favorite', 'Archive']);
+      assert.deepEqual(screen.toggleWords(), ['Archived']);
 
       const active = screen.byLabel('Mark Auth rework as inactive');
       assert.ok(unavailable(active), 'Active is unavailable');
@@ -446,9 +482,9 @@ describe('the project header', () => {
       const favorite = screen.byLabel('Add Auth rework to favorites');
       assert.ok(!unavailable(favorite), 'Favorite stays available while archived');
       assert.equal(favorite.getAttribute('aria-description'), null);
-      assert.ok(unavailable(screen.$('[data-testid="container-edit"]')));
       assert.ok(unavailable(screen.$('[data-testid="new-note"]')));
-      assert.ok(unavailable(screen.byLabel('Record a voice note')));
+      await openMenu(screen);
+      assert.ok(unavailable(screen.$('[data-testid="container-edit"]')));
 
       assert.ok(!unavailable(screen.archiveToggle()), 'Archive stays live');
       assert.ok(selected(screen.archiveToggle()));
@@ -483,14 +519,14 @@ describe('the project header', () => {
       await flush(() => {
         server.settle('get');
       });
-      await screen.press(screen.archiveToggle());
+      await archive(screen);
       await flush(() => {
         server.settle('archive', refusal('revision_conflict', 'revision mismatch'));
       });
 
       // Settled while the re-read is still in flight: the refusal does not wait for it.
       assert.equal(server.inFlight('get'), 1);
-      assert.ok(!busy(screen.archiveToggle()));
+      assert.ok(!screen.has('[data-testid="archive-toggle"]'), 'active, so back in the menu');
       assert.equal(
         screen.$('[data-testid="archive-failure"]')?.textContent,
         'Couldn’t archive. It changed on your server, try again.',
@@ -499,7 +535,7 @@ describe('the project header', () => {
       await flush(() => {
         server.settle('get');
       });
-      await screen.press(screen.archiveToggle());
+      await archive(screen);
       assert.ok(!screen.has('[data-testid="archive-failure"]'), 'the next press clears it');
 
       await flush(() => {
@@ -617,15 +653,163 @@ describe('a project archived with the area above it', () => {
   });
 });
 
+describe('a project that holds nothing', () => {
+  it('says what to do once, instead of a heading over each missing thing', async () => {
+    const screen = await openProject();
+
+    try {
+      assert.equal(screen.$('[data-testid="project-notes"]'), null);
+      assert.ok(screen.text().includes('Nothing here yet.'));
+    } finally {
+      screen.unmount();
+    }
+  });
+
+  it('keeps its plain sections while archived, when none of that can be done', async () => {
+    archiveIn(server.tree, PROJECT);
+    const screen = await openProject();
+
+    try {
+      assert.equal(screen.$('[data-testid="container-empty"]'), null);
+      assert.ok(screen.$('[data-testid="project-notes"]') !== null);
+    } finally {
+      screen.unmount();
+    }
+  });
+});
+
+const creating = () => useSheetsStore.getState().open;
+
+describe('the create dock', () => {
+  it('adds inside the area it is on', async () => {
+    const screen = await openArea();
+
+    try {
+      await screen.press(screen.byLabel('New area'));
+      assert.deepEqual(creating(), {
+        kind: 'new-container',
+        containerType: 'area',
+        parentAreaId: WORK,
+        draftId: null,
+      });
+    } finally {
+      screen.unmount();
+    }
+  });
+
+  it('adds beside a project, in the area that holds it', async () => {
+    const screen = await openProject();
+
+    try {
+      await screen.press(screen.byLabel('New project'));
+      assert.deepEqual(creating(), {
+        kind: 'new-container',
+        containerType: 'project',
+        parentAreaId: WORK,
+        draftId: null,
+      });
+    } finally {
+      screen.unmount();
+    }
+  });
+
+  it('leaves the place open when the hierarchy cannot say', async () => {
+    server.hold('traversal');
+    const screen = await openArea();
+
+    try {
+      await screen.press(screen.byLabel('New project'));
+      assert.deepEqual(creating(), {
+        kind: 'new-container',
+        containerType: 'project',
+        parentAreaId: null,
+        draftId: null,
+      });
+    } finally {
+      screen.unmount();
+    }
+  });
+});
+
+describe('the create dock over Browse', () => {
+  it('starts in the area Browse was opened from', async () => {
+    const screen = await openBrowseDock('area', WORK);
+
+    try {
+      await screen.press(screen.byLabel('New area'));
+      assert.equal(creating().parentAreaId, WORK);
+    } finally {
+      screen.unmount();
+    }
+  });
+
+  it('stays usable when that area is archived, and starts nowhere', async () => {
+    archiveIn(server.tree, WORK);
+    const screen = await openBrowseDock('area', WORK);
+
+    try {
+      assert.ok(!unavailable(screen.byLabel('New area')));
+      assert.ok(!unavailable(screen.$('[data-testid="new-note"]')));
+      await screen.press(screen.byLabel('New area'));
+      assert.equal(creating().parentAreaId, null);
+    } finally {
+      screen.unmount();
+    }
+  });
+});
+
+describe('choosing where a new project goes', () => {
+  it('offers another go when the areas did not load', async () => {
+    server.answerWith('traversal', unreachable);
+    const screen = await mount(
+      createElement(PlaceList, {
+        containerType: 'project',
+        selected: undefined,
+        onPick: () => {},
+        onNewArea: () => {},
+      }),
+    );
+
+    try {
+      assert.ok(screen.text().includes('Areas did not load.'));
+      const asked = server.of('traversal').length;
+      await screen.press(screen.byLabel('Try again'));
+      assert.ok(server.of('traversal').length > asked);
+    } finally {
+      screen.unmount();
+    }
+  });
+});
+
 describe('the area header', () => {
-  it('is Favorite, Archive, with Edit beside "About this area" even with no prose', async () => {
+  it('offers no menu until there is an area to edit', async () => {
+    server.hold('get');
+    const screen = await openArea();
+
+    try {
+      assert.ok(!screen.has('[data-testid="container-menu"]'));
+
+      await flush(() => {
+        server.settle('get');
+      });
+      assert.ok(screen.has('[data-testid="container-menu"]'));
+    } finally {
+      screen.unmount();
+    }
+  });
+
+  it('is a star and a menu with About, Edit and Archive', async () => {
     const screen = await openArea(EMPTY);
 
     try {
-      assert.deepEqual(screen.toggleWords(), ['Favorite', 'Archive']);
-      assert.ok(aboutRow(screen, 'area').querySelector('[data-testid="container-edit"]') !== null);
-      assert.ok(screen.text().includes('Nothing written about this area yet.'));
-      assert.ok(!unavailable(screen.byLabel('Add')));
+      assert.ok(screen.byLabel('Add Empty to favorites') !== null);
+      assert.ok(!screen.has('[data-testid="archive-toggle"]'), 'no archive row while active');
+      await screen.press(screen.$('[data-testid="container-menu"]'));
+      assert.ok(!unavailable(screen.$('[data-testid="container-edit"]')));
+      await screen.press(screen.$('[data-testid="container-archive"]'));
+      assert.deepEqual(server.of('archive')[0].body.target, { id: EMPTY });
+      assert.ok(screen.text().includes('Nothing here yet.'));
+      assert.ok(!unavailable(screen.byLabel('New project')));
     } finally {
       screen.unmount();
     }
@@ -636,13 +820,17 @@ describe('the area header', () => {
     const screen = await openArea();
 
     try {
-      const add = screen.byLabel('Add');
-      assert.ok(add !== null, 'the add button stays in the top bar');
+      const add = screen.byLabel('New project');
+      assert.ok(add !== null, 'New project stays beside New note');
       assert.ok(unavailable(add));
       assert.equal(add.getAttribute('aria-description'), 'Unavailable while this is archived');
-      assert.ok(unavailable(screen.$('[data-testid="container-edit"]')));
       assert.ok(unavailable(screen.$('[data-testid="new-note"]')));
       assert.ok(!unavailable(screen.archiveToggle()));
+      await screen.press(screen.$('[data-testid="container-menu"]'));
+      assert.ok(unavailable(screen.$('[data-testid="container-edit"]')));
+      assert.ok(screen.byLabel('Restore area') !== null, 'the menu offers the way back too');
+      await screen.press(screen.byLabel('Restore area'));
+      assert.deepEqual(server.of('restore')[0].body.target, { id: WORK });
     } finally {
       screen.unmount();
     }

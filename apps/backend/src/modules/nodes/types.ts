@@ -28,6 +28,8 @@ export interface StoredSummary extends NodeIdentity {
   readonly revision: number;
   readonly title: string;
   readonly description: string;
+  /** Bounded prefix of `body_text` from `projection.ts::bodyPreviewExpression`, projected into `excerpt`. */
+  readonly bodyPreview: string;
   readonly tags: string;
   /** `0` or `1`. */
   readonly active: number;

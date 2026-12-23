@@ -10,6 +10,7 @@ import {
   StateLine,
   WaitingLine,
   type ListRowParent,
+  EmptyMessage,
 } from '../../../ui';
 import { containerLookup, useHierarchy } from '../../collections';
 import { useFavoritePages, type FavoriteItem, type FavoriteToggle } from '../../favorites';
@@ -44,7 +45,7 @@ function RetryLine({
     <View className="gap-3" testID={testID}>
       <StateLine>{sentence}</StateLine>
       <View className="flex-row">
-        <Chip accessibilityHint={hint} label="Retry" onPress={onRetry} />
+        <Chip accessibilityHint={hint} label="Try again" onPress={onRetry} />
       </View>
     </View>
   );
@@ -164,11 +165,14 @@ export function FavoritesList({ query, onSelect, favorite }: FavoritesListProps)
     return (
       <View className="gap-3">
         {stale}
-        <StateLine>
-          {filtering
-            ? `No favorite matches “${query.trim()}”.`
-            : 'No favorites yet. Star an area or project to keep a shortcut here.'}
-        </StateLine>
+        {filtering ? (
+          <StateLine>{`No favorite matches “${query.trim()}”.`}</StateLine>
+        ) : (
+          <EmptyMessage
+            body="Star an area or project to keep a shortcut here."
+            title="No favorites yet."
+          />
+        )}
       </View>
     );
   }

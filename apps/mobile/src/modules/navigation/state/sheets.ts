@@ -14,11 +14,8 @@ import type { ContainerType } from '../../../infrastructure/api/contracts';
  * an overlay whose state dies with it, so Phase 06 adds it to `routes.ts` rather than here. The
  * retired `new-note` sheet is not waiting to come back.
  *
- * **Container creation does carry a destination, and that is not the same bug.** The note default
- * was silent - nobody chose it and nothing said what it was. A creation destination is the thing
- * that was tapped: Create area *inside this area*. Refusing to carry it would mean either asking
- * again for something already chosen, or inferring it from the current route, which is the inference
- * that was removed.
+ * **Container creation carries a destination:** the area it was started in, shown on the sheet and
+ * changeable there before anything is saved. A note's starting place is on its draft instead.
  *
  * A container sheet can also reopen a draft kept in Unfinished, by its `unsent` row id.
  */
@@ -28,7 +25,7 @@ export type OpenSheet =
   | {
       readonly kind: 'new-container';
       readonly containerType: ContainerType;
-      /** Null creates at the root, which holds only areas. */
+      /** Null is the root, which holds only areas. A project with null is asked where it goes. */
       readonly parentAreaId: number | null;
       /** A kept draft to reopen, or null for a new one. */
       readonly draftId: string | null;

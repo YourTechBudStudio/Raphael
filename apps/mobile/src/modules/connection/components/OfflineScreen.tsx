@@ -2,12 +2,13 @@ import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { gutter, PrimaryButton, StateLine, TextAction, WaitingLine } from '../../../ui';
-import { ConnectionArt } from './ConnectionArt';
+import { Lighthouse } from './Lighthouse';
+import { SkyWords } from './SkyWords';
 
 export interface OfflineScreenProps {
   /** The server this phone is trying to reach, as its address. */
   origin: string;
-  /** A check is in flight: the thread carries a dot and the button waits. */
+  /** A check is in flight: the lamp flickers and the button waits. */
   checking: boolean;
   /** Whole seconds until the next automatic check. */
   secondsUntilCheck: number;
@@ -35,19 +36,16 @@ export function OfflineScreen({
 
   return (
     <View className="flex-1 bg-canvas" style={{ paddingBottom: insets.bottom + 20 }}>
+      <Lighthouse fog lamp={checking ? 'waking' : 'out'} />
       <ScrollView
         contentContainerStyle={{
-          flexGrow: 1,
-          justifyContent: 'center',
-          gap: 32,
           paddingHorizontal: gutter,
-          paddingTop: insets.top + 56,
+          paddingTop: insets.top + 64,
           paddingBottom: 24,
         }}
         showsVerticalScrollIndicator={false}
       >
-        <ConnectionArt mode="broken" travelling={checking} />
-        <View className="gap-3">
+        <SkyWords>
           <View className="gap-2">
             <Text
               accessibilityRole="header"
@@ -71,23 +69,26 @@ export function OfflineScreen({
               onPress={onChangeServer}
             />
           </View>
-        </View>
+        </SkyWords>
       </ScrollView>
 
       <View className="gap-3" style={{ paddingHorizontal: gutter }}>
-        <View className="items-center">
+        <View className="self-center rounded-full bg-canvas px-4 py-1">
           {checking ? (
             <WaitingLine>Checking…</WaitingLine>
           ) : (
             <StateLine>{`Checking again in ${String(secondsUntilCheck)} s`}</StateLine>
           )}
         </View>
-        <PrimaryButton
-          accessibilityHint="Checks your server now instead of waiting"
-          busy={checking}
-          label={checking ? 'Checking…' : 'Try now'}
-          onPress={onTryNow}
-        />
+        {/* Busy, the button goes translucent; canvas under it keeps its label off the sea. */}
+        <View className="rounded-full bg-canvas">
+          <PrimaryButton
+            accessibilityHint="Checks your server now instead of waiting"
+            busy={checking}
+            label={checking ? 'Checking…' : 'Try now'}
+            onPress={onTryNow}
+          />
+        </View>
       </View>
     </View>
   );

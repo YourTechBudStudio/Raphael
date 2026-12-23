@@ -40,6 +40,9 @@ const DRAG_ACTIVATION = 8;
  */
 const MAX_HEIGHT_FRACTION = 0.88;
 
+/** The drag handle's row, across the top of the sheet. */
+const HANDLE_HEIGHT = 28;
+
 export interface SheetProps {
   /** The host owns the open state; the sheet animates itself in and out around it. */
   visible: boolean;
@@ -197,6 +200,7 @@ export function Sheet({
           borderTopRightRadius: radii.sheet,
           boxShadow: sheetShadow,
           maxHeight: windowHeight * MAX_HEIGHT_FRACTION,
+          paddingTop: HANDLE_HEIGHT,
           // With the keyboard up there is less room than the cap allows. Shrinking rather than
           // overflowing keeps the surface inside the window, and a `SheetBody` inside it gives
           // up the space; without one, tall content still runs past the bottom edge.
@@ -205,8 +209,9 @@ export function Sheet({
         },
       ]}
     >
+      {/* Out of the flow, so a sheet's own spacing starts at its header, at one height everywhere. */}
       <GestureDetector gesture={dragGesture}>
-        <View accessible={false} className="items-center py-3">
+        <View accessible={false} className="absolute inset-x-0 top-0 z-10 items-center py-3">
           <View className="h-1 w-10 rounded-full bg-line" />
         </View>
       </GestureDetector>

@@ -275,7 +275,7 @@ const openTab = async (pages, { query = '', hierarchy, before } = {}) => {
   };
 };
 
-const EMPTY = 'No favorites yet. Star an area or project to keep a shortcut here.';
+const EMPTY = 'No favorites yet.Star an area or project to keep a shortcut here.';
 
 describe('the list', () => {
   it('is flat rows in the server order, each naming its kind and parent', async () => {
@@ -343,7 +343,7 @@ describe('the list', () => {
     assert.ok(tab.text().includes('Favorites may be out of date. The last refresh did not load.'));
     assert.deepEqual(tab.rows(), ['Auth rework, Project, in Work']);
 
-    await tab.pressText('Retry');
+    await tab.pressText('Try again');
 
     assert.ok(!tab.has('[data-testid="favorites-stale"]'), 'a refresh that lands clears it');
   });
@@ -361,7 +361,7 @@ describe('the list', () => {
     assert.deepEqual(tab.rows(), ['Auth rework, Project, in Work'], 'the rows above stay');
     assert.ok(!tab.has('[data-testid="favorites-show-more"]'));
 
-    await tab.pressText('Retry');
+    await tab.pressText('Try again');
 
     assert.deepEqual(server.of(LIST).at(-1).body, {
       skip: PAGE,
@@ -420,7 +420,7 @@ describe('the filter', () => {
     );
     assert.ok(!tab.text().includes('No favorite matches'));
 
-    await tab.pressText('Retry');
+    await tab.pressText('Try again');
 
     assert.equal(tab.text(), 'No favorite matches “zebra”.');
   });
@@ -447,7 +447,7 @@ describe('a failed refresh', () => {
     assert.ok(!tab.text().includes('No favorite matches'));
     assert.equal(server.of(LIST).length, 2, 'no page was read over the failed refresh');
 
-    await tab.pressText('Retry');
+    await tab.pressText('Try again');
 
     assert.deepEqual(tab.rows(), ['Garden, Area']);
   });

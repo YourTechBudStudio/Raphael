@@ -45,6 +45,8 @@ const DISCARD_PROMPT = {
  * Nothing here is a real recording. The levels come from a mock generator, and the sheet is honest
  * about what it holds: it says where the note will be saved, it asks before throwing a take away,
  * and it says so when a save does not land. Voice notes are kept on this device for the session.
+ *
+ * Nothing opens it for now. Its button was dropped on purpose and the sheet kept, to bring back.
  */
 export function VoiceCaptureSheet() {
   const open = useSheetsStore((state) => state.open);
@@ -179,7 +181,6 @@ export function VoiceCaptureSheet() {
       accessibilityHint={
         hasTake ? 'Asks before discarding this recording.' : 'Closes voice capture.'
       }
-      className="bg-primary-soft"
       icon={X}
       label="Close"
       onPress={handleClose}
@@ -197,24 +198,22 @@ export function VoiceCaptureSheet() {
       <SheetHeader
         subtitle={subtitle}
         title="Voice note"
-        {...(recording
-          ? { trailing: closeButton }
-          : {
-              leading: closeButton,
-              trailing: (
-                <SavePill
-                  accessibilityHint={
-                    destination === null
-                      ? 'Choose an area below before saving'
-                      : `Saves this voice note in ${destination.title}`
-                  }
-                  disabled={!hasTake || saving || destination === null}
-                  label={saving ? 'Saving…' : 'Save'}
-                  onPress={handleSave}
-                  testID="voice-capture-save"
-                />
-              ),
-            })}
+        leading={closeButton}
+        trailing={
+          recording ? undefined : (
+            <SavePill
+              accessibilityHint={
+                destination === null
+                  ? 'Choose an area below before saving'
+                  : `Saves this voice note in ${destination.title}`
+              }
+              disabled={!hasTake || saving || destination === null}
+              label={saving ? 'Saving…' : 'Save'}
+              onPress={handleSave}
+              testID="voice-capture-save"
+            />
+          )
+        }
       />
 
       {/* The take and its messages scroll; the controls below stay pinned and reachable. */}

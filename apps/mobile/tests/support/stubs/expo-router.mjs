@@ -10,6 +10,7 @@ export const navigations = [];
 export const resetNavigations = () => {
   navigations.length = 0;
   params = {};
+  pathname = '/';
 };
 
 const record = (method) => (target) => {
@@ -33,4 +34,21 @@ export const setLocalSearchParams = (next) => {
   params = next;
 };
 
+let pathname = '/';
+
+/** Which screen is in front, for what lives above the screens. Reset with `resetNavigations`. */
+export const setPathname = (next) => {
+  pathname = next;
+};
+
+export const usePathname = () => pathname;
+
 export const useLocalSearchParams = () => params;
+export const useGlobalSearchParams = () => params;
+
+/** Whatever a test renders is the screen in front. */
+export const useIsFocused = () => true;
+
+/** Nothing underneath, which is what a test that mounts one screen has. */
+const navigation = { getState: () => ({ index: 0, routes: [{ name: 'index' }] }) };
+export const useNavigation = () => navigation;

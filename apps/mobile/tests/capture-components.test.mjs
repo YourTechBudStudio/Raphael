@@ -28,7 +28,8 @@ const { createStatus, destinationEyebrow, detailsChip, saveLabel } =
   await import('../src/modules/capture/copy.ts');
 const { CaptureView } = await import('../src/modules/capture/components/CaptureView.tsx');
 const { ConflictBand } = await import('../src/modules/capture/components/ConflictBand.tsx');
-const { UnfinishedList } = await import('../src/modules/capture/components/UnfinishedList.tsx');
+const { UnfinishedEmpty, UnfinishedList } =
+  await import('../src/modules/capture/components/UnfinishedList.tsx');
 const { OfflineScreen } = await import('../src/modules/connection/components/OfflineScreen.tsx');
 const { ListRow } = await import('../src/ui/core/ListRow.tsx');
 const { SelectableTree } = await import('../src/modules/browse/components/SelectableTree.tsx');
@@ -142,15 +143,13 @@ describe('the composer', () => {
 
     try {
       assert.equal(screen.byTestId('capture-status').textContent, 'Draft · on this phone');
-      // The destination is the eyebrow now, in the same slot where an existing entity names where
-      // it is filed. The bar carries the Details chip and the Save pill, and no location chip.
+      // The place and the tags sit together above the title, and Save is in the top bar.
       assert.equal(screen.byTestId('capture-eyebrow').textContent, 'Work / Notes');
       assert.equal(screen.byTestId('capture-details').textContent, 'Tags');
       assert.equal(screen.byTestId('capture-action').textContent, 'Save');
       assert.equal(screen.byTestId('capture-destination'), null, 'the "Where?" chip is gone');
-      // The title and the description are both there, and neither is behind a control.
       assert.ok(screen.byLabel('Note title') !== null);
-      assert.ok(screen.byLabel('Description') !== null);
+      assert.equal(screen.byLabel('Description'), null);
     } finally {
       screen.unmount();
     }
@@ -174,7 +173,7 @@ describe('the composer', () => {
     }
   });
 
-  it('opens the details sheet from the bar', () => {
+  it('opens the details sheet from beside the place', () => {
     const presses = [];
     const screen = render(
       composer({
@@ -481,12 +480,10 @@ describe('Unfinished', () => {
   });
 
   it('says when there is nothing unfinished', () => {
-    const screen = render(
-      createElement(UnfinishedList, { items: [], onOpen: () => {}, onDiscard: () => {} }),
-    );
+    const screen = render(createElement(UnfinishedEmpty));
 
     try {
-      assert.ok(screen.text().includes('Nothing unfinished.'));
+      assert.ok(screen.text().includes('All caught up!'));
     } finally {
       screen.unmount();
     }

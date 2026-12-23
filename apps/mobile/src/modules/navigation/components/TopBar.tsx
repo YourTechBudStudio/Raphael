@@ -1,8 +1,9 @@
-import { ChevronDown, ChevronLeft, Layers, Plus, Search, Settings } from 'lucide-react-native';
+import { ChevronLeft, ListTree, Search, Settings } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { Chip, IconButton } from '../../../ui';
+import type { ContainerRef } from '../../../infrastructure/api/contracts';
+import { Chip, IconButton, type ChipProps } from '../../../ui';
 
 /** How many trailing path segments the location chip shows before it elides the head. */
 const VISIBLE_PATH_SEGMENTS = 2;
@@ -24,6 +25,26 @@ function formatPath(path: readonly string[]): string {
   return `${elided ? '… / ' : ''}${visible.join(' / ')}`;
 }
 
+interface BrowseChipProps extends Pick<
+  ChipProps,
+  'label' | 'mark' | 'accessibilityHint' | 'accessibilityLabel'
+> {
+  onPress: () => void;
+}
+
+/** One pill in one place: into Browse with the tree, or up to the parent with its picture and name. */
+function BrowseChip({ mark, accessibilityHint, ...chip }: BrowseChipProps) {
+  return (
+    <Chip
+      {...chip}
+      accessibilityHint={accessibilityHint ?? 'Opens the list of areas and projects'}
+      mark={mark}
+      icon={mark === undefined ? ListTree : undefined}
+      style={{ flexShrink: 1 }}
+    />
+  );
+}
+
 export interface HomeTopBarProps {
   onBrowse: () => void;
   onSearch: () => void;
@@ -38,7 +59,7 @@ export function HomeTopBar({ onBrowse, onSearch, onSettings, testID }: HomeTopBa
       <Text
         accessibilityRole="header"
         adjustsFontSizeToFit
-        className="font-heading text-[34px] leading-[42px] text-ink"
+        className="font-heading text-[30px] leading-[38px] text-ink"
         // The wordmark scales with the platform text size, but only so far: past this the row
         // would push the Browse chip and the two icon actions off the screen.
         maxFontSizeMultiplier={1.2}
@@ -46,13 +67,9 @@ export function HomeTopBar({ onBrowse, onSearch, onSettings, testID }: HomeTopBa
       >
         raphael
       </Text>
-      <View className="flex-row items-center gap-2">
-        <Chip
-          accessibilityHint="Opens the list of areas and projects"
-          icon={Layers}
-          label="Browse"
-          onPress={onBrowse}
-        />
+      {/* The last icon’s own padding reaches into the gutter, so its drawing lines up with the page. */}
+      <View className="-mr-2.5 flex-row items-center gap-1">
+        <BrowseChip label="Browse" onPress={onBrowse} />
         <IconButton icon={Search} label="Search" onPress={onSearch} />
         <IconButton
           accessibilityHint="Opens settings, including the server connection"
@@ -65,97 +82,103 @@ export function HomeTopBar({ onBrowse, onSearch, onSettings, testID }: HomeTopBa
   );
 }
 
-export interface TitleTopBarProps {
-  title: string;
+/** The page's own title, once it has scrolled out of sight. The page's heading is still the header. */
+function BarTitle({ children }: { children: string }) {
+  return (
+    <Text
+      accessibilityElementsHidden
+      className="flex-1 px-1 font-heading text-[18px] leading-[24px] text-ink"
+      importantForAccessibility="no-hide-descendants"
+      maxFontSizeMultiplier={1.3}
+      numberOfLines={1}
+    >
+      {children}
+    </Text>
+  );
+}
+
+export interface BackTopBarProps {
+  /** Said in the bar, while the page's own title is out of sight. */
+  title?: string | undefined;
   onBack: () => void;
-  /** One quiet control at the trailing edge, such as Browse's plus for a top-level area. */
-  trailing?: ReactNode | undefined;
+  /** Left out where there is nothing to look for from here. */
+  onSearch?: (() => void) | undefined;
   testID?: string | undefined;
 }
 
-/** Settings and Browse: back and the screen title, with no location or search chrome. */
-export function TitleTopBar({ title, onBack, trailing, testID }: TitleTopBarProps) {
+/** Browse, Unfinished and Settings: back, over a page that carries its own title. */
+export function BackTopBar({ title, onBack, onSearch, testID }: BackTopBarProps) {
   return (
-    <View className="h-14 flex-row items-center gap-2" testID={testID}>
+    <View className="-mx-2.5 h-14 flex-row items-center justify-between" testID={testID}>
       <IconButton icon={ChevronLeft} label="Back" onPress={onBack} />
-      <Text
-        accessibilityRole="header"
-        className="flex-1 font-heading text-[24px] leading-[30px] text-ink"
-        numberOfLines={1}
-      >
-        {title}
-      </Text>
-      {trailing}
+      {title === undefined ? null : <BarTitle>{title}</BarTitle>}
+      {onSearch === undefined ? null : (
+        <IconButton icon={Search} label="Search" onPress={onSearch} />
+      )}
     </View>
   );
 }
 
 export interface LocationTopBarProps {
+  /** Said in place of the pill, while the page's own title is out of sight. */
+  title?: string | undefined;
   /** Where this screen sits, ending at its parent: `['Creative work']` for the area "Design". */
   path: readonly string[];
+  /** The parent itself, when known, so the chip carries its mark. */
+  parent?: { readonly kind: ContainerRef['type']; readonly id: number } | undefined;
   onBack: () => void;
+  /** The pill names the parent, so it goes there. */
+  onOpenParent?: ((parent: ContainerRef) => void) | undefined;
+  /** And where there is none to name, it says Browse and opens that. */
   onOpenBrowse: () => void;
   onSearch: () => void;
-  /**
-   * Adds something inside this container. Omitted where there is nothing to add: a project holds
-   * no containers, so a plus on one would open a sheet with nothing to offer, and the only thing
-   * left to suggest - a note - is what the capture pair on the same screen already does.
-   */
-  onAdd?: (() => void) | undefined;
-  /**
-   * The plus stays in place but cannot be used, and this says why; it becomes the spoken hint. Only
-   * meaningful with `onAdd`: the chip keeps the width it has beside a plus, so nothing moves.
-   */
-  addUnavailable?: string | undefined;
+  /** The container's own controls, after search. */
+  trailing?: ReactNode | undefined;
   testID?: string | undefined;
 }
 
-/**
- * Area and Project: back, the location chip that opens Browse, search, and - where there is
- * something to add - a plus.
- *
- * The chip loses its chevron when the plus is there. Four controls leave it around 144px, and the
- * chevron is the one part that can go without losing a word: what it promised, that pressing opens
- * something, the chip's own hint already says.
- */
+/** Area and Project: back, the pill for what it sits in, search, and the screen's own controls. */
 export function LocationTopBar({
+  title,
   path,
+  parent,
   onBack,
+  onOpenParent,
   onOpenBrowse,
   onSearch,
-  onAdd,
-  addUnavailable,
+  trailing,
   testID,
 }: LocationTopBarProps) {
-  const label = formatPath(path);
+  // With its mark, the parent's own name is enough; the spoken label keeps the whole way there.
+  const label = parent === undefined ? formatPath(path) : (path.at(-1) ?? formatPath(path));
+  const up: ContainerRef | undefined =
+    parent === undefined ? undefined : { type: parent.kind, id: parent.id };
 
   return (
-    <View className="h-14 flex-row items-center gap-2" testID={testID}>
+    <View className="-mx-2.5 h-14 flex-row items-center" testID={testID}>
       <IconButton icon={ChevronLeft} label="Back" onPress={onBack} />
-      <Chip
-        accessibilityHint="Opens the list of areas and projects"
-        accessibilityLabel={
-          path.length === 0
-            ? 'Browse. Raphael could not name where this is.'
-            : `Location: ${path.join(', ')}`
-        }
-        icon={Layers}
-        label={label}
-        onPress={onOpenBrowse}
-        style={{ flex: 1 }}
-        trailingIcon={onAdd === undefined ? ChevronDown : undefined}
-      />
-      <IconButton icon={Search} label="Search" onPress={onSearch} />
-      {onAdd === undefined ? null : (
-        <IconButton
-          accessibilityHint={addUnavailable ?? 'Adds an area or a project inside this one'}
-          className="bg-primary-soft"
-          disabled={addUnavailable !== undefined}
-          icon={Plus}
-          label="Add"
-          onPress={onAdd}
-        />
+      {/* As wide as its name, so it is the same control here as on Home. */}
+      {title !== undefined ? (
+        <BarTitle>{title}</BarTitle>
+      ) : (
+        <View className="flex-1 flex-row">
+          <BrowseChip
+            accessibilityLabel={path.length === 0 ? 'Browse' : `Location: ${path.join(', ')}`}
+            accessibilityHint={up === undefined ? undefined : `Opens this ${up.type}`}
+            mark={parent}
+            label={label}
+            onPress={
+              up === undefined || onOpenParent === undefined
+                ? onOpenBrowse
+                : () => {
+                    onOpenParent(up);
+                  }
+            }
+          />
+        </View>
       )}
+      <IconButton icon={Search} label="Search" onPress={onSearch} />
+      {trailing}
     </View>
   );
 }

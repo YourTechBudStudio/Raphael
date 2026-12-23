@@ -16,7 +16,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import '../../global.css';
 import { queryClient, startAppStateBridge } from '../infrastructure/query/query-client';
-import { StorageGate, VoiceCaptureSheet } from '../modules/capture';
+import { CreateDock, StorageGate, VoiceCaptureSheet } from '../modules/capture';
 import { ContainerCreationHost } from '../modules/collections';
 import { ConnectionGate, OfflineGate } from '../modules/connection';
 import { startUnsent } from '../modules/unsent';
@@ -86,6 +86,8 @@ export default function RootLayout() {
                     <Stack.Screen name="change-server" />
                     <Stack.Screen name="search" options={{ presentation: 'modal' }} />
                   </Stack>
+                  {/* Above the screens, so it stays put while they change beneath it. */}
+                  <CreateDock />
                   <VoiceCaptureSheet />
                   <ContainerCreationHost />
                 </Offline>

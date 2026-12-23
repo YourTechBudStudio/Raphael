@@ -1,9 +1,9 @@
 import clsx from 'clsx';
-import { Check } from 'lucide-react-native';
+import { Check, Layers } from 'lucide-react-native';
 import { Text, View } from 'react-native';
 
 import type { ContainerRef } from '../../../infrastructure/api/contracts';
-import { colors, Emblem, PressableFeedback } from '../../../ui';
+import { colors, PressableFeedback } from '../../../ui';
 import type { HierarchyNode } from '../../collections';
 import { TREE_ROW } from './tree-metrics';
 import { TreeRows, type TreeRowState } from './TreeRows';
@@ -25,8 +25,6 @@ export interface SelectableTreeProps {
 /** The root, offered as a row. It is no node of the hierarchy, so the chooser describes it whole. */
 export interface SelectableRoot {
   readonly label: string;
-  /** A quiet word beside the label that says what the row stands for. */
-  readonly tag: string;
   readonly hint: string;
   readonly selected: boolean;
   readonly onSelect: () => void;
@@ -97,7 +95,7 @@ function RootRow({ root }: { root: SelectableRoot }) {
       <View style={{ width: TREE_ROW }} />
       <PressableFeedback
         accessibilityHint={root.hint}
-        accessibilityLabel={`${root.label}, ${root.tag}`}
+        accessibilityLabel={root.label}
         accessibilityRole="radio"
         accessibilityState={{ selected: root.selected }}
         className={clsx(
@@ -108,14 +106,18 @@ function RootRow({ root }: { root: SelectableRoot }) {
         style={{ flex: 1, justifyContent: 'center', minHeight: TREE_ROW }}
         testID={root.testID}
       >
-        <Emblem background={false} name="layers" size={26} />
+        <View className="items-center" style={{ width: 32 }}>
+          <Layers color={colors.primary} size={24} strokeWidth={1.9} />
+        </View>
         <View className="flex-1 flex-row flex-wrap items-baseline gap-x-2">
           <Text
-            className={clsx('font-body text-[16px]', root.selected ? 'text-primary' : 'text-ink')}
+            className={clsx(
+              'font-body-semibold text-[16px]',
+              root.selected ? 'text-primary' : 'text-ink',
+            )}
           >
             {root.label}
           </Text>
-          <Text className="font-body text-[13px] text-ink-soft">{root.tag}</Text>
         </View>
         {root.selected ? <Check color={colors.primary} size={20} strokeWidth={2.4} /> : null}
       </PressableFeedback>

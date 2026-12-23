@@ -1,12 +1,21 @@
-import { Layers, Star } from 'lucide-react-native';
+import { ListTree, Star } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import type { ContainerRef } from '../../../infrastructure/api/contracts';
-import { EmptyState, PressableFeedback, Screen, SearchField, Snackbar, colors } from '../../../ui';
 import {
-  AddInsideSheet,
+  colors,
+  PressableFeedback,
+  ScenePage,
+  SearchField,
+  Snackbar,
+  StateLine,
+  WaitingLine,
+  EmptyMessage,
+} from '../../../ui';
+import { violet } from '../../../ui/illustration';
+import {
   ancestorsOf,
   HierarchyError,
   HierarchyStale,
@@ -16,10 +25,11 @@ import {
 } from '../../collections';
 import { RejectionNotice } from '../../connection';
 import { useFavoriteToggle } from '../../favorites';
-import { goBack, openContainer, TitleTopBar, useSheetsStore } from '../../navigation';
+import { goBack, openContainer, openSearch, BackTopBar } from '../../navigation';
 import { useBrowseStore } from '../state/tree';
 import { BrowseTree } from './BrowseTree';
 import { FavoritesList } from './FavoritesList';
+import { Overlook } from './Overlook';
 import { filterTree } from './tree';
 
 type Tab = 'all' | 'favorites';
@@ -33,8 +43,7 @@ export interface BrowseScreenProps {
  * Browse: the whole area and project tree, with the location it was opened from marked as current.
  * Tapping a row pushes that location, so back from it returns here.
  *
- * Creating containers happens from here: a plus on every area row makes an area or a project inside
- * it, and a dashed "New area" row at the end of the root makes a top-level area.
+ * Creating happens in the app's create dock, as everywhere else.
  *
  * The filter runs over exactly what is loaded, and what is loaded is the complete hierarchy or
  * nothing at all - so "no areas or projects" here is a statement about the server, not about how
@@ -48,7 +57,6 @@ export function BrowseScreen({ current }: BrowseScreenProps) {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<Tab>('all');
   const favorite = useFavoriteToggle();
-  const [adding, setAdding] = useState<HierarchyNode | null>(null);
   const swipe = useMemo(
     () =>
       Gesture.Pan()
@@ -65,7 +73,6 @@ export function BrowseScreen({ current }: BrowseScreenProps) {
   );
 
   const tree = useHierarchy();
-  const openNewContainer = useSheetsStore((state) => state.openNewContainer);
   const ancestorIds = useMemo(
     () => ancestorsOf(tree.hierarchy, current?.id ?? null).map((step) => step.id),
     [tree.hierarchy, current],
@@ -99,28 +106,33 @@ export function BrowseScreen({ current }: BrowseScreenProps) {
     <GestureDetector gesture={swipe}>
       {/* The detector needs a real native view under it; a flattened one would drop the gesture. */}
       <View collapsable={false} style={{ flex: 1 }}>
-        <Screen
-          captureBar={false}
-          header={
-            <View className="gap-3 pb-1">
-              <TitleTopBar onBack={goBack} title="Browse" />
-              <Tabs onSelect={selectTab} tab={tab} />
-              <SearchField
-                accessibilityLabel={
-                  tab === 'all' ? 'Filter areas and projects' : 'Filter favorites'
-                }
-                onChangeText={setQuery}
-                onClear={() => {
-                  setQuery('');
-                }}
-                placeholder={tab === 'all' ? 'Find an area or project' : 'Find a favorite'}
-                value={query}
-              />
-            </View>
-          }
+        <ScenePage
+          header={(scrolledTitle) => (
+            <BackTopBar
+              title={scrolledTitle}
+              onBack={goBack}
+              onSearch={() => {
+                openSearch(null);
+              }}
+            />
+          )}
+          scene={{ art: <Overlook />, ground: violet.mid }}
           testID="browse-screen"
+          title="Browse"
         >
-          <RejectionNotice className="mb-3" />
+          <RejectionNotice />
+          <View className="gap-3">
+            <Tabs onSelect={selectTab} tab={tab} />
+            <SearchField
+              accessibilityLabel={tab === 'all' ? 'Filter areas and projects' : 'Filter favorites'}
+              onChangeText={setQuery}
+              onClear={() => {
+                setQuery('');
+              }}
+              placeholder={tab === 'all' ? 'Find an area or project' : 'Find a favorite'}
+              value={query}
+            />
+          </View>
           {tab === 'favorites' ? (
             <FavoritesList favorite={favorite} onSelect={select} query={query} />
           ) : (
@@ -128,25 +140,16 @@ export function BrowseScreen({ current }: BrowseScreenProps) {
               current={current}
               expandedIds={expanded}
               filtering={filtering}
+              query={query}
               hasHierarchy={tree.hierarchy !== undefined}
               isPending={tree.isPending}
               nodes={nodes}
-              onAdd={setAdding}
-              onAddRoot={() => {
-                openNewContainer('area', null);
-              }}
               onSelect={select}
               onToggle={toggle}
               tree={tree}
             />
           )}
-        </Screen>
-        <AddInsideSheet
-          area={adding}
-          onClose={() => {
-            setAdding(null);
-          }}
-        />
+        </ScenePage>
         <Snackbar message={favorite.failureMessage} onHidden={favorite.dismiss} />
       </View>
     </GestureDetector>
@@ -164,7 +167,7 @@ function Tabs({ tab, onSelect }: TabsProps) {
     <View accessibilityRole="tablist" className="flex-row gap-2 rounded-full bg-card p-1">
       {(['all', 'favorites'] as const).map((value) => {
         const selected = tab === value;
-        const Icon = value === 'all' ? Layers : Star;
+        const Icon = value === 'all' ? ListTree : Star;
 
         return (
           <PressableFeedback
@@ -196,13 +199,12 @@ interface TreeBodyProps {
   current: ContainerRef | null;
   expandedIds: ReadonlySet<number>;
   filtering: boolean;
+  query: string;
   hasHierarchy: boolean;
   isPending: boolean;
   tree: HierarchyQuery;
   onToggle: (id: number) => void;
   onSelect: (node: HierarchyNode) => void;
-  onAdd: (node: HierarchyNode) => void;
-  onAddRoot: () => void;
 }
 
 /** The tree, or an honest account of why it is not there. */
@@ -211,13 +213,12 @@ function TreeBody({
   current,
   expandedIds,
   filtering,
+  query,
   hasHierarchy,
   isPending,
   tree,
   onToggle,
   onSelect,
-  onAdd,
-  onAddRoot,
 }: TreeBodyProps) {
   // A failed refresh over a hierarchy that did load keeps the tree and says so. Blanking it would
   // throw away a complete reading because the next one was interrupted.
@@ -226,31 +227,28 @@ function TreeBody({
   }
 
   if (isPending || !hasHierarchy) {
-    return (
-      <View className="items-center py-8">
-        <ActivityIndicator accessibilityLabel="Loading areas and projects" color={colors.primary} />
-      </View>
-    );
+    return <WaitingLine>Loading areas and projects…</WaitingLine>;
   }
 
   return (
     <View className="gap-3">
       <HierarchyStale tree={tree} />
 
-      {nodes.length === 0 && filtering ? (
-        <EmptyState
-          description="Nothing here matches that. Try a shorter word."
-          title="No areas or projects."
-        />
+      {nodes.length === 0 ? (
+        filtering ? (
+          <StateLine>{`No area or project matches “${query.trim()}”.`}</StateLine>
+        ) : (
+          <EmptyMessage
+            body="Tap Area below to add the first one. Projects and notes go inside it."
+            title="No areas yet."
+          />
+        )
       ) : (
         <BrowseTree
           current={current}
           expandedIds={expandedIds}
           forceExpanded={filtering}
           nodes={nodes}
-          onAdd={onAdd}
-          // The virtual row is a place, not a match: it stays out of a filtered list.
-          onAddRoot={filtering ? undefined : onAddRoot}
           onSelect={onSelect}
           onToggle={onToggle}
         />

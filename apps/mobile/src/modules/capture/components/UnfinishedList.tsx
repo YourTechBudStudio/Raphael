@@ -1,9 +1,17 @@
 import { Trash2 } from 'lucide-react-native';
 import { View } from 'react-native';
 
-import { confirmDiscard, IconButton, ListRow, StateLine, type MarkKind } from '../../../ui';
 import {
-  UNFINISHED_EMPTY,
+  confirmDiscard,
+  EmptyCanvas,
+  IconButton,
+  ListRow,
+  StateLine,
+  type MarkKind,
+} from '../../../ui';
+import {
+  UNFINISHED_EMPTY_BODY,
+  UNFINISHED_EMPTY_TITLE,
   UNFINISHED_INTRO,
   UNFINISHED_OPEN_HINT,
   UNFINISHED_STATE,
@@ -33,8 +41,6 @@ export interface UnfinishedListProps {
  * the trash is a shortcut for rows nobody cares about, and waits while one is being sent.
  */
 export function UnfinishedList({ items, onOpen, onDiscard }: UnfinishedListProps) {
-  if (items.length === 0) return <StateLine>{UNFINISHED_EMPTY}</StateLine>;
-
   return (
     <View className="gap-4">
       <StateLine>{UNFINISHED_INTRO}</StateLine>
@@ -79,5 +85,16 @@ export function UnfinishedList({ items, onOpen, onDiscard }: UnfinishedListProps
         })}
       </View>
     </View>
+  );
+}
+
+/** Nothing is waiting, which is the ordinary state of this screen. */
+export function UnfinishedEmpty() {
+  return (
+    <EmptyCanvas
+      body={UNFINISHED_EMPTY_BODY}
+      testID="unfinished-empty"
+      title={UNFINISHED_EMPTY_TITLE}
+    />
   );
 }

@@ -8,17 +8,20 @@ export interface SheetHeaderProps {
   title: string;
   /** One quiet line under the title: the current path, or what the sheet holds. */
   subtitle?: string | undefined;
-  /** Sits before the title block, such as the close X on the New note sheet. */
+  /** Replaces the close button, such as a way back to the sheet's previous step. */
   leading?: ReactNode | undefined;
-  /** Replaces the default close button, such as a Save pill. */
+  /** Sits after the title block, such as a Save pill. */
   trailing?: ReactNode | undefined;
-  /** Used by the default close button; ignored when `trailing` is given. */
+  /** Used by the default close button; ignored when `leading` is given. */
   onClose?: (() => void) | undefined;
   className?: string | undefined;
   testID?: string | undefined;
 }
 
-/** The title row of a sheet: title, optional subtitle, and a dismissal that is always visible. */
+/**
+ * The title row of a sheet: a way out on the left, always visible and always in the same place, then
+ * the title, an optional subtitle and at most one action.
+ */
 export function SheetHeader({
   title,
   subtitle,
@@ -30,8 +33,10 @@ export function SheetHeader({
 }: SheetHeaderProps) {
   return (
     <View className={['flex-row items-start gap-3', className ?? ''].join(' ')} testID={testID}>
-      {leading === undefined ? null : <View className="pt-1">{leading}</View>}
-      <View className="flex-1 gap-1">
+      <View className="-ml-1">
+        {leading ?? <IconButton icon={X} label="Close" onPress={onClose} />}
+      </View>
+      <View className="flex-1 gap-1 pt-[5px]">
         <Text
           accessibilityRole="header"
           className="font-heading text-[28px] leading-[34px] text-ink"
@@ -42,9 +47,7 @@ export function SheetHeader({
           <Text className="font-body text-[15px] leading-[22px] text-ink-soft">{subtitle}</Text>
         )}
       </View>
-      {trailing ?? (
-        <IconButton className="bg-primary-soft" icon={X} label="Close" onPress={onClose} />
-      )}
+      {trailing}
     </View>
   );
 }

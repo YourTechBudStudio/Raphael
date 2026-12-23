@@ -1,10 +1,13 @@
 import type { MarkKind } from '../../../ui';
-import { Screen } from '../../../ui';
-import { goBack, openCapture, openEditor, TitleTopBar, useSheetsStore } from '../../navigation';
+import { Screen, ScenePage } from '../../../ui';
+import { periwinkle } from '../../../ui/illustration';
+import { TOP_LEVEL } from '../../collections/hierarchy';
+import { goBack, openCapture, openEditor, BackTopBar, useSheetsStore } from '../../navigation';
 import { discardUnsent, titleFor, useUnfinished, type UnsentRow } from '../../unsent';
 import { useDestinationName } from '../client/destinations.ts';
 import type { UnfinishedStanding } from '../copy.ts';
-import { UnfinishedList, type UnfinishedItem } from './UnfinishedList';
+import { SafeHarbor } from './SafeHarbor';
+import { UnfinishedEmpty, UnfinishedList, type UnfinishedItem } from './UnfinishedList';
 
 const standingOf = (row: UnsentRow): UnfinishedStanding => {
   if (row.status === 'pending') return 'waiting';
@@ -29,7 +32,7 @@ export function UnfinishedScreen() {
 
   const placeOf = (row: UnsentRow): string | undefined => {
     if (row.destination === null) return undefined;
-    if ('root' in row.destination) return 'Areas';
+    if ('root' in row.destination) return TOP_LEVEL;
 
     return nameOf(row.destination).leaf ?? undefined;
   };
@@ -42,8 +45,24 @@ export function UnfinishedScreen() {
     detail: row.status === 'refused' ? (row.error ?? undefined) : placeOf(row),
   }));
 
+  if (items.length === 0) {
+    return (
+      <Screen
+        backdrop={<SafeHarbor />}
+        contentContainerStyle={{ flexGrow: 1 }}
+        header={<BackTopBar onBack={goBack} />}
+      >
+        <UnfinishedEmpty />
+      </Screen>
+    );
+  }
+
   return (
-    <Screen captureBar={false} header={<TitleTopBar onBack={goBack} title="Unfinished" />}>
+    <ScenePage
+      header={(scrolledTitle) => <BackTopBar onBack={goBack} title={scrolledTitle} />}
+      scene={{ art: <SafeHarbor fit="slot" />, ground: periwinkle.mid }}
+      title="Unfinished"
+    >
       <UnfinishedList
         items={items}
         onDiscard={(item) => {
@@ -58,6 +77,6 @@ export function UnfinishedScreen() {
           else openContainerDraft(row.nodeType, row.id);
         }}
       />
-    </Screen>
+    </ScenePage>
   );
 }

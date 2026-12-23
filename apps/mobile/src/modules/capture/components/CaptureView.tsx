@@ -10,11 +10,10 @@ import type {
   EditorSnapshot,
 } from '../../editor';
 import type { DestinationEyebrow, DetailsChip, StatusLine } from '../copy.ts';
-import { ComposerShell } from './ComposerShell';
+import { ComposerShell, type ComposerPlace } from './ComposerShell';
 
 export interface CaptureViewProps {
   title: string;
-  description: string;
   /** Identity of the document under edit. Changing it replaces the renderer. */
   documentId: string;
   document: unknown;
@@ -24,13 +23,14 @@ export interface CaptureViewProps {
   /** A Save is waiting for the server: the fields, the destination and Close wait with it. */
   saving: boolean;
   destination: DestinationEyebrow;
+  /** The chosen place's mark. Nothing chosen has none. */
+  destinationMark?: ComposerPlace | undefined;
   details: DetailsChip;
   editorRef?: Ref<EditorPort> | undefined;
   onCommand: (command: EditorCommand) => void;
   selection: EditorSelectionState;
   onSelectionChange: (state: EditorSelectionState) => void;
   onTitleChange: (value: string) => void;
-  onDescriptionChange: (value: string) => void;
   onSnapshot: (snapshot: EditorSnapshot) => void;
   onProblem?: ((problem: EditorProblem) => void) | undefined;
   onSave: () => void;
@@ -46,20 +46,19 @@ export interface CaptureViewProps {
  */
 export function CaptureView({
   title,
-  description,
   documentId,
   document,
   status,
   action,
   saving,
   destination,
+  destinationMark,
   details,
   editorRef,
   onCommand,
   selection,
   onSelectionChange,
   onTitleChange,
-  onDescriptionChange,
   onSnapshot,
   onProblem,
   onSave,
@@ -70,7 +69,7 @@ export function CaptureView({
 }: CaptureViewProps) {
   return (
     <ComposerShell
-      barLeading={
+      details={
         <Chip
           accessibilityHint={details.hint}
           accessibilityLabel={details.spoken}
@@ -78,11 +77,10 @@ export function CaptureView({
           icon={Tag}
           label={details.label}
           onPress={onDetails}
-          style={{ flexShrink: 1 }}
           testID="capture-details"
         />
       }
-      barTrailing={
+      statusTrailing={
         <SavePill
           accessibilityHint="Creates this note on your server"
           disabled={!action.enabled}
@@ -93,7 +91,6 @@ export function CaptureView({
       }
       closeDisabled={saving}
       closeHint={saving ? 'Available once your server has answered' : undefined}
-      description={description}
       document={document}
       documentId={documentId}
       editorRef={editorRef}
@@ -102,14 +99,17 @@ export function CaptureView({
         label: destination.label,
         spoken: destination.spoken,
         hint: destination.hint,
+        mark: destinationMark,
+        asking: destination.asking,
         disabled: saving,
         onPress: onDestination,
       }}
+      focusTitle
+      subject={{ kind: 'new', place: destinationMark }}
       locked={saving}
       namespace="capture"
       onClose={onClose}
       onCommand={onCommand}
-      onDescriptionChange={onDescriptionChange}
       onProblem={onProblem}
       onSelectionChange={onSelectionChange}
       onSnapshot={onSnapshot}

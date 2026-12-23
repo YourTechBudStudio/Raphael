@@ -56,7 +56,7 @@ export function Handshake({ rows }: HandshakeProps) {
                 row.state === 'failed'
                   ? 'flex-1 font-body-semibold text-[15px] text-danger'
                   : row.state === 'pending'
-                    ? 'flex-1 font-body text-[15px] text-ink-soft opacity-45'
+                    ? 'flex-1 font-body text-[15px] text-ink-soft'
                     : 'flex-1 font-body text-[15px] text-ink'
               }
             >

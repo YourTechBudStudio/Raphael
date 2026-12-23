@@ -20,6 +20,7 @@ const AnimatedView = animated('div', 'data-animated');
 
 export const useAnimatedStyle = (factory) => factory();
 export const useAnimatedProps = (factory) => factory();
+export const useFrameCallback = () => ({ setActive: () => undefined, isActive: false });
 export const useSharedValue = (value) => ({ value });
 export const withSpring = (value) => value;
 export const withTiming = (value) => value;

@@ -1,10 +1,9 @@
 /**
- * The phone, the server and the thread between them. The offline screen and the change-server
- * screen both draw it, so the two tell one story: broken when the server is away, dotted while a
- * new one is checked, solid once it answers.
+ * The phone, the server and the thread between them, as Settings and the change-server screen draw
+ * them: broken when the server is away, dotted while a new one is checked, solid once it answers.
  */
 
-import { Server, Smartphone } from 'lucide-react-native';
+import { Server, ServerOff, Smartphone, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import Animated, {
@@ -18,49 +17,56 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 
-import { colors, lobedPath } from '../../../ui';
+import { colors } from '../../../ui';
 
-const MARK = 56;
+const MARK = 60;
 
-export interface MarkProps {
-  /** The box the mark fills, in points. */
-  size?: number | undefined;
-  /** Degrees. The two marks lean opposite ways so the pair reads as drawn, not stamped. */
-  tilt?: number | undefined;
-}
+/** Clear space around each tile, as a share of its box, which is where the thread meets it. */
+const MARGIN = 0.085;
 
-/** The phone on a warm soft square. Also drawn, larger, by Settings' connection map. */
-export function PhoneMark({ size = MARK, tilt = -6 }: MarkProps) {
-  return (
-    <View className="items-center justify-center" style={{ height: size, width: size }}>
-      <View
-        className="absolute inset-0 border border-peach bg-card-warm"
-        style={{ borderRadius: size * 0.32, transform: [{ rotate: `${String(tilt)}deg` }] }}
-      />
-      <Smartphone color={colors.primary} size={Math.round(size * 0.39)} strokeWidth={1.9} />
-    </View>
-  );
-}
+function Tile({
+  icon: Icon,
+  size,
+  tint,
+  color,
+}: {
+  icon: LucideIcon;
+  size: number;
+  tint: string;
+  color: string;
+}) {
+  const side = size * (1 - MARGIN * 2);
 
-/** The server on a scalloped cookie. Faint while nothing is known about it. */
-export function ServerMark({
-  faint = false,
-  size = MARK,
-  tilt = 8,
-}: MarkProps & { faint?: boolean }) {
   return (
     <View
-      className={['items-center justify-center', faint ? 'opacity-50' : ''].join(' ')}
-      style={{ height: size, width: size }}
+      className="items-center justify-center"
+      style={{
+        margin: size * MARGIN,
+        height: side,
+        width: side,
+        borderRadius: side * 0.3,
+        backgroundColor: tint,
+      }}
     >
-      <View className="absolute inset-0" style={{ transform: [{ rotate: `${String(tilt)}deg` }] }}>
-        <Svg height={size} width={size}>
-          <Path d={lobedPath(size, 9, 0.07)} fill={colors.wave} />
-        </Svg>
-      </View>
-      <Server color={colors.lilacDeep} size={Math.round(size * 0.375)} strokeWidth={1.9} />
+      <Icon color={color} size={side * 0.54} strokeWidth={1.8} />
     </View>
   );
+}
+
+/** This phone. Also drawn, larger, by Settings' connection map. */
+export function PhoneMark({ size = MARK }: { size?: number | undefined }) {
+  return <Tile color={colors.primary} icon={Smartphone} size={size} tint={colors.primarySoft} />;
+}
+
+const SERVER_LOOK = {
+  joined: { icon: Server, color: colors.onPrimary, tint: colors.primary },
+  open: { icon: Server, color: colors.primary, tint: colors.primarySoft },
+  broken: { icon: ServerOff, color: colors.inkSoft, tint: colors.wave },
+} as const;
+
+/** The server: filled once it answers, crossed out when it did not, and plain until it is asked. */
+export function ServerMark({ mode, size = MARK }: { mode: ThreadMode; size?: number | undefined }) {
+  return <Tile {...SERVER_LOOK[mode]} size={size} />;
 }
 
 function Dashes() {
@@ -69,7 +75,7 @@ function Dashes() {
     <Svg height={4} width="100%">
       <Path
         d="M2 2 H2000"
-        stroke={colors.lilac}
+        stroke={colors.lilacDeep}
         strokeDasharray="1 7"
         strokeLinecap="round"
         strokeWidth={3}
@@ -144,8 +150,8 @@ function Thread({ mode, travelling }: { mode: ThreadMode; travelling: boolean })
       {travelled}
       {/* The break: two loose ends, a little out of line with each other. */}
       <View className="w-7 flex-row items-center justify-between px-0.5">
-        <View className="h-[7px] w-[7px] -translate-y-[3px] rounded-full bg-lilac" />
-        <View className="h-[7px] w-[7px] translate-y-[3px] rounded-full bg-lilac" />
+        <View className="h-[7px] w-[7px] -translate-y-[3px] rounded-full bg-lilac-deep" />
+        <View className="h-[7px] w-[7px] translate-y-[3px] rounded-full bg-lilac-deep" />
       </View>
       <View className="flex-1 justify-center opacity-50">
         <Dashes />
@@ -170,7 +176,7 @@ export function ConnectionArt({ mode, travelling }: ConnectionArtProps) {
     >
       <PhoneMark />
       <Thread mode={mode} travelling={travelling} />
-      <ServerMark faint={mode === 'open' && !travelling} />
+      <ServerMark mode={mode} />
     </View>
   );
 }

@@ -17,6 +17,7 @@ import {
   useUnsentRow,
   writeDraft,
   type CreateProblem,
+  type Destination,
   type UnsentRow,
 } from '../../unsent';
 
@@ -45,6 +46,7 @@ export interface ContainerDraft {
 }
 
 export interface Fields {
+  readonly destination?: Destination | null;
   readonly title?: string;
   readonly description?: string;
 }
@@ -53,9 +55,19 @@ export interface ContainerDraftInput {
   /** A kept draft to reopen, or null to start one. */
   readonly draftId: string | null;
   readonly containerType: ContainerType;
-  /** Null is the top level, which holds only areas. */
+  /** Null is the top level, which holds only areas: a project with null has no place yet. */
   readonly parentAreaId: number | null;
 }
+
+/** Where a row says it goes. A project cannot sit at the top level, so without an area it is unset. */
+export const destinationFor = (
+  containerType: ContainerType,
+  parentAreaId: number | null,
+): Destination | null => {
+  if (parentAreaId !== null) return { type: 'area', id: parentAreaId };
+
+  return containerType === 'area' ? { root: true } : null;
+};
 
 export const useContainerDraft = ({
   draftId,
@@ -74,7 +86,7 @@ export const useContainerDraft = ({
     started.current ??= startDraft({
       nodeType: containerType,
       kind: null,
-      destination: parentAreaId === null ? { root: true } : { type: 'area', id: parentAreaId },
+      destination: destinationFor(containerType, parentAreaId),
     }).then((created) => {
       setId(created);
 
