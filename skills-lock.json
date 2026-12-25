@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "android-emulator": {
+      "commit": "c53613833d148e6a094da841b9ce31be4b77a9dc",
+      "computedHash": "af741a7b8c231167e2f0c8a9944f90d1d83ee7c87748399ac956dd5bc50be5be",
+      "skillPath": "skills/android-emulator/SKILL.md",
+      "source": "callstack/agent-device",
+      "sourceType": "github"
+    },
+    "ios-simulator": {
+      "commit": "c53613833d148e6a094da841b9ce31be4b77a9dc",
+      "computedHash": "43e9fea1440cc4206d077e9a303a6ab097571145d95020451423204f911987d0",
+      "skillPath": "skills/ios-simulator/SKILL.md",
+      "source": "callstack/agent-device",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
