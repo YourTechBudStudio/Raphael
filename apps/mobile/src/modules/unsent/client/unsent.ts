@@ -33,6 +33,7 @@ import {
   backgroundTransfer,
   type BackgroundTransferPort,
 } from '../../../infrastructure/background-transfer';
+import { codedError, describeError } from '../../../infrastructure/errors.ts';
 import {
   stagingDirectory,
   storageKey,
@@ -331,7 +332,14 @@ const open = async (
     const db = await driver.open(DATABASE_NAME);
     const migrated = await migrate(db, MIGRATIONS);
 
-    if (migrated.kind !== 'ready') throw new Error(`unsent: migration ${migrated.kind}`);
+    if (migrated.kind !== 'ready') {
+      const code =
+        migrated.kind === 'unsupported_version'
+          ? `migration_unsupported_version_v${String(migrated.found)}`
+          : `migration_failed_v${String(migrated.version)}`;
+
+      throw codedError(`unsent: migration ${migrated.kind}`, code);
+    }
 
     const opened = await openUnsentStore(db, (message) => {
       console.warn(message);
@@ -487,7 +495,9 @@ const open = async (
         sealed = false;
         liveHandoff.resetZeroByteBackoff();
         void transfer.resume().catch((cause) => {
-          console.warn('unsent: background transfer resume failed', cause);
+          console.warn('unsent: background transfer resume failed', {
+            reason: describeError(cause),
+          });
         });
         wakeAll();
       }
@@ -496,18 +506,20 @@ const open = async (
     AppState.addEventListener('change', (next) => {
       if (next === 'active') {
         void transfer.resume().catch((cause) => {
-          console.warn('unsent: background transfer resume failed', cause);
+          console.warn('unsent: background transfer resume failed', {
+            reason: describeError(cause),
+          });
         });
         wakeAll();
       }
     });
 
     void transfer.resume().catch((cause) => {
-      console.warn('unsent: background transfer resume failed', cause);
+      console.warn('unsent: background transfer resume failed', { reason: describeError(cause) });
     });
     wakeAll();
   } catch (cause) {
-    console.warn('unsent: could not open storage', cause);
+    console.warn('unsent: could not open storage', { reason: describeError(cause) });
     useUnsentState.setState({ status: 'failed' });
   }
 };
@@ -714,7 +726,7 @@ const guarded = async (write: () => Promise<unknown>): Promise<boolean> => {
 
     return true;
   } catch (cause) {
-    console.warn('unsent: a local write failed', cause);
+    console.warn('unsent: a local write failed', { reason: describeError(cause) });
 
     return false;
   }
@@ -1054,7 +1066,7 @@ export const addFiles = async (
 
       copied.push({ id, storageId, stagingKey: key, sizeBytes, input, index });
     } catch (cause) {
-      console.warn(`unsent: failed to stage file (${id})`, cause);
+      console.warn(`unsent: failed to stage file (${id})`, { reason: describeError(cause) });
       fail({ input, index }, COPY_FAILED_MESSAGE);
       activeCopyIds.delete(storageId);
     }
@@ -1163,7 +1175,7 @@ export const addFiles = async (
       }
     }
   } catch (cause) {
-    console.warn('unsent: failed to insert staged files', cause);
+    console.warn('unsent: failed to insert staged files', { reason: describeError(cause) });
     for (const entry of copied) {
       toUnlink.push(entry.stagingKey);
       fail(entry, COPY_FAILED_MESSAGE);
@@ -1181,7 +1193,9 @@ export const addFiles = async (
   if (droppedAny && added.length > 0) {
     for (const jobId of droppedJobs) {
       await transferPort.cancel(jobId).catch((cause) => {
-        console.warn(`unsent: cancel failed for file job (${jobId})`, cause);
+        console.warn(`unsent: cancel failed for file job (${jobId})`, {
+          reason: describeError(cause),
+        });
       });
     }
     runner?.wake();
@@ -1226,7 +1240,9 @@ export const removePendingFile = async (id: string): Promise<boolean> => {
 
   if (jobIdToCancel !== null) {
     await transferPort.cancel(jobIdToCancel).catch((cause) => {
-      console.warn(`unsent: cancel failed for file job (${jobIdToCancel})`, cause);
+      console.warn(`unsent: cancel failed for file job (${jobIdToCancel})`, {
+        reason: describeError(cause),
+      });
     });
   }
   runner?.wake();
@@ -1399,7 +1415,9 @@ export const stopSaving = async (draftId: string, intent: CancelIntent): Promise
 
   if (jobIdToCancel !== null) {
     await transferPort.cancel(jobIdToCancel).catch((cause) => {
-      console.warn(`unsent: cancel failed for draft job (${jobIdToCancel})`, cause);
+      console.warn(`unsent: cancel failed for draft job (${jobIdToCancel})`, {
+        reason: describeError(cause),
+      });
     });
   }
   runner?.kick();
@@ -1508,7 +1526,9 @@ export const discardAllUnsent = async (): Promise<boolean> => {
     await live.clear();
     forgetSettled();
   } catch (cause) {
-    console.warn('unsent: could not discard for a server switch', cause);
+    console.warn('unsent: could not discard for a server switch', {
+      reason: describeError(cause),
+    });
     sealed = false;
 
     return false;
@@ -1521,11 +1541,15 @@ export const discardAllUnsent = async (): Promise<boolean> => {
       await transferPort.cancel(job.jobId).catch(() => undefined);
     }
   } catch (cause) {
-    console.warn('unsent: could not cancel native jobs after discard', cause);
+    console.warn('unsent: could not cancel native jobs after discard', {
+      reason: describeError(cause),
+    });
   }
 
   await stagingPort.clearStaging().catch((cause) => {
-    console.warn('unsent: could not clear staging after discard', cause);
+    console.warn('unsent: could not clear staging after discard', {
+      reason: describeError(cause),
+    });
   });
 
   return true;

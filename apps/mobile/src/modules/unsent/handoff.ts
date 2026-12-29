@@ -23,6 +23,7 @@ import type {
   FrozenJob,
   TransferJob,
 } from '../../infrastructure/background-transfer/port.ts';
+import { codedError, describeError } from '../../infrastructure/errors.ts';
 import { storageKeyId } from '../../infrastructure/files/mime.ts';
 import type { StagingDirectoryPort } from '../../infrastructure/files/port.ts';
 import {
@@ -156,7 +157,9 @@ const receiptFrom = (landed: LandedTarget): MutationReceipt => {
   if (landed.receipt !== undefined) return landed.receipt;
   const entity = landed.entity;
 
-  if (entity === undefined) throw new Error('unsent: landed result missing entity and receipt');
+  if (entity === undefined) {
+    throw codedError('unsent: landed result missing entity and receipt', 'landed_missing_receipt');
+  }
 
   return {
     id: entity.id,
@@ -246,12 +249,16 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
     return until !== undefined && ports.now() < until;
   };
 
+  const safeStagingId = (key: string): string => key.split('/', 1)[0] || 'unknown';
+
   const unlinkKeys = async (keys: readonly string[]): Promise<void> => {
     for (const key of keys) {
       try {
         await staging.removeFromStaging(key);
       } catch (cause) {
-        log(`unsent: could not remove staged file (${key}): ${String(cause)}`);
+        log(
+          `unsent: could not remove staged file (${safeStagingId(key)}): ${describeError(cause)}`,
+        );
       }
     }
   };
@@ -742,7 +749,9 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
       clearItemTimer(itemId);
     } catch (cause) {
       // Rule 1: the frozen job is already durable in `raphael.db`; schedule a per-item retry.
-      log(`unsent: enqueue failed, will retry on reconcile (${job.jobId}): ${String(cause)}`);
+      log(
+        `unsent: enqueue failed, will retry on reconcile (${job.jobId}): ${describeError(cause)}`,
+      );
       scheduleItemRetry(itemId);
     }
     cp('js:handoff:after-enqueue');
@@ -857,7 +866,7 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
     try {
       jobs = await transfer.jobs();
     } catch (cause) {
-      log(`unsent: could not read native transfer journal: ${String(cause)}`);
+      log(`unsent: could not read native transfer journal: ${describeError(cause)}`);
 
       return;
     }
@@ -869,14 +878,14 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
         await applyJobResult(job);
         lastReconcileChanged = true;
       } catch (cause) {
-        log(`unsent: failed to apply job result (${job.jobId}): ${String(cause)}`);
+        log(`unsent: failed to apply job result (${job.jobId}): ${describeError(cause)}`);
         continue;
       }
       cp('js:apply:after-before-ack');
       try {
         await transfer.acknowledge(job.jobId);
       } catch (cause) {
-        log(`unsent: failed to acknowledge job (${job.jobId}): ${String(cause)}`);
+        log(`unsent: failed to acknowledge job (${job.jobId}): ${describeError(cause)}`);
       }
       cp('js:ack:after');
     }
@@ -886,7 +895,7 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
     try {
       liveJobsList = await transfer.jobs();
     } catch (cause) {
-      log(`unsent: could not re-read native transfer journal: ${String(cause)}`);
+      log(`unsent: could not re-read native transfer journal: ${describeError(cause)}`);
 
       return;
     }
@@ -914,7 +923,7 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
           await transfer.cancel(row.jobId);
         }
       } catch (cause) {
-        log(`unsent: reconcile failed for draft job (${row.jobId}): ${String(cause)}`);
+        log(`unsent: reconcile failed for draft job (${row.jobId}): ${describeError(cause)}`);
         scheduleItemRetry(row.id);
       }
     }
@@ -941,7 +950,7 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
           await transfer.cancel(file.jobId);
         }
       } catch (cause) {
-        log(`unsent: reconcile failed for file job (${file.jobId}): ${String(cause)}`);
+        log(`unsent: reconcile failed for file job (${file.jobId}): ${describeError(cause)}`);
         scheduleItemRetry(file.id);
       }
     }
@@ -961,7 +970,7 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
         await transfer.acknowledge(job.jobId);
       }
     } catch (cause) {
-      log(`unsent: orphan job cleanup failed: ${String(cause)}`);
+      log(`unsent: orphan job cleanup failed: ${describeError(cause)}`);
     }
 
     // Sweep orphan staging directories: list disk FIRST, then read referenced rows and active copy
@@ -976,7 +985,7 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
         await staging.removeStagingId(id);
       }
     } catch (cause) {
-      log(`unsent: staging orphan sweep failed: ${String(cause)}`);
+      log(`unsent: staging orphan sweep failed: ${describeError(cause)}`);
     }
   };
 
@@ -1085,13 +1094,13 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
         try {
           await reconcile();
         } catch (cause) {
-          log(`unsent: reconcile pass failed: ${String(cause)}`);
+          log(`unsent: reconcile pass failed: ${describeError(cause)}`);
         }
         if (stopped) return;
         try {
           await handOff();
         } catch (cause) {
-          log(`unsent: hand-off pass failed: ${String(cause)}`);
+          log(`unsent: hand-off pass failed: ${describeError(cause)}`);
         }
         if (!stopped && lastReconcileChanged) ports.onRunnerWork?.();
         if (!wakeAgain) return;

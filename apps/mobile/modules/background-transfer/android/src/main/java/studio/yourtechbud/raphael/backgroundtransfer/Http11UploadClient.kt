@@ -270,6 +270,9 @@ class Http11UploadCall(
         val len = if (prev == '\r'.code && bytes.isNotEmpty()) bytes.size - 1 else bytes.size
         return String(bytes, 0, len, Charsets.ISO_8859_1)
       }
+      if (buf.size() >= MAX_HEADER_LINE_BYTES) {
+        throw IOException("HTTP header line exceeds limit")
+      }
       buf.write(b)
       prev = b
     }
@@ -286,6 +289,9 @@ class Http11UploadCall(
     }
     val cl = headers["content-length"]?.toLongOrNull()
     if (cl != null && cl >= 0L) {
+      if (cl > MAX_RESPONSE_BODY_BYTES) {
+        throw IOException("Response body exceeds limit")
+      }
       val out = ByteArrayOutputStream(cl.coerceAtMost(1024 * 1024).toInt())
       val buf = ByteArray(8192)
       var remaining = cl
@@ -301,10 +307,15 @@ class Http11UploadCall(
     }
     val out = ByteArrayOutputStream()
     val buf = ByteArray(8192)
+    var total = 0L
     while (true) {
       val n = input.read(buf)
       if (n < 0) break
       lastReadMs.set(SystemClock.elapsedRealtime())
+      total += n
+      if (total > MAX_RESPONSE_BODY_BYTES) {
+        throw IOException("Response body exceeds limit")
+      }
       out.write(buf, 0, n)
     }
     return out.toByteArray()
@@ -313,6 +324,7 @@ class Http11UploadCall(
   private fun readChunkedBody(input: InputStream, lastReadMs: AtomicLong): ByteArray {
     val out = ByteArrayOutputStream()
     val buf = ByteArray(8192)
+    var total = 0L
     while (true) {
       val sizeLine = readAsciiLine(input, lastReadMs) ?: throw IOException("Unexpected EOF in chunk size")
       val semi = sizeLine.indexOf(';')
@@ -325,12 +337,16 @@ class Http11UploadCall(
         }
         return out.toByteArray()
       }
+      if (total + size > MAX_RESPONSE_BODY_BYTES) {
+        throw IOException("Response body exceeds limit")
+      }
       var remaining = size
       while (remaining > 0) {
         val n = input.read(buf, 0, minOf(buf.size, remaining))
         if (n < 0) throw IOException("Unexpected EOF in chunk data")
         lastReadMs.set(SystemClock.elapsedRealtime())
         out.write(buf, 0, n)
+        total += n
         remaining -= n
       }
       readAsciiLine(input, lastReadMs)
@@ -339,5 +355,7 @@ class Http11UploadCall(
 
   companion object {
     private const val IDLE_TIMEOUT_MS = 60_000L
+    private const val MAX_HEADER_LINE_BYTES = 16 * 1024
+    private const val MAX_RESPONSE_BODY_BYTES = 2L * 1024L * 1024L
   }
 }

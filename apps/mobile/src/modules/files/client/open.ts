@@ -9,6 +9,7 @@ import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { describeError } from '../../../infrastructure/errors.ts';
 import {
   openCache,
   platformViewer,
@@ -144,7 +145,9 @@ export const createFileOpenerController = (deps: FileOpenerDeps): FileOpenerCont
     current.controller.abort();
     if (current.cacheKey !== null) {
       void deps.openCache.discardEntry(current.cacheKey).catch((err) => {
-        console.warn('files: failed to discard cancelled open-cache entry', err);
+        console.warn('files: failed to discard cancelled open-cache entry', {
+          reason: describeError(err),
+        });
       });
     }
   };
@@ -215,7 +218,9 @@ export const createFileOpenerController = (deps: FileOpenerDeps): FileOpenerCont
         lastUnopenable = null;
         if (cacheKeyToDiscardOnAndroid !== undefined) {
           await deps.openCache.discardEntry(cacheKeyToDiscardOnAndroid).catch((err) => {
-            console.warn('files: failed to discard unopenable cache entry', err);
+            console.warn('files: failed to discard unopenable cache entry', {
+              reason: describeError(err),
+            });
           });
         }
         setState(
@@ -322,7 +327,7 @@ export const createFileOpenerController = (deps: FileOpenerDeps): FileOpenerCont
         console.warn('files: open-cache commit failed', {
           stage: 'commit',
           nodeId: target.id,
-          reason: commitError instanceof Error ? commitError.message : 'unknown',
+          reason: describeError(commitError),
         });
         await deps.openCache.discardEntry(cacheKey).catch(() => undefined);
         if (active?.token === token) {
@@ -359,14 +364,16 @@ export const createFileOpenerController = (deps: FileOpenerDeps): FileOpenerCont
         (viewOutcome.kind === 'unopenable' && deps.platform === 'ios')
       ) {
         await deps.openCache.evictCacheOver(maxCacheBytes, storageKeyId(cacheKey)).catch((err) => {
-          console.warn('files: open-cache eviction failed', err);
+          console.warn('files: open-cache eviction failed', {
+            reason: describeError(err),
+          });
         });
       }
     } catch (openError) {
       console.warn('files: open local I/O failed', {
         stage: 'open',
         nodeId: target.id,
-        reason: openError instanceof Error ? openError.name : 'unknown',
+        reason: describeError(openError),
       });
       await deps.openCache.discardEntry(cacheKey).catch(() => undefined);
       if (active?.token === token) {
@@ -405,7 +412,7 @@ export const createFileOpenerController = (deps: FileOpenerDeps): FileOpenerCont
       console.warn('files: staged open failed', {
         stage: 'open_staged',
         attachmentId: target.id,
-        reason: stagedError instanceof Error ? stagedError.name : 'unknown',
+        reason: describeError(stagedError),
       });
       if (nextToken === token) {
         setState(null, { key, message: GENERIC_OPEN_FAILED_MESSAGE, canOpenIn: false }, owner);

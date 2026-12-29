@@ -12,6 +12,7 @@ import { downloadPreviewToFile } from '@raphael/client/files';
 import { isPreviewableImageMediaType } from '@raphael/contracts/nodes';
 import { useEffect, useState } from 'react';
 
+import { describeError } from '../../../infrastructure/errors.ts';
 import { previewCache, type PreviewCachePort } from '../../../infrastructure/files';
 import { useConnectionStore } from '../../connection';
 
@@ -161,13 +162,13 @@ export const createPreviewManager = (deps: PreviewManagerDeps): PreviewManager =
       const keepIds = new Set<number>(subscribers.keys());
       keepIds.add(fileId);
       await deps.previewCache.evictCacheOver(maxCacheBytes, keepIds).catch((err) => {
-        console.warn('files: preview-cache eviction failed', err);
+        console.warn('files: preview-cache eviction failed', { reason: describeError(err) });
       });
     } catch (error) {
       console.warn('files: preview local I/O failed', {
         stage: temporaryUri === null ? 'commit_or_prepare' : 'download_or_commit',
         nodeId: fileId,
-        reason: error instanceof Error ? error.name : 'unknown',
+        reason: describeError(error),
       });
       if (temporaryUri !== null) {
         await deps.previewCache.discardTemporary(temporaryUri).catch(() => undefined);

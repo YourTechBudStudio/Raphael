@@ -17,6 +17,7 @@ import {
   type UpdateRequestInput,
 } from '@raphael/contracts/nodes';
 
+import { describeError } from '../../infrastructure/errors.ts';
 import { isRemovalDomainRefusal, type PendingFile, type PendingRemoval } from './files.ts';
 import type { LandedTarget, SettleOutcome } from './handoff.ts';
 import { parentIdOf, sentKind, type UnsentRow } from './row.ts';
@@ -487,7 +488,7 @@ export const createRunner = (ports: RunnerPorts): Runner => {
 
             if (dropBackedOff) backOff();
           } catch (cause) {
-            console.warn('unsent: drop/removal pass failed', cause);
+            console.warn('unsent: drop/removal pass failed', { reason: describeError(cause) });
             backOff();
           }
 
@@ -504,7 +505,7 @@ export const createRunner = (ports: RunnerPorts): Runner => {
               return;
             }
           } catch (cause) {
-            console.warn('unsent: finishStop failed', cause);
+            console.warn('unsent: finishStop failed', { reason: describeError(cause) });
             backOff();
 
             return;
@@ -517,7 +518,7 @@ export const createRunner = (ports: RunnerPorts): Runner => {
         try {
           dispatched = await dispatchText(session, next);
         } catch (cause) {
-          console.warn('unsent: a send could not be recorded', cause);
+          console.warn('unsent: a send could not be recorded', { reason: describeError(cause) });
           resolve(next.id, { outcome: 'waiting', entity: null });
           backOff();
 

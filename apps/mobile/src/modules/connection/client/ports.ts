@@ -8,6 +8,7 @@ import { FILE_ROUTES } from '@raphael/contracts/nodes';
 
 import { buildTransport, isTransportRejection, localContent } from '../../../infrastructure/api';
 import { backgroundTransfer } from '../../../infrastructure/background-transfer';
+import { describeError } from '../../../infrastructure/errors.ts';
 import { invalidateActivation } from '../../../infrastructure/query/invalidate';
 import { queryClient } from '../../../infrastructure/query/query-client';
 import { noteResult, onBackOnline } from '../state/reachability';
@@ -70,7 +71,9 @@ const enqueueCredentialOp = (label: string, op: () => Promise<void>): void => {
     try {
       await op();
     } catch (cause) {
-      console.warn(`connection: could not ${label} uploader credential`, cause);
+      console.warn(`connection: could not ${label} uploader credential`, {
+        reason: describeError(cause),
+      });
     }
   });
 };

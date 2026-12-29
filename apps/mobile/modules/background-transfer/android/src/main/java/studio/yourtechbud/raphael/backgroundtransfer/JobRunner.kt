@@ -296,7 +296,7 @@ class JobRunner(
     return try {
       call.execute().use { resp ->
         val status = resp.code
-        val respBody = resp.body?.string() ?: ""
+        val respBody = readBoundedResponseBody(resp)
 
         if (status >= 500) {
           return recordAttemptFailure("final", null, true)
@@ -343,6 +343,28 @@ class JobRunner(
     } finally {
       activeCall = null
     }
+  }
+
+  private fun readBoundedResponseBody(resp: okhttp3.Response): String {
+    val body = resp.body ?: return ""
+    val contentLength = body.contentLength()
+    if (contentLength > MAX_RESPONSE_BODY_BYTES) {
+      throw IOException("Response body exceeds limit")
+    }
+    val input = body.byteStream()
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    var total = 0L
+    while (true) {
+      val n = input.read(buf)
+      if (n < 0) break
+      total += n
+      if (total > MAX_RESPONSE_BODY_BYTES) {
+        throw IOException("Response body exceeds limit")
+      }
+      out.write(buf, 0, n)
+    }
+    return out.toString(Charsets.UTF_8.name())
   }
 
   private fun recordAttemptFailure(
@@ -405,6 +427,7 @@ class JobRunner(
 
   companion object {
     private const val MAX_ATTEMPTS = 3
+    private const val MAX_RESPONSE_BODY_BYTES = 2L * 1024L * 1024L
     val running = ConcurrentHashMap<String, JobRunner>()
 
     fun cancelActive(jobId: String): Boolean {

@@ -523,6 +523,34 @@ export const SCRIPTED_CASES = {
     assert.equal(await serverNoteText(d), d.latest);
     assert.equal(w.store.rows().length, 0);
   },
+
+  'retry on a two-file note skips the file that already uploaded': async (w) => {
+    const d = await w.draft();
+    const a = await w.attach(d, 'a.pdf');
+    const b = await w.attach(d, 'b.pdf');
+
+    await w.save(d);
+    // Let the first file upload succeed, then fail the second upload until the job stops for Retry.
+    w.script = [
+      { kind: 'upload', fault: 'ok' },
+      { kind: 'upload', fault: '504' },
+      { kind: 'upload', fault: '504' },
+      { kind: 'upload', fault: '504' },
+    ];
+    await both(w, 12);
+    assert.equal(w.store.rows().find((r) => r.id === d.id)?.failed, true);
+    assert.notEqual(w.store.files().find((f) => f.id === a.id)?.uploadId, null);
+    assert.equal(w.store.files().find((f) => f.id === b.id)?.uploadId, null);
+    assert.equal(serverUploadCount(w, a), 1);
+    assert.equal(serverUploadCount(w, b), 0);
+
+    await w.save(d);
+    await w.finish();
+    assert.equal(d.nodes.length, 1);
+    assert.deepEqual(await Promise.all([a, b].map(serverFileCount)), [1, 1]);
+    assert.equal(serverUploadCount(w, a), 1);
+    assert.equal(serverUploadCount(w, b), 1);
+  },
 };
 
 const CRASH_POINTS = [
@@ -872,5 +900,139 @@ describe('WT-05 hand-over harness against real backend', () => {
         );
       }
     });
+  });
+
+  it('redacts filenames and raw messages in hand-over logs while preserving error codes and never throwing on malformed keys', async () => {
+    const { createHandoff } = await import('../src/modules/unsent/handoff.ts');
+    const { codedError } = await import('../src/infrastructure/errors.ts');
+    const { MIGRATIONS, openUnsentStore } = await import('../src/modules/unsent/store.ts');
+    const { migrate } = await import('../src/infrastructure/sqlite/migrate.ts');
+    const { openNodeDatabase } = await import('./support/node-sqlite.mjs');
+
+    const db = await openNodeDatabase(':memory:');
+    await migrate(db, MIGRATIONS);
+    const store = await openUnsentStore(db);
+    const logs = [];
+    const malformedKey = '../bad/secret-medical-record.pdf';
+
+    // Insert a pending file with a malformed staging key and hand it off with a landed result.
+    await store.transact(async (tx) => {
+      await tx.putFile({
+        id: 'file-redact-1',
+        owner: { parent: { id: 10, type: 'project' } },
+        stagingKey: malformedKey,
+        fileName: 'secret-medical-record.pdf',
+        mediaType: 'application/pdf',
+        sizeBytes: 12,
+        replaces: null,
+        uploadId: 1,
+        status: 'waiting',
+        reason: null,
+        error: null,
+        clashHolder: null,
+        requestId: 'req-redact-1',
+        requestSent: true,
+        closing: false,
+        jobId: 'job-redact-1',
+        jobSpec: null,
+        dropped: false,
+        createdAt: 1,
+      });
+    });
+
+    let acknowledged = false;
+    const handoff = createHandoff({
+      store,
+      staging: {
+        copyToStaging: async () => ({ sizeBytes: 12 }),
+        resolveStagingUri: (k) => `file:///staging/${k}`,
+        existsInStaging: async () => true,
+        removeFromStaging: async () => {
+          throw codedError(
+            'Could not remove /var/mobile/raphael-staging/secret-medical-record.pdf',
+            'ERR_FS_REMOVE',
+          );
+        },
+        listStagingIds: async () => [],
+        removeStagingId: async () => undefined,
+        clearStaging: async () => undefined,
+      },
+      transfer: {
+        setCredential: async () => undefined,
+        clearCredential: async () => undefined,
+        enqueue: async () => {
+          throw codedError('Native enqueue failed for secret-medical-record.pdf', 'ERR_BG_ENQUEUE');
+        },
+        cancel: async () => undefined,
+        jobs: async () => [
+          {
+            jobId: 'job-redact-1',
+            uploads: { 'file-redact-1': 1 },
+            finalMayHaveBeenSent: true,
+            result: {
+              kind: 'answered',
+              fileId: null,
+              status: 201,
+              body: JSON.stringify({
+                entity: {
+                  id: 99,
+                  type: 'resource',
+                  kind: 'file',
+                  parentId: 10,
+                  slug: 'secret-medical-record.pdf',
+                  title: 'secret-medical-record.pdf',
+                  description: '',
+                  tags: [],
+                  revision: 1,
+                  archived: false,
+                  createdAt: '2026-01-01T00:00:00.000Z',
+                  updatedAt: '2026-01-01T00:00:00.000Z',
+                  file: {
+                    fileName: 'secret-medical-record.pdf',
+                    mediaType: 'application/pdf',
+                    sizeBytes: 12,
+                  },
+                },
+              }),
+            },
+          },
+        ],
+        acknowledge: async () => {
+          acknowledged = true;
+        },
+        resume: async () => undefined,
+        onChange: () => () => undefined,
+      },
+      session: () => ({ activation: 1, endpoint: 'http://127.0.0.1:9', transport: {} }),
+      online: () => true,
+      isSealed: () => false,
+      now: () => 1000,
+      uuid: () => 'new-id',
+      prepareUpload: () => ({ ok: true, value: { url: '', method: 'POST', headers: {} } }),
+      prepareFileCreate: () => ({
+        ok: true,
+        value: { url: '', method: 'POST', headers: {}, body: '{}' },
+      }),
+      prepareNoteCreate: () => ({
+        ok: true,
+        value: { url: '', method: 'POST', headers: {}, body: '{}' },
+      }),
+      readCreateAnswer: (raw) => ({ ok: true, value: JSON.parse(raw.body) }),
+      settle: async () => ({ ok: true, value: { state: 'absent' } }),
+      onNoteLanded: () => undefined,
+      onFileLanded: () => undefined,
+      refresh: () => undefined,
+      log: (msg) => logs.push(msg),
+    });
+
+    await handoff.reconcile();
+    assert.equal(acknowledged, true, 'unlink error on malformed key must not abort acknowledge');
+    assert.ok(logs.length > 0, 'expected unlink failure warning');
+    for (const line of logs) {
+      assert.ok(!line.includes('secret-medical-record.pdf'), `filename leaked: ${line}`);
+      assert.ok(!line.includes('/var/mobile'), `path leaked: ${line}`);
+      assert.ok(line.includes('ERR_FS_REMOVE'), `expected safe error code in: ${line}`);
+    }
+    await db.close();
   });
 });

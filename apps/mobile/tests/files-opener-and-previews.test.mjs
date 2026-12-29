@@ -324,6 +324,46 @@ describe('file opener controller', () => {
     assert.equal(env.downloads[0].signal.aborted, true);
     assert.equal(env.opener.getSnapshot().busyKey, null);
   });
+
+  it('never logs user filenames or raw native error messages on commit failure, while keeping safe codes', async () => {
+    const { codedError, describeError } = await import('../src/infrastructure/errors.ts');
+    assert.equal(describeError(new TypeError('sensitive /path/secret.pdf')), 'TypeError');
+    assert.equal(
+      describeError(codedError('raw /path/secret.pdf', 'ERR_FILESYSTEM_CANNOT_COPY')),
+      'Error (ERR_FILESYSTEM_CANNOT_COPY)',
+    );
+    assert.equal(
+      describeError(Object.assign(new Error('raw'), { code: '/unsafe/path/secret.pdf' })),
+      'Error',
+    );
+    assert.equal(describeError('string failure'), 'unknown');
+
+    const warnings = [];
+    const origWarn = console.warn;
+    console.warn = (...args) => warnings.push(JSON.stringify(args));
+    try {
+      const env = makeFakeEnv();
+      const p = env.opener.openServerFile({
+        id: 41,
+        fileName: 'secret-tax-return-2026.pdf',
+        mediaType: 'application/pdf',
+        sizeBytes: 999,
+      });
+      await flush();
+      // Deliberately commit with wrong size (throws Error whose message includes bytes/path details).
+      env.entries.set(env.downloads[0].cacheKey, { size: 1 });
+      env.downloads[0].gate.resolve({ ok: true, value: undefined });
+      await p;
+
+      assert.ok(warnings.length > 0, 'expected commit failure warning');
+      for (const line of warnings) {
+        assert.ok(!line.includes('secret-tax-return-2026.pdf'), `filename leaked in log: ${line}`);
+        assert.ok(!line.includes('size mismatch'), `raw error message leaked in log: ${line}`);
+      }
+    } finally {
+      console.warn = origWarn;
+    }
+  });
 });
 
 describe('preview manager', () => {

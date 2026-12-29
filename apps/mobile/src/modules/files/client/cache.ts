@@ -7,6 +7,7 @@
  *   open download, all in-flight previews, and the preview queue, and then empties both caches.
  */
 
+import { describeError } from '../../../infrastructure/errors.ts';
 import {
   openCache,
   previewCache,
@@ -39,10 +40,10 @@ export const createFilesLifecycle = (deps: FilesLifecycleDeps) => {
   const wipeCaches = async (): Promise<void> => {
     await Promise.all([
       deps.openCache.clearCache().catch((err) => {
-        console.warn('files: failed to clear open cache', err);
+        console.warn('files: failed to clear open cache', { reason: describeError(err) });
       }),
       deps.previewCache.clearCache().catch((err) => {
-        console.warn('files: failed to clear preview cache', err);
+        console.warn('files: failed to clear preview cache', { reason: describeError(err) });
       }),
     ]);
   };

@@ -9,6 +9,7 @@
 
 import type { NodeType, ResourceKind } from '@raphael/contracts/nodes';
 
+import { codedError } from '../../infrastructure/errors.ts';
 import type {
   Migration,
   SqlConnection,
@@ -623,7 +624,10 @@ const makeTx = (tx: SqlTransaction): StoreTx => ({
     };
 
     if (decodeRow(check) === null) {
-      throw new Error('unsent: refusing to store a row it could not read back');
+      throw codedError(
+        'unsent: refusing to store a row it could not read back',
+        'store_row_unreadable',
+      );
     }
 
     const existing = await tx.get<{ readonly id: string }>('SELECT id FROM unsent WHERE id = ?', [

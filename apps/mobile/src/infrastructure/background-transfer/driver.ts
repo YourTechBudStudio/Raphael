@@ -8,6 +8,7 @@
 
 import { requireNativeModule } from 'expo';
 
+import { codedError } from '../errors.ts';
 import type {
   BackgroundTransferPort,
   FrozenJob,
@@ -78,7 +79,10 @@ const parseResult = (jobId: string, raw: unknown): TransferJobResult | null => {
     }
   }
   console.warn(`background-transfer: malformed native result for job ${jobId} (kind=${kind})`);
-  throw new Error(`Malformed native transfer result for job ${jobId} (kind=${kind}).`);
+  throw codedError(
+    `Malformed native transfer result for job ${jobId} (kind=${kind}).`,
+    'malformed_transfer_result',
+  );
 };
 
 const parseJob = (raw: unknown): TransferJob | null => {

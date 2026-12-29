@@ -17,6 +17,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import { Platform, Share } from 'react-native';
 
+import { codedError, describeError } from '../errors.ts';
 import { resolveAndroidMimeType, storageKeyFileName, storageKeyId } from './mime.ts';
 import type {
   FilePickerPort,
@@ -220,8 +221,9 @@ export const openCache: OpenCachePort = {
     const tempFile = new File(entryDir, TEMP_DOWNLOAD_NAME);
     if (!tempFile.exists || tempFile.size !== expectedBytes) {
       safeDeleteDirectory(entryDir);
-      throw new Error(
+      throw codedError(
         `Downloaded file size mismatch: expected ${expectedBytes} bytes, got ${tempFile.exists ? tempFile.size : 'missing'}.`,
+        'commit_size_mismatch',
       );
     }
     const finalFile = new File(entryDir, fileName);
@@ -296,7 +298,7 @@ export const previewCache: PreviewCachePort = {
     const tempFile = new File(temporaryUri);
     if (!tempFile.exists || tempFile.size <= 0) {
       safeDeleteFile(tempFile);
-      throw new Error('Preview file is missing or empty.');
+      throw codedError('Preview file is missing or empty.', 'preview_empty');
     }
     const finalFile = new File(root, `${fileId}.jpg`);
     safeDeleteFile(finalFile);
@@ -379,7 +381,7 @@ export const filePicker: FilePickerPort = {
       }
       return { kind: 'picked', assets: result.assets.map(toImagePickerAsset) };
     } catch (error) {
-      console.warn('files: camera picker failed', error);
+      console.warn('files: camera picker failed', { reason: describeError(error) });
       return {
         kind: 'failed',
         message: 'Could not open the camera.',
@@ -399,7 +401,7 @@ export const filePicker: FilePickerPort = {
       }
       return { kind: 'picked', assets: result.assets.map(toImagePickerAsset) };
     } catch (error) {
-      console.warn('files: photo picker failed', error);
+      console.warn('files: photo picker failed', { reason: describeError(error) });
       return {
         kind: 'failed',
         message: 'Could not open photos.',
@@ -427,7 +429,7 @@ export const filePicker: FilePickerPort = {
         })),
       };
     } catch (error) {
-      console.warn('files: document picker failed', error);
+      console.warn('files: document picker failed', { reason: describeError(error) });
       return {
         kind: 'failed',
         message: 'Could not open the file picker.',
@@ -461,7 +463,7 @@ export const platformViewer: PlatformViewerPort = {
       if (isUnableToOpenError(error)) {
         return { kind: 'unopenable' };
       }
-      console.warn('files: document viewer failed', error);
+      console.warn('files: document viewer failed', { reason: describeError(error) });
       return {
         kind: 'failed',
         message: 'This file could not be opened.',
@@ -480,7 +482,7 @@ export const platformViewer: PlatformViewerPort = {
       }
       return { kind: 'opened' };
     } catch (error) {
-      console.warn('files: share sheet failed', error);
+      console.warn('files: share sheet failed', { reason: describeError(error) });
       return {
         kind: 'failed',
         message: 'Could not share this file.',
