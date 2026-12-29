@@ -6,10 +6,6 @@ worktrees:
         cwd: .
         timeout: 10m
 
-      - type: copy
-        src: .env
-        dest: .env
-
       - type: command
         run: mkdir -p data
         cwd: .
@@ -18,3 +14,7 @@ worktrees:
       - type: copy
         src: data/raphael.yaml
         dest: data/raphael.yaml
+
+      - type: copy
+        src: data/.env
+        dest: data/.env
