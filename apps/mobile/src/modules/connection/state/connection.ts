@@ -6,7 +6,13 @@
  * capability where the keychain, the fetch implementation, and the query cache meet.
  */
 
-import { createTransportPort, forgetLocalContent, retireCaches } from '../client/ports.ts';
+import {
+  clearUploaderCredential,
+  createTransportPort,
+  forgetLocalContent,
+  retireCaches,
+  setUploaderCredential,
+} from '../client/ports.ts';
 import { newConnectionId } from './record.ts';
 import { securePort } from './secure-port.ts';
 import { createConnectionStorage } from './storage.ts';
@@ -17,6 +23,8 @@ export const useConnectionStore = createConnectionStore({
   createTransport: createTransportPort,
   retireCaches,
   forgetLocalContent,
+  setUploaderCredential,
+  clearUploaderCredential,
   newConnectionId,
   now: () => new Date().toISOString(),
 });

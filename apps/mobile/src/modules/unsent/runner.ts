@@ -1,21 +1,27 @@
 /**
- * Sends pending rows, one request at a time, oldest first.
+ * Sends text rows (file-less creates and edits), finishes stopped notes and dropped files, and
+ * sends durable attachment removals, one request at a time.
  *
- * It reads a row's content when it sends it, so it always sends the latest writing. A retryable
- * failure stops the loop and backs off; while offline it does nothing until reachability wakes it.
+ * Delegates all request-ID settling and landing to the single settle-and-land coordinator in
+ * `handoff.ts`, and notifies `onWorkReady` whenever a removal or landed note may unblock waiting
+ * background file uploads.
  */
 
-import type { ClientFailure, ClientResult, Transport } from '@raphael/client';
+import { retryable, type ClientFailure, type ClientResult, type Transport } from '@raphael/client';
+import type { MutationReceipt } from '@raphael/contracts';
 import {
   ROOT_PATH,
   type CreateRequestInput,
+  type FileDeleteResponse,
   type NodeEntity,
   type UpdateRequestInput,
 } from '@raphael/contracts/nodes';
 
+import { isRemovalDomainRefusal, type PendingFile, type PendingRemoval } from './files.ts';
+import type { LandedTarget, SettleOutcome } from './handoff.ts';
 import { parentIdOf, sentKind, type UnsentRow } from './row.ts';
 import type { UnsentStore } from './store.ts';
-import { needsLookup, transition, type Answer, type Step, type SyncOutcome } from './transition.ts';
+import { transition, type Answer, type Step, type SyncOutcome } from './transition.ts';
 
 type EntityResult = Promise<ClientResult<{ readonly entity: NodeEntity }>>;
 
@@ -31,17 +37,38 @@ export interface RunnerPorts {
   readonly online: () => boolean;
   readonly create: (transport: Transport, request: CreateRequestInput) => EntityResult;
   readonly update: (transport: Transport, request: UpdateRequestInput) => EntityResult;
-  /** By id, or by path for a create's lost-reply lookup. */
-  readonly get: (
+  /** Used only for `409 revision_conflict` on edits to check whether server text already equals ours. */
+  readonly get: (transport: Transport, target: { readonly id: number }) => EntityResult;
+  readonly deleteFile: (
     transport: Transport,
-    target: { readonly id: number } | { readonly path: string },
-  ) => EntityResult;
-  readonly pathOf: (transport: Transport, id: number) => Promise<ClientResult<string>>;
-  /** The server holds `entity` as ours: write it into the cache. Runs before a clean row is deleted. */
+    target: { readonly id: number },
+  ) => Promise<ClientResult<FileDeleteResponse>>;
+  /** Shared settle-and-close for row request IDs (from `handoff.ts`). */
+  readonly settleRowRequest: (row: UnsentRow, changed: boolean) => Promise<SettleOutcome>;
+  /** Shared settle-and-close for file request IDs (from `handoff.ts`). */
+  readonly settleFileRequest: (file: PendingFile, changed: boolean) => Promise<SettleOutcome>;
+  /** Shared landed-note handler (from `handoff.ts`). */
+  readonly onNoteLanded: (rowId: string, requestId: string, landed: LandedTarget) => Promise<void>;
+  /** The server holds `entity` as ours (for `409 revision_conflict` sameContent match). */
   readonly cache: (entity: NodeEntity, activation: number) => void;
+  readonly patchCacheFromReceipt: (
+    row: UnsentRow,
+    receipt: MutationReceipt,
+    activation: number,
+  ) => void;
+  readonly onRemovalRefused?: (removal: PendingRemoval, failure: ClientFailure) => void;
+  /** Called after a removal or note save may unblock waiting hand-offs (e.g. rule 12). */
+  readonly onWorkReady?: () => void;
+  readonly unlinkStaging?: (stagingKey: string) => Promise<void>;
   /** Something was saved: refresh the lists that may show it. */
   readonly refresh: (activation: number) => void;
+  /** A stored attachment was removed or refused: refresh only `attachments` on the cached note. */
+  readonly refreshNoteAttachments?: (parentId: number, activation: number) => void;
+  readonly beginGracePeriod?: (name?: string) => Promise<string | null>;
+  readonly endGracePeriod?: (token: string) => Promise<void>;
   readonly setTimer: (run: () => void, ms: number) => () => void;
+  readonly uuid: () => string;
+  readonly checkpoint?: (name: string) => void;
 }
 
 /** Waits after consecutive retryable failures. Any success starts again from the first. */
@@ -62,11 +89,14 @@ export interface Runner {
   kick(): void;
   /** Sends `id` now and resolves with its first outcome. Resolves at once while offline. */
   sync(id: string): Promise<Synced>;
+  /** Runs one synchronous pass of text saves, cancels, dropped files, and removals. For tests. */
+  runOnce(): Promise<void>;
   stop(): void;
 }
 
 export const createRunner = (ports: RunnerPorts): Runner => {
   const { store } = ports;
+  const cp = ports.checkpoint ?? (() => {});
   let running = false;
   let again = false;
   let stopped = false;
@@ -81,7 +111,23 @@ export const createRunner = (ports: RunnerPorts): Runner => {
     for (const done of waiting) done(synced);
   };
 
-  const request = (transport: Transport, row: UnsentRow): EntityResult => {
+  const withGrace = async <T>(name: string, work: () => Promise<T>): Promise<T> => {
+    const token = (await ports.beginGracePeriod?.(name).catch(() => null)) ?? null;
+
+    try {
+      return await work();
+    } finally {
+      if (token !== null) {
+        await ports.endGracePeriod?.(token).catch(() => undefined);
+      }
+    }
+  };
+
+  const sendTextRequest = (
+    transport: Transport,
+    row: UnsentRow,
+    requestId: string,
+  ): EntityResult => {
     if (row.op === 'edit') {
       return ports.update(transport, {
         target: { id: row.nodeId ?? 0 },
@@ -92,6 +138,7 @@ export const createRunner = (ports: RunnerPorts): Runner => {
         tags: [...row.tags],
         body: { format: 'tiptap', value: row.body as never },
         format: 'tiptap',
+        requestId,
       });
     }
 
@@ -104,6 +151,7 @@ export const createRunner = (ports: RunnerPorts): Runner => {
       tags: [...row.tags],
       body: { format: 'tiptap' as const, value: row.body as never },
       format: 'tiptap' as const,
+      requestId,
     };
 
     return ports.create(
@@ -114,54 +162,276 @@ export const createRunner = (ports: RunnerPorts): Runner => {
     );
   };
 
-  /** Two requests for a create (the parent's path, then the address), one for an edit. */
-  const lookup = async (transport: Transport, row: UnsentRow): Promise<Answer> => {
-    let found: ClientResult<{ readonly entity: NodeEntity }>;
-
-    if (row.op === 'edit') {
-      found = await ports.get(transport, { id: row.nodeId ?? 0 });
-    } else {
-      const parentId = parentIdOf(row.destination);
-      const parentPath =
-        parentId === null
-          ? { ok: true as const, value: '' }
-          : await ports.pathOf(transport, parentId);
-
-      if (!parentPath.ok) return { kind: 'failed', failure: parentPath.failure };
-      found = await ports.get(transport, { path: `${parentPath.value}/${row.slug}` });
-    }
-
-    return found.ok
-      ? { kind: 'found', entity: found.value.entity }
-      : { kind: 'failed', failure: found.failure };
-  };
-
-  const dispatch = async (session: RunnerSession, sent: UnsentRow): Promise<Step | null> => {
-    const sentResult = await request(session.transport, sent);
-    let answer: Answer = sentResult.ok
-      ? { kind: 'saved', entity: sentResult.value.entity }
-      : { kind: 'failed', failure: sentResult.failure };
-
-    if (answer.kind === 'failed' && needsLookup(sent, answer.failure)) {
-      answer = await lookup(session.transport, sent);
-    }
-
-    const settled = answer;
-    // Assigned inside the transaction callback, which TypeScript cannot follow.
+  const applyRowStep = async (
+    session: RunnerSession,
+    sent: UnsentRow,
+    answer: Answer,
+  ): Promise<Step | null> => {
     let step = null as Step | null;
 
-    await store.change({ id: sent.id }, (row) => {
-      if (row === undefined) return undefined;
-      step = transition(row, sent, settled);
-      // Before the delete lands, so the next edit starts from the new revision.
-      if (step.entity !== null) ports.cache(step.entity, session.activation);
+    await store.transact(async (tx) => {
+      const row = await tx.getRow({ id: sent.id });
 
-      return step.row;
+      if (row === undefined) return;
+      if (sent.requestId !== null && row.requestId !== sent.requestId) return;
+
+      step = transition(row, sent, answer);
+      if (step.entity !== null) {
+        ports.cache(step.entity, session.activation);
+      } else if (step.receipt !== null && step.row === null) {
+        ports.patchCacheFromReceipt(row, step.receipt, session.activation);
+      }
+
+      if (step.row === null) await tx.deleteRow(row.id);
+      else await tx.putRow(step.row);
     });
 
-    if (settled.kind === 'saved' || step?.outcome === 'saved') ports.refresh(session.activation);
+    if (answer.kind === 'saved' || answer.kind === 'landed' || step?.outcome === 'saved') {
+      ports.refresh(session.activation);
+    }
 
     return step;
+  };
+
+  const finishStop = async (row: UnsentRow): Promise<boolean> => {
+    const state = await ports.settleRowRequest(row, true);
+
+    if (state === 'landed') return true;
+    if (state === 'wait') return false;
+
+    cp('js:cancel:before-finish');
+    const toUnlink: string[] = [];
+
+    await store.transact(async (tx) => {
+      const latest = await tx.getRow({ id: row.id });
+
+      if (
+        latest === undefined ||
+        latest.cancel === null ||
+        latest.jobId !== null ||
+        latest.requestId !== null
+      ) {
+        return;
+      }
+      if (latest.cancel === 'edit') {
+        await tx.putRow({
+          ...latest,
+          status: 'draft',
+          cancel: null,
+          failed: false,
+          error: null,
+        });
+      } else {
+        const droppedFiles = await tx.deleteFilesByDraft(latest.id);
+
+        for (const f of droppedFiles) toUnlink.push(f.stagingKey);
+        await tx.deleteRow(latest.id);
+      }
+    });
+
+    for (const key of toUnlink) {
+      await ports.unlinkStaging?.(key).catch(() => undefined);
+    }
+
+    return true;
+  };
+
+  const dispatchText = async (
+    session: RunnerSession,
+    candidate: UnsentRow,
+  ): Promise<{ readonly step: Step | null; readonly wait: boolean }> => {
+    if (candidate.op === 'edit' && candidate.version === candidate.sentVersion) {
+      await store.transact(async (tx) => {
+        const latest = await tx.getRow({ id: candidate.id });
+
+        if (latest !== undefined && latest.version === latest.sentVersion) {
+          await tx.deleteRow(latest.id);
+        }
+      });
+
+      return { step: { row: null, entity: null, receipt: null, outcome: 'saved' }, wait: false };
+    }
+
+    const changed =
+      candidate.requestVersion !== candidate.version || (candidate.requestFiles?.length ?? 0) > 0;
+    const settled = await ports.settleRowRequest(candidate, changed);
+
+    if (settled === 'landed') {
+      return { step: { row: null, entity: null, receipt: null, outcome: 'saved' }, wait: false };
+    }
+    if (settled === 'wait') {
+      return { step: null, wait: true };
+    }
+
+    let sent: UnsentRow | null = null;
+
+    await store.transact(async (tx) => {
+      const latest = await tx.getRow({ id: candidate.id });
+
+      if (
+        latest === undefined ||
+        latest.cancel !== null ||
+        latest.status !== 'pending' ||
+        latest.closing ||
+        latest.version !== candidate.version ||
+        latest.jobId !== null
+      ) {
+        return;
+      }
+      const requestId =
+        settled === 'same' && latest.requestId !== null ? latest.requestId : ports.uuid();
+      const stamped: UnsentRow = {
+        ...latest,
+        requestId,
+        requestVersion: latest.version,
+        requestFiles: [],
+        requestSent: true,
+      };
+
+      await tx.putRow(stamped);
+      sent = stamped;
+    });
+
+    if (sent === null) return { step: null, wait: false };
+    const frozenSent: UnsentRow = sent;
+
+    cp('js:text:before-send');
+    const sentResult = await withGrace('raphael-text-save', () =>
+      sendTextRequest(session.transport, frozenSent, frozenSent.requestId ?? ports.uuid()),
+    );
+
+    cp('js:text:after-commit-before-apply');
+
+    if (sentResult.ok) {
+      if (frozenSent.requestId !== null) {
+        await ports.onNoteLanded(frozenSent.id, frozenSent.requestId, {
+          entity: sentResult.value.entity,
+        });
+      }
+      cp('js:text:after-apply');
+
+      return {
+        step: { row: null, entity: sentResult.value.entity, receipt: null, outcome: 'saved' },
+        wait: false,
+      };
+    }
+
+    const { failure } = sentResult;
+
+    if (
+      failure.kind === 'http' &&
+      failure.code === 'request_settled' &&
+      failure.details?.state === 'landed' &&
+      failure.details.receipt !== undefined &&
+      frozenSent.requestId !== null
+    ) {
+      await ports.onNoteLanded(frozenSent.id, frozenSent.requestId, {
+        receipt: failure.details.receipt,
+      });
+
+      return {
+        step: { row: null, entity: null, receipt: failure.details.receipt, outcome: 'saved' },
+        wait: false,
+      };
+    }
+
+    // Content comparison is kept ONLY for `409 revision_conflict` on edits: if the server's text
+    // already equals ours, count it as saved.
+    if (
+      failure.kind === 'http' &&
+      failure.code === 'revision_conflict' &&
+      frozenSent.op === 'edit' &&
+      frozenSent.nodeId !== null
+    ) {
+      const found = await ports.get(session.transport, { id: frozenSent.nodeId });
+      const answer: Answer = found.ok
+        ? { kind: 'found', entity: found.value.entity }
+        : { kind: 'failed', failure: found.failure };
+      const step = await applyRowStep(session, frozenSent, answer);
+
+      return { step, wait: false };
+    }
+
+    const step = await applyRowStep(session, frozenSent, { kind: 'failed', failure });
+
+    return { step, wait: false };
+  };
+
+  const processDropsAndRemovals = async (session: RunnerSession): Promise<boolean> => {
+    let hitRetryable = false;
+    let removalCleared = false;
+
+    for (const file of store.files()) {
+      if (!file.dropped || file.jobId !== null) continue;
+      if ('draftId' in file.owner) {
+        const draftId = file.owner.draftId;
+        const draft = store.rows().find((r) => r.id === draftId);
+
+        if (draft !== undefined && (draft.jobId !== null || draft.requestSent)) continue;
+      }
+
+      const settled = await ports.settleFileRequest(file, true);
+
+      if (settled === 'landed') continue;
+      if (settled === 'wait') {
+        hitRetryable = true;
+        continue;
+      }
+
+      let unlinkKey: string | null = null;
+
+      await store.transact(async (tx) => {
+        const latest = await tx.getFile(file.id);
+
+        if (latest !== undefined && latest.dropped && latest.jobId === null) {
+          unlinkKey = latest.stagingKey;
+          await tx.deleteFile(latest.id);
+        }
+      });
+
+      if (unlinkKey !== null) {
+        await ports.unlinkStaging?.(unlinkKey).catch(() => undefined);
+      }
+    }
+
+    for (const removal of store.removals()) {
+      const answer = await withGrace('raphael-remove-file', () =>
+        ports.deleteFile(session.transport, { id: removal.fileNodeId }),
+      );
+
+      cp('js:delete:after-commit');
+      if (answer.ok) {
+        await store.transact(async (tx) => {
+          await tx.deleteRemoval(removal.fileNodeId);
+        });
+        removalCleared = true;
+        ports.refresh(session.activation);
+        ports.refreshNoteAttachments?.(removal.parentId, session.activation);
+        continue;
+      }
+
+      if (isRemovalDomainRefusal(answer.failure)) {
+        await store.transact(async (tx) => {
+          await tx.deleteRemoval(removal.fileNodeId);
+        });
+        removalCleared = true;
+        ports.refresh(session.activation);
+        ports.refreshNoteAttachments?.(removal.parentId, session.activation);
+        ports.onRemovalRefused?.(removal, answer.failure);
+        continue;
+      }
+
+      await store.transact(async (tx) => {
+        await tx.putRemoval({ ...removal, error: answer.failure.message });
+      });
+      if (retryable(answer.failure) || answer.failure.kind === 'bad_response') {
+        hitRetryable = true;
+      }
+    }
+
+    if (removalCleared) ports.onWorkReady?.();
+
+    return hitRetryable;
   };
 
   const backOff = (): void => {
@@ -174,6 +444,20 @@ export const createRunner = (ports: RunnerPorts): Runner => {
       void pump();
     }, wait);
   };
+
+  const hasDraftFiles = (draftId: string): boolean =>
+    store.files().some((f) => 'draftId' in f.owner && f.owner.draftId === draftId && !f.dropped);
+
+  const isRunnerActionable = (row: UnsentRow): boolean => {
+    if (row.jobId !== null) return false;
+    if (row.cancel !== null) return true;
+    if (row.status !== 'pending' || row.failed) return false;
+    if (row.op === 'create' && hasDraftFiles(row.id)) return false;
+
+    return true;
+  };
+
+  const nextActionableRow = (): UnsentRow | undefined => store.rows().find(isRunnerActionable);
 
   const pump = async (): Promise<void> => {
     if (running) {
@@ -190,14 +474,43 @@ export const createRunner = (ports: RunnerPorts): Runner => {
 
         if (stopped || session === null || !ports.online()) return;
 
-        const next = store.rows().find((row) => row.status === 'pending');
+        const next = nextActionableRow();
 
-        if (next === undefined) return;
+        if (next === undefined) {
+          try {
+            const dropBackedOff = await processDropsAndRemovals(session);
 
-        let step: Step | null;
+            if (dropBackedOff) backOff();
+          } catch (cause) {
+            console.warn('unsent: drop/removal pass failed', cause);
+            backOff();
+          }
+
+          return;
+        }
+
+        if (next.cancel !== null) {
+          try {
+            const ok = await finishStop(next);
+
+            if (!ok) {
+              backOff();
+
+              return;
+            }
+          } catch (cause) {
+            console.warn('unsent: finishStop failed', cause);
+            backOff();
+
+            return;
+          }
+          continue;
+        }
+
+        let dispatched: { readonly step: Step | null; readonly wait: boolean };
 
         try {
-          step = await dispatch(session, next);
+          dispatched = await dispatchText(session, next);
         } catch (cause) {
           console.warn('unsent: a send could not be recorded', cause);
           resolve(next.id, { outcome: 'waiting', entity: null });
@@ -206,15 +519,29 @@ export const createRunner = (ports: RunnerPorts): Runner => {
           return;
         }
 
-        // The row went while its request was out. If it still shows as pending, the list and the
-        // table disagree, and going round again would spin without ever yielding to a timer.
+        if (dispatched.wait) {
+          resolve(next.id, { outcome: 'waiting', entity: null });
+          backOff();
+
+          return;
+        }
+
+        const { step } = dispatched;
+
         if (step === null) {
           resolve(next.id, { outcome: 'waiting', entity: null });
           if (store.rows().some((row) => row.id === next.id)) return;
           continue;
         }
-        if (step.outcome !== null) resolve(next.id, { outcome: step.outcome, entity: step.entity });
+        if (step.outcome !== null) {
+          resolve(next.id, { outcome: step.outcome, entity: step.entity });
+        }
         if (step.outcome === 'waiting') {
+          const latest = store.rows().find((row) => row.id === next.id);
+
+          if (latest !== undefined && latest.op === 'create' && hasDraftFiles(latest.id)) {
+            ports.onWorkReady?.();
+          }
           backOff();
 
           return;
@@ -223,7 +550,7 @@ export const createRunner = (ports: RunnerPorts): Runner => {
       }
     } finally {
       running = false;
-      if (again && backingOff === null) void pump();
+      if (again && backingOff === null && !stopped) void pump();
     }
   };
 
@@ -241,6 +568,27 @@ export const createRunner = (ports: RunnerPorts): Runner => {
     kick,
 
     sync: async (id) => {
+      const current = store.rows().find((row) => row.id === id);
+
+      if (
+        current === undefined ||
+        current.jobId !== null ||
+        current.cancel !== null ||
+        current.failed ||
+        current.status !== 'pending' ||
+        (current.op === 'create' && hasDraftFiles(current.id))
+      ) {
+        return {
+          outcome:
+            current?.status === 'refused'
+              ? 'refused'
+              : current?.status === 'conflict'
+                ? 'conflict'
+                : 'waiting',
+          entity: null,
+        };
+      }
+
       if (ports.session() === null || !ports.online()) {
         const offline: ClientFailure = {
           kind: 'network',
@@ -265,6 +613,25 @@ export const createRunner = (ports: RunnerPorts): Runner => {
       kick();
 
       return outcome;
+    },
+
+    runOnce: async () => {
+      const session = ports.session();
+
+      if (stopped || session === null || !ports.online()) return;
+
+      for (const row of store.rows()) {
+        if (row.jobId !== null) continue;
+        if (row.cancel !== null) {
+          await finishStop(row);
+          continue;
+        }
+        if (row.status !== 'pending' || row.failed) continue;
+        if (row.op === 'create' && hasDraftFiles(row.id)) continue;
+        await dispatchText(session, row);
+      }
+
+      await processDropsAndRemovals(session);
     },
 
     stop: () => {

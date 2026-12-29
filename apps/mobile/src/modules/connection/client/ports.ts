@@ -7,6 +7,7 @@ import type { Transport } from '@raphael/client';
 import { FILE_ROUTES } from '@raphael/contracts/nodes';
 
 import { buildTransport, isTransportRejection, localContent } from '../../../infrastructure/api';
+import { backgroundTransfer } from '../../../infrastructure/background-transfer';
 import { invalidateActivation } from '../../../infrastructure/query/invalidate';
 import { queryClient } from '../../../infrastructure/query/query-client';
 import { noteResult, onBackOnline } from '../state/reachability';
@@ -56,6 +57,35 @@ export const retireCaches: ConnectionPorts['retireCaches'] = () => {
 
 export const forgetLocalContent: ConnectionPorts['forgetLocalContent'] = (connectionId) => {
   localContent.forget(connectionId);
+};
+
+/**
+ * Serializes uploader credential updates so a quick connect after a disconnect never finishes in
+ * the wrong order. Never logs the key.
+ */
+let credentialQueue: Promise<void> = Promise.resolve();
+
+const enqueueCredentialOp = (label: string, op: () => Promise<void>): void => {
+  credentialQueue = credentialQueue.then(async () => {
+    try {
+      await op();
+    } catch (cause) {
+      console.warn(`connection: could not ${label} uploader credential`, cause);
+    }
+  });
+};
+
+export const setUploaderCredential: NonNullable<ConnectionPorts['setUploaderCredential']> = (
+  endpoint,
+  apiKey,
+) => {
+  enqueueCredentialOp('set', () => backgroundTransfer.setCredential(endpoint, apiKey));
+};
+
+export const clearUploaderCredential: NonNullable<
+  ConnectionPorts['clearUploaderCredential']
+> = () => {
+  enqueueCredentialOp('clear', () => backgroundTransfer.clearCredential());
 };
 
 /** What was on screen may be out of date once the server answers again. */

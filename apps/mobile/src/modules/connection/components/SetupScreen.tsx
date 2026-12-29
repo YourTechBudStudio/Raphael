@@ -152,8 +152,9 @@ export function SetupScreen({
         return;
       }
 
-      // Asked once, and only now that there is a working server to switch to.
-      if (replacing !== undefined) {
+      // Asked once, and only when switching to a different server. Rotating the key on the same
+      // address keeps unsent drafts, edits, and running jobs intact.
+      if (replacing !== undefined && outcome.server.base !== replacing.base) {
         const count = unsentNow.current;
 
         if (count > 0) {

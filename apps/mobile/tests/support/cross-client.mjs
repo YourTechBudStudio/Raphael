@@ -21,17 +21,21 @@ import { fileURLToPath } from 'node:url';
 
 import { ApiCredential, serve, silentLogger } from '@raphael/backend';
 import { createTransport } from '@raphael/client';
+import { deleteFile, prepareFileCreate, prepareUpload } from '@raphael/client/files';
 import {
   create as createNode,
   get as getNode,
-  getPath,
   list as listNodes,
+  prepareNoteCreate,
+  readCreateAnswer,
+  settleRequest,
   update as updateNode,
 } from '@raphael/client/nodes';
 import { Effect, Exit, Scope } from 'effect';
 
 import { migrate } from '../../src/infrastructure/sqlite/migrate.ts';
 import { fetchHierarchy } from '../../src/modules/collections/client/hierarchy.ts';
+import { createHandoff } from '../../src/modules/unsent/handoff.ts';
 import { createRunner } from '../../src/modules/unsent/runner.ts';
 import { MIGRATIONS, openUnsentStore } from '../../src/modules/unsent/store.ts';
 import { openNodeDatabase } from './node-sqlite.mjs';
@@ -236,6 +240,70 @@ export const unsentOver = async (endpoint, options = {}) => {
   const store = await openUnsentStore(db);
   const cached = new Map();
   const backoffs = [];
+  let uuidSeq = 0;
+  const nextUuid = () => `00000000-0000-4000-8000-${(++uuidSeq).toString(16).padStart(12, '0')}`;
+  const remember = (entity) => {
+    const held = cached.get(entity.id);
+
+    if (held === undefined || held.revision <= entity.revision) cached.set(entity.id, entity);
+  };
+  const patchFromReceipt = (row, receipt) => {
+    const held = cached.get(receipt.id);
+
+    if (held !== undefined && held.revision <= receipt.revision) {
+      cached.set(receipt.id, {
+        ...held,
+        title: row.title,
+        description: row.description,
+        slug: receipt.slug,
+        tags: [...row.tags],
+        body: { format: 'tiptap', value: row.body },
+        revision: receipt.revision,
+      });
+    }
+  };
+  const noopTransfer = {
+    setCredential: async () => {},
+    clearCredential: async () => {},
+    enqueue: async () => {},
+    cancel: async () => {},
+    jobs: async () => [],
+    acknowledge: async () => {},
+    resume: async () => {},
+    onChange: () => () => {},
+    beginGracePeriod: async () => null,
+    endGracePeriod: async () => {},
+  };
+  const noopStaging = {
+    copyToStaging: async () => ({ sizeBytes: 0 }),
+    resolveStagingUri: (k) => k,
+    existsInStaging: async () => false,
+    removeFromStaging: async () => {},
+    listStagingIds: async () => [],
+    removeStagingId: async () => {},
+    clearStaging: async () => {},
+  };
+  const handoff = createHandoff({
+    store,
+    transfer: noopTransfer,
+    staging: noopStaging,
+    session: () => ({ activation: 1, endpoint, transport }),
+    online: () => true,
+    isSealed: () => false,
+    settle: (active, requestId, settleOptions) => settleRequest(active, requestId, settleOptions),
+    prepareUpload,
+    prepareFileCreate,
+    prepareNoteCreate,
+    readCreateAnswer,
+    onNoteLanded: (event) => {
+      if (event.entity !== undefined) remember(event.entity);
+      else if (event.kind === 'clean') patchFromReceipt(event.row, event.receipt);
+    },
+    onFileLanded: () => {},
+    refresh: () => {},
+    uuid: nextUuid,
+    now: () => Date.now(),
+  });
   const runner = createRunner({
     store,
     session: () => ({ activation: 1, transport }),
@@ -243,20 +311,19 @@ export const unsentOver = async (endpoint, options = {}) => {
     create: (active, request) => createNode(active, request),
     update: (active, request) => updateNode(active, request),
     get: (active, target) => getNode(active, { target, format: 'tiptap' }),
-    pathOf: async (active, id) => {
-      const result = await getPath(active, { target: { id } });
-
-      return result.ok ? { ok: true, value: result.value.path } : result;
-    },
-    cache: (entity) => {
-      cached.set(entity.id, entity);
-    },
+    deleteFile: (active, target) => deleteFile(active, target),
+    settleRowRequest: (row, changed) => handoff.settleRowRequest(row, changed),
+    settleFileRequest: (file, changed) => handoff.settleFileRequest(file, changed),
+    onNoteLanded: (rowId, requestId, landed) => handoff.applyLandedNote(rowId, requestId, landed),
+    cache: remember,
+    patchCacheFromReceipt: patchFromReceipt,
     refresh: () => {},
     setTimer: (_run, ms) => {
       backoffs.push(ms);
 
       return () => {};
     },
+    uuid: nextUuid,
   });
 
   const send = async () => {
