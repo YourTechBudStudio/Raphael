@@ -46,9 +46,13 @@ export const REQUEST_FIELDS = [
   'limit',
   'orderBy',
   'includeArchived',
+  'includeAttachments',
   'attach',
   'removeAttachments',
   'upload',
+  'replaces',
+  'requestId',
+  'close',
 ] as const;
 export type RequestField = (typeof REQUEST_FIELDS)[number];
 export const isRequestField = (value: unknown): value is RequestField =>

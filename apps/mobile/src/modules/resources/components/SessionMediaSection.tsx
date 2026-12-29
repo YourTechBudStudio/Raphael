@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import type { Resource } from '../../../infrastructure/api/contracts';
 import { SectionHeading } from '../../../ui';
-import { ResourceGrid, type ResourceGridItem } from './ResourceGrid';
+import { MediaGrid, type MediaGridItem } from './MediaGrid';
 
 export interface SessionMediaSectionProps {
   items: readonly Resource[];
@@ -30,14 +30,14 @@ export function SessionMediaSection({ items, className, testID }: SessionMediaSe
   // the media arrangement the boards had, and it is kept as it was.
   const last = items[items.length - 1];
   const fullId = last !== undefined && last.kind === 'voice' ? last.id : undefined;
-  const gridItems: ResourceGridItem[] = items.map((resource) =>
+  const gridItems: MediaGridItem[] = items.map((resource) =>
     resource.id === fullId || items.length === 1 ? { resource, span: 'full' } : { resource },
   );
 
   return (
     <View className={clsx('gap-3', className)} testID={testID}>
       <SectionHeading>This session</SectionHeading>
-      <ResourceGrid items={gridItems} />
+      <MediaGrid items={gridItems} />
     </View>
   );
 }

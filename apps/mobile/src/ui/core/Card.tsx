@@ -22,6 +22,10 @@ export interface CardProps {
   waveHeight?: number | undefined;
   waveSeed?: number | undefined;
   onPress?: (() => void) | undefined;
+  /** Holding it, such as to select it. */
+  onLongPress?: (() => void) | undefined;
+  /** Said of a card while cards are being selected. */
+  selected?: boolean | undefined;
   className?: string | undefined;
   /** Layout for the stable outer hit area; only the inner surface gently compresses. */
   style?: StyleProp<ViewStyle> | undefined;
@@ -48,6 +52,8 @@ export function Card({
   waveHeight = 64,
   waveSeed = 0,
   onPress,
+  onLongPress,
+  selected,
   className,
   style,
   accessibilityLabel,
@@ -83,9 +89,11 @@ export function Card({
       accessibilityActions={accessibilityActions}
       accessibilityHint={accessibilityHint}
       accessibilityLabel={accessibilityLabel}
+      accessibilityState={selected === undefined ? undefined : { selected }}
       accessibilityValue={accessibilityValue}
       className={surfaceClassName}
       onAccessibilityAction={onAccessibilityAction}
+      onLongPress={onLongPress}
       onPress={onPress}
       treatment="surface"
       style={style}

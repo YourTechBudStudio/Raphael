@@ -20,6 +20,16 @@ export const createRow = (over = {}) => ({
   version: 1,
   sentVersion: 0,
   updatedAt: 1,
+  requestId: null,
+  requestVersion: null,
+  requestFiles: null,
+  requestSent: false,
+  closing: false,
+  jobId: null,
+  jobSpec: null,
+  failed: false,
+  cancel: null,
+  baseSlug: null,
   ...over,
 });
 

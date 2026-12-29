@@ -9,16 +9,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { deriveNoteFeed } from './feed-state.ts';
+import { deriveResourceFeed } from './feed-state.ts';
 
-const note = (id) => ({
-  id,
-  title: `Note ${String(id)}`,
-  description: '',
-  slug: `note-${String(id)}`,
-  revision: 1,
-  parentId: 3,
-});
+const note = (id) => ({ kind: 'note', id, note: { id } });
 
 const page = (ids, over = {}) => ({
   items: ids.map(note),
@@ -40,7 +33,7 @@ const observation = (over = {}) => ({
 
 describe('nothing has arrived', () => {
   it('is loading, and is not empty', () => {
-    const view = deriveNoteFeed(observation({ isPending: true }));
+    const view = deriveResourceFeed(observation({ isPending: true }));
 
     assert.equal(view.isLoading, true);
     assert.equal(view.isEmpty, false);
@@ -51,7 +44,7 @@ describe('nothing has arrived', () => {
 
 describe('nothing arrived and the read failed', () => {
   it('is unavailable, and is neither loading nor empty', () => {
-    const view = deriveNoteFeed(observation({ isPending: true, isError: true }));
+    const view = deriveResourceFeed(observation({ isPending: true, isError: true }));
 
     // "Could not be read" and "there is nothing here" are claims about different things, and only
     // one of them is about someone's notes.
@@ -63,7 +56,7 @@ describe('nothing arrived and the read failed', () => {
 
 describe('a page arrived with nothing in it', () => {
   it('is empty, and is not a failure', () => {
-    const view = deriveNoteFeed(observation({ pages: [page([])] }));
+    const view = deriveResourceFeed(observation({ pages: [page([])] }));
 
     assert.equal(view.isEmpty, true);
     assert.equal(view.isUnavailable, false);
@@ -73,7 +66,7 @@ describe('a page arrived with nothing in it', () => {
 
 describe('cards are on screen and a later read failed', () => {
   it('keeps the cards and reports the failure', () => {
-    const view = deriveNoteFeed(observation({ pages: [page([1, 2])], isError: true }));
+    const view = deriveResourceFeed(observation({ pages: [page([1, 2])], isError: true }));
 
     assert.deepEqual(
       view.items.map((item) => item.id),
@@ -95,13 +88,13 @@ describe('the next page failed', () => {
 
   it('keeps every earlier row', () => {
     assert.deepEqual(
-      deriveNoteFeed(failed).items.map((item) => item.id),
+      deriveResourceFeed(failed).items.map((item) => item.id),
       [1, 2],
     );
   });
 
   it('is not the whole feed failing', () => {
-    const view = deriveNoteFeed(failed);
+    const view = deriveResourceFeed(failed);
 
     assert.equal(view.nextPageFailed, true);
     assert.equal(view.isStale, false);
@@ -109,13 +102,13 @@ describe('the next page failed', () => {
   });
 
   it('stops the automatic walk, so scrolling does not re-ask a refused question', () => {
-    assert.equal(deriveNoteFeed(failed).canLoadMore, false);
+    assert.equal(deriveResourceFeed(failed).canLoadMore, false);
   });
 });
 
 describe('another page is on its way', () => {
   it('keeps the rows and says so', () => {
-    const view = deriveNoteFeed(
+    const view = deriveResourceFeed(
       observation({
         pages: [page([1], { hasMore: true })],
         isFetchingNextPage: true,
@@ -133,7 +126,7 @@ describe('another page is on its way', () => {
   it('does not ask for a second copy of it', () => {
     // `onEndReached` fires on every qualifying scroll event; without this one flick queues a dozen
     // identical requests for the same offset.
-    const view = deriveNoteFeed(
+    const view = deriveResourceFeed(
       observation({
         pages: [page([1], { hasMore: true })],
         isFetchingNextPage: true,
@@ -147,7 +140,7 @@ describe('another page is on its way', () => {
 
 describe('there is more to read', () => {
   it('allows exactly one more request', () => {
-    const view = deriveNoteFeed(
+    const view = deriveResourceFeed(
       observation({ pages: [page([1], { hasMore: true })], hasNextPage: true }),
     );
 
@@ -155,13 +148,31 @@ describe('there is more to read', () => {
   });
 
   it('allows none when the server says the list has ended', () => {
-    assert.equal(deriveNoteFeed(observation({ pages: [page([1])] })).canLoadMore, false);
+    assert.equal(deriveResourceFeed(observation({ pages: [page([1])] })).canLoadMore, false);
   });
 });
 
 describe('pages in sequence', () => {
+  it('draw a row once when a change pushed it onto the next page as well', () => {
+    const view = deriveResourceFeed(
+      observation({
+        pages: [page([1, 2], { hasMore: true, readAt: 3 }), page([2, 3], { skip: 50, readAt: 5 })],
+      }),
+    );
+
+    assert.deepEqual(
+      view.items.map(({ id, readAt }) => [id, readAt]),
+      [
+        [1, 3],
+        [2, 3],
+        [3, 5],
+      ],
+    );
+    assert.equal(view.firstReadAt, 3);
+  });
+
   it('are flattened in the order the server produced them', () => {
-    const view = deriveNoteFeed(
+    const view = deriveResourceFeed(
       observation({
         pages: [page([1, 2], { hasMore: true }), page([3, 4], { skip: 50 })],
       }),

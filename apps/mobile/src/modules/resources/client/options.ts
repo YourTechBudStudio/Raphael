@@ -1,5 +1,5 @@
 /**
- * Every note read this capability performs, as data.
+ * Every list read this capability performs, as data.
  *
  * Separated from the hooks deliberately, and the separation earns its place twice over. What this
  * capability promises about offsets, guards, restarts and formats is a promise about the requests
@@ -19,37 +19,39 @@ import { infiniteQueryOptions, type InfiniteData, type QueryClient } from '@tans
 
 import type { Transport } from '../../../infrastructure/api';
 import {
-  fetchNotePage,
+  fetchResourcePage,
   nextPageSkip,
-  noteListKey,
-  type NoteListDescriptor,
-  type NotePage,
+  resourceListKey,
+  type ResourceListDescriptor,
+  type ResourcePage,
 } from './requests.ts';
 
 /**
- * Everything a paged note traversal is.
+ * Everything a paged traversal is.
  *
  * `transport` is the one the session held when this was built, not one read later. That is the whole
  * fencing story in one parameter: a traversal cannot be retargeted at a different server halfway
  * through, because there is nowhere for it to look up a newer one.
  */
-export const notePagesOptions = (
+export const resourcePagesOptions = (
   activation: number,
   transport: Transport | null,
-  descriptorAt: (skip: number) => NoteListDescriptor,
+  descriptorAt: (skip: number) => ResourceListDescriptor,
   enabled: boolean,
+  /** Stamps each page with the moment its read started; see `ResourcePage.readAt`. */
+  clock?: () => number,
 ) =>
   infiniteQueryOptions({
-    queryKey: noteListKey(activation, descriptorAt(0)),
+    queryKey: resourceListKey(activation, descriptorAt(0)),
     initialPageParam: 0,
-    queryFn: ({ pageParam, signal }): Promise<NotePage> => {
+    queryFn: ({ pageParam, signal }): Promise<ResourcePage> => {
       if (transport === null) throw new Error('No connection');
 
-      return fetchNotePage(transport, descriptorAt(pageParam), signal);
+      return fetchResourcePage(transport, descriptorAt(pageParam), signal, clock);
     },
     // From what the server said about the page it sent, never from how many cards survived the kind
     // guard or reached the screen. A dropped summary still occupied an offset.
-    getNextPageParam: (lastPage: NotePage) => nextPageSkip(lastPage) ?? undefined,
+    getNextPageParam: (lastPage: ResourcePage) => nextPageSkip(lastPage) ?? undefined,
     enabled: transport !== null && enabled,
   });
 
@@ -65,7 +67,7 @@ export const notePagesOptions = (
  * saying what is not known, instead of an empty screen.
  */
 export const truncateToFirstPage = (client: QueryClient, key: readonly unknown[]): void => {
-  client.setQueryData<InfiniteData<NotePage, number>>(key, (current) =>
+  client.setQueryData<InfiniteData<ResourcePage, number>>(key, (current) =>
     current === undefined || current.pages.length <= 1
       ? current
       : { pages: current.pages.slice(0, 1), pageParams: current.pageParams.slice(0, 1) },

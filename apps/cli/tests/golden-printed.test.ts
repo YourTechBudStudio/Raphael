@@ -44,17 +44,20 @@ const summary = (id: number, path: string, extra: Item = {}): Item => ({
 });
 
 const note = (id: number, path: string, extra: Item = {}): Item =>
-  summary(id, path, { type: 'resource', kind: 'note', ...extra });
+  summary(id, path, { type: 'resource', kind: 'note', attachmentCount: 0, ...extra });
 
 /** A note's entity carries the files it holds; these fixtures hold none unless they say so. */
-const entity = (item: Item, extra: Item = {}): Item => ({
-  ...item,
-  body: { format: 'markdown', value: '# Heading\n\nSome text.' },
-  metadata: {},
-  archiveCauses: [],
-  ...(item['kind'] === 'note' ? { attachments: [] } : {}),
-  ...extra,
-});
+const entity = (item: Item, extra: Item = {}): Item => {
+  const { attachmentCount: _count, ...rest } = item;
+  return {
+    ...rest,
+    body: { format: 'markdown', value: '# Heading\n\nSome text.' },
+    metadata: {},
+    archiveCauses: [],
+    ...(item['kind'] === 'note' ? { attachments: [] } : {}),
+    ...extra,
+  };
+};
 
 const page = (items: readonly unknown[], extra: Item = {}): Item => ({
   items,
@@ -220,7 +223,13 @@ describe('page rows and notes', () => {
     });
     await pinned('favorites-include-archived', ['favorites', '--include-archived'], {
       [FAVORITES]: page([
-        { ...ROWS[2], type: 'area', kind: null, archived: true, isFavorite: true },
+        summary(305, '/work/platform/raphael/output-contract', {
+          type: 'area',
+          parentId: 12,
+          title: 'Output contract  archived',
+          archived: true,
+          isFavorite: true,
+        }),
       ]),
     });
   });

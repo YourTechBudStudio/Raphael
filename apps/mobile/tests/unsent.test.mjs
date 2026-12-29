@@ -13,6 +13,7 @@ import { describe, it } from 'node:test';
 import { createEmptyDocument } from '@raphael/content';
 
 import { migrate } from '../src/infrastructure/sqlite/migrate.ts';
+import { createHandoff } from '../src/modules/unsent/handoff.ts';
 import { isUnfinished } from '../src/modules/unsent/row.ts';
 import { BACKOFF_MS, createRunner, OFFLINE_MESSAGE } from '../src/modules/unsent/runner.ts';
 import { MIGRATIONS, openUnsentStore } from '../src/modules/unsent/store.ts';
@@ -169,6 +170,56 @@ const harness = async ({ online = true } = {}) => {
       requests.push({ kind, body, resolve, answered: false });
     });
 
+  let uuidSeq = 0;
+  const nextUuid = () => `00000000-0000-4000-8000-${(++uuidSeq).toString(16).padStart(12, '0')}`;
+  const noopTransfer = {
+    setCredential: async () => {},
+    clearCredential: async () => {},
+    enqueue: async () => {},
+    cancel: async () => {},
+    jobs: async () => [],
+    acknowledge: async () => {},
+    resume: async () => {},
+    onChange: () => () => {},
+    beginGracePeriod: async () => null,
+    endGracePeriod: async () => {},
+  };
+  const noopStaging = {
+    copyToStaging: async () => ({ sizeBytes: 0 }),
+    resolveStagingUri: (k) => k,
+    existsInStaging: async () => false,
+    removeFromStaging: async () => {},
+    listStagingIds: async () => [],
+    removeStagingId: async () => {},
+    clearStaging: async () => {},
+  };
+  const handoff = createHandoff({
+    store,
+    transfer: noopTransfer,
+    staging: noopStaging,
+    session: () => ({ activation: 1, endpoint: 'http://example.test', transport: {} }),
+    online: () => state.online,
+    isSealed: () => false,
+    settle: (_transport, requestId, options) => pending('settle', { requestId, ...options }),
+    prepareUpload: () => ({ ok: false, failure: { message: 'unused' } }),
+    prepareFileCreate: () => ({ ok: false, failure: { message: 'unused' } }),
+    prepareNoteCreate: () => ({ ok: false, failure: { message: 'unused' } }),
+    readCreateAnswer: () => ({ ok: false, failure: { message: 'unused' } }),
+    onNoteLanded: (event) => {
+      if (event.entity !== undefined) {
+        // `onNoteLanded` runs right after the transaction deletes the clean row.
+        cached.push({
+          entity: event.entity,
+          rowsAtCache: store.rows().length + (event.kind === 'clean' ? 1 : 0),
+        });
+      }
+    },
+    onFileLanded: () => {},
+    refresh: () => {},
+    uuid: nextUuid,
+    now: () => Date.now(),
+  });
+
   const runner = createRunner({
     store,
     session: () => ({ activation: 1, transport: {} }),
@@ -176,10 +227,14 @@ const harness = async ({ online = true } = {}) => {
     create: (_transport, body) => pending('create', body),
     update: (_transport, body) => pending('update', body),
     get: (_transport, target) => pending('get', target),
-    pathOf: (_transport, id) => pending('path', id),
+    deleteFile: (_transport, target) => pending('deleteFile', target),
+    settleRowRequest: (row, changed) => handoff.settleRowRequest(row, changed),
+    settleFileRequest: (file, changed) => handoff.settleFileRequest(file, changed),
+    onNoteLanded: (rowId, requestId, landed) => handoff.applyLandedNote(rowId, requestId, landed),
     cache: (saved) => {
       cached.push({ entity: saved, rowsAtCache: store.rows().length });
     },
+    patchCacheFromReceipt: () => {},
     refresh: () => {},
     setTimer: (run, ms) => {
       const timer = { run, ms, cancelled: false };
@@ -190,6 +245,7 @@ const harness = async ({ online = true } = {}) => {
         timer.cancelled = true;
       };
     },
+    uuid: nextUuid,
   });
 
   const settle = () =>
@@ -321,7 +377,7 @@ describe('the runner', () => {
     }
   });
 
-  it('looks up a create’s clash at its parent’s path, and adopts its own lost reply', async () => {
+  it('resolves a lost create reply via 409 request_settled without content lookup', async () => {
     const h = await harness();
 
     await insert(
@@ -335,53 +391,28 @@ describe('the runner', () => {
     );
     h.runner.kick();
     await h.settle();
-    h.answerNext(fail({ kind: 'http', status: 409, code: 'slug_conflict', message: 'taken' }));
-    await h.settle();
+    const firstRequestId = h.requests[0].body.requestId;
 
-    assert.equal(h.requests[1].kind, 'path');
-    assert.equal(h.requests[1].body, 1);
-    h.answerNext({ ok: true, value: '/work' });
-    await h.settle();
-
-    assert.deepEqual(h.requests[2].body, { path: '/work/field-notes' });
-    h.answerNext(ok(entity({ title: 'Field notes' })));
-    await h.settle();
-
-    assert.equal(h.store.rows().length, 0, 'no duplicate: it was ours');
-  });
-
-  it('adopts its own lost reply when the row stored no kind', async () => {
-    // The request went as a note, so recovery compares against a note, not the stored null.
-    const h = await harness();
-
-    await insert(
-      h.store,
-      createRow({
-        status: 'pending',
-        kind: null,
-        title: 'Field notes',
-        slug: 'field-notes',
-        destination: { type: 'area', id: 1 },
+    assert.equal(typeof firstRequestId, 'string');
+    h.answerNext(
+      fail({
+        kind: 'http',
+        status: 409,
+        code: 'request_settled',
+        message: 'Already settled.',
+        details: {
+          state: 'landed',
+          receipt: { id: 42, slug: 'field-notes', revision: 1, attachments: [] },
+        },
       }),
     );
-    h.runner.kick();
-    await h.settle();
-    h.answerNext(fail({ kind: 'http', status: 409, code: 'slug_conflict', message: 'taken' }));
-    await h.settle();
-    h.answerNext({ ok: true, value: '/work' });
-    await h.settle();
-    h.answerNext(ok(entity({ title: 'Field notes' })));
     await h.settle();
 
-    assert.equal(h.store.rows().length, 0, 'no duplicate: it was ours');
-    assert.equal(
-      h.requests.filter((request) => request.kind === 'create').length,
-      1,
-      'no second create',
-    );
+    assert.equal(h.store.rows().length, 0, 'no duplicate: request ID settled as landed');
+    assert.equal(h.requests.length, 1, 'no extra path/get lookup requests');
   });
 
-  it('takes the next slug when a file holds the address, whatever kind the row stored', async () => {
+  it('closes the old request ID and takes the next slug on 409 slug_conflict', async () => {
     for (const kind of ['note', null]) {
       const h = await harness();
 
@@ -392,31 +423,28 @@ describe('the runner', () => {
           kind,
           title: 'report.pdf',
           slug: 'report.pdf',
+          baseSlug: 'report.pdf',
           destination: { type: 'area', id: 1 },
         }),
       );
       h.runner.kick();
       await h.settle();
+      const firstId = h.requests[0].body.requestId;
+
       h.answerNext(fail({ kind: 'http', status: 409, code: 'slug_conflict', message: 'taken' }));
       await h.settle();
-      h.answerNext({ ok: true, value: '/work' });
-      await h.settle();
-      h.answerNext(
-        ok(
-          entity({
-            kind: 'file',
-            title: 'report.pdf',
-            slug: 'report.pdf',
-            file: { fileName: 'report.pdf', mediaType: 'application/pdf', sizeBytes: 3 },
-          }),
-        ),
-      );
+
+      assert.equal(h.requests[1].kind, 'settle', String(kind));
+      assert.equal(h.requests[1].body.requestId, firstId, String(kind));
+      assert.equal(h.requests[1].body.close, true, String(kind));
+      h.answerNext({ ok: true, value: { state: 'closed' } });
       await h.settle();
 
       const retry = h.requests.at(-1);
       assert.equal(retry.kind, 'create', String(kind));
       assert.equal(retry.body.slug, 'report.pdf-2', String(kind));
       assert.equal(retry.body.kind, 'note', String(kind));
+      assert.notEqual(retry.body.requestId, firstId, 'fresh request ID after close');
       assert.equal(h.store.rows().length, 1, `the draft is kept (${String(kind)})`);
     }
   });

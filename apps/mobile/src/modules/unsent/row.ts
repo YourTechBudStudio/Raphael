@@ -3,7 +3,7 @@
  *
  * A row is either a `create` (a draft until Save) or an `edit` of a node the server already holds.
  * `version` counts local writes and `sentVersion` is the highest the server has confirmed, so a row is
- * clean only when the two are equal.
+ * clean only when the two are equal. Edit rows stay text-only; files live in `unsent_files`.
  */
 
 import { createEmptyDocument } from '@raphael/content';
@@ -24,6 +24,8 @@ import type { ContainerRef } from '../../infrastructure/api/contracts';
 export type Destination = { readonly root: true } | ContainerRef;
 
 export type UnsentStatus = 'draft' | 'pending' | 'refused' | 'conflict';
+
+export type CancelIntent = 'edit' | 'discard';
 
 export interface UnsentContent {
   readonly title: string;
@@ -52,11 +54,39 @@ export interface UnsentRow extends UnsentContent {
   readonly version: number;
   readonly sentVersion: number;
   readonly updatedAt: number;
+  /** Frozen request ID currently in flight or awaiting settle. */
+  readonly requestId: string | null;
+  /** Text version frozen into `requestId`. */
+  readonly requestVersion: number | null;
+  /** Create only: ordered `unsent_files.id` list frozen into `requestId`. */
+  readonly requestFiles: readonly string[] | null;
+  /** Whether `requestId` may have reached the server. */
+  readonly requestSent: boolean;
+  /** Written before closing `requestId`; once set, that ID is never sent again. */
+  readonly closing: boolean;
+  /** Set while handed off to the native background uploader. */
+  readonly jobId: string | null;
+  /** Immutable serialized `FrozenJob` for re-enqueueing after a crash. */
+  readonly jobSpec: string | null;
+  /** Stopped after `MAX_ATTEMPTS`, waiting for Retry. */
+  readonly failed: boolean;
+  /** Set while stopping a save (`edit` returns to draft, `discard` drops it). */
+  readonly cancel: CancelIntent | null;
+  /** Initial slug derived at Save, for `-2`, `-3` suffixing on `slug_conflict`. */
+  readonly baseSlug: string | null;
 }
 
-/** What Unfinished lists: drafts, refusals, conflicts, and anything a retry is waiting on. */
-export const isUnfinished = (row: UnsentRow): boolean =>
-  row.status !== 'pending' || row.error !== null;
+/**
+ * What Unfinished lists: drafts, refusals, conflicts, stopped/handed-off rows, drafts whose files
+ * are not all sent, and anything a retry is waiting on. Rows being discarded are hidden at once.
+ */
+export const isUnfinished = (row: UnsentRow, hasPendingFiles = false): boolean =>
+  row.cancel !== 'discard' &&
+  (row.status !== 'pending' ||
+    row.error !== null ||
+    row.failed ||
+    row.jobId !== null ||
+    (row.op === 'create' && hasPendingFiles));
 
 export const parentIdOf = (destination: Destination | null): number | null =>
   destination === null || 'root' in destination ? null : destination.id;
@@ -103,10 +133,8 @@ export const outboxWrites = (node: {
 
 /**
  * Whether the server's entity holds exactly this writing, normalized the way the server normalizes
- * it. This is how a lost reply is told from someone else's change.
- *
- * The entity must also be the kind of thing the row writes: a file named `report.pdf` holds an empty
- * body under that title and slug, and must never be taken for an empty note saved there.
+ * it. Used for `409 revision_conflict` (when the server's text already equals ours) and `writeEdit`
+ * no-op checks.
  */
 export const sameContent = (
   row: UnsentContent & Pick<UnsentRow, 'op' | 'destination' | 'nodeType'>,
@@ -133,8 +161,9 @@ export const titleFor = (row: UnsentContent): string | null => {
 
 const EMPTY_BODY = JSON.stringify(createEmptyDocument());
 
-/** Anything a person wrote, which an empty draft does not have. */
-export const hasWriting = (row: UnsentContent): boolean =>
+/** Anything a person wrote or attached, which an empty draft does not have. */
+export const hasWriting = (row: UnsentContent, fileCount = 0): boolean =>
+  fileCount > 0 ||
   row.title.trim() !== '' ||
   row.description !== '' ||
   row.tags.length > 0 ||

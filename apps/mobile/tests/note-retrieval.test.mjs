@@ -31,11 +31,14 @@ import { create as createNode } from '@raphael/client/nodes';
 import { InfiniteQueryObserver, QueryClient } from '@tanstack/react-query';
 import { Effect, Exit, Scope } from 'effect';
 
-import { notePagesOptions, truncateToFirstPage } from '../src/modules/resources/client/options.ts';
+import {
+  resourcePagesOptions,
+  truncateToFirstPage,
+} from '../src/modules/resources/client/options.ts';
 import {
   containerDescriptor,
   feedDescriptor,
-  noteListKey,
+  resourceListKey,
 } from '../src/modules/resources/client/requests.ts';
 
 const KEY = `test-${'r'.repeat(40)}`;
@@ -153,7 +156,7 @@ describe('notes on a real server, read back by the real queries', () => {
       const third = await makeNote(transport, kitchen.id, 'Taps', 'measure the gap');
 
       const client = freshClient();
-      const handle = drive(client, notePagesOptions(1, transport, feedDescriptor, true));
+      const handle = drive(client, resourcePagesOptions(1, transport, feedDescriptor, true));
       await settle(handle);
 
       // Recursive from the root, so a note in either area is here. Newest first, with the id
@@ -169,24 +172,29 @@ describe('notes on a real server, read back by the real queries', () => {
       const note = await makeNote(transport, area.id, 'Tiles', 'the grey ones');
 
       const client = freshClient();
-      const handle = drive(client, notePagesOptions(1, transport, feedDescriptor, true));
+      const handle = drive(client, resourcePagesOptions(1, transport, feedDescriptor, true));
       await settle(handle);
 
       const [card] = handle.result().data.pages[0].items;
       assert.deepEqual(card, {
+        kind: 'note',
         id: note.id,
-        title: 'Tiles',
-        description: '',
-        excerpt: 'the grey ones',
-        tags: [],
-        slug: note.slug,
-        revision: note.revision,
-        parentId: area.id,
-        archived: false,
+        note: {
+          id: note.id,
+          title: 'Tiles',
+          description: '',
+          excerpt: 'the grey ones',
+          tags: [],
+          slug: note.slug,
+          revision: note.revision,
+          parentId: area.id,
+          archived: false,
+          attachmentCount: 0,
+        },
       });
       // A summary carries only a bounded excerpt, never a full body or timestamp.
-      assert.equal('body' in card, false);
-      assert.equal('updatedAt' in card, false);
+      assert.equal('body' in card.note, false);
+      assert.equal('updatedAt' in card.note, false);
       handle.stop();
     });
   });
@@ -201,7 +209,7 @@ describe('notes on a real server, read back by the real queries', () => {
       const client = freshClient();
       const here = drive(
         client,
-        notePagesOptions(
+        resourcePagesOptions(
           1,
           transport,
           (skip) => containerDescriptor(kitchen.id, skip, false),
@@ -233,7 +241,7 @@ describe('notes on a real server, read back by the real queries', () => {
       const client = freshClient();
       const handle = drive(
         client,
-        notePagesOptions(
+        resourcePagesOptions(
           1,
           transport,
           (skip) => containerDescriptor(kitchen.id, skip, false),
@@ -258,7 +266,7 @@ describe('notes on a real server, read back by the real queries', () => {
       // A page size of two, so paging is exercised without creating a hundred notes.
       const twoAtATime = (skip) => ({ ...containerDescriptor(area.id, skip, false), limit: 2 });
       const client = freshClient();
-      const handle = drive(client, notePagesOptions(1, transport, twoAtATime, true));
+      const handle = drive(client, resourcePagesOptions(1, transport, twoAtATime, true));
       await settle(handle);
 
       assert.equal(handle.result().data.pages.length, 1);
@@ -277,7 +285,7 @@ describe('notes on a real server, read back by the real queries', () => {
       // Every note is here exactly once: the offsets walked forward and never re-read a row.
       assert.deepEqual([...new Set(idsOf(handle))].length, 5);
 
-      truncateToFirstPage(client, noteListKey(1, twoAtATime(0)));
+      truncateToFirstPage(client, resourceListKey(1, twoAtATime(0)));
       await handle.observer.refetch();
       await settle(handle);
       assert.equal(handle.result().data.pages.length, 1, 'a refresh is one page, freshly read');

@@ -37,14 +37,23 @@ export const listNodes = (input: unknown): Effect.Effect<ListResponse, NodeError
         if (Either.isLeft(request)) {
           return raise(invalidInputFrom(request.left, input));
         }
-        const { scopes, recursive, filter, orderBy, skip, limit, includeArchived, includePaths } =
-          request.right;
+        const {
+          scopes,
+          recursive,
+          filter,
+          orderBy,
+          skip,
+          limit,
+          includeArchived,
+          includeAttachments,
+          includePaths,
+        } = request.right;
         const ordering = effectiveOrderBy(orderBy);
 
         const page = readTransaction(db, () => {
           const handle = orm(db);
           const resolved = resolveScopes(handle, scopes, OPERATION);
-          const fragments = pageFragments(resolved, recursive, includeArchived);
+          const fragments = pageFragments(resolved, recursive, includeArchived, includeAttachments);
           const filterConditions = predicateConditions(filter);
 
           const rows = handle.all<StoredPageSummary>(sql`

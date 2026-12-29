@@ -1,0 +1,7 @@
+==== exit ====
+4
+==== stdout ====
+==== stderr ====
+That request ID has already been applied; nothing changed now.
+hint: Run "raphael get --id 7" to see its current state.
+code: request_settled (409)

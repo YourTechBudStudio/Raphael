@@ -25,6 +25,9 @@ const { isOnline, noteResult, onBackOnline, useReachability } =
 const { createTransportPort } = await import('../src/modules/connection/client/ports.ts');
 const { OfflineGate } = await import('../src/modules/connection/components/OfflineGate.tsx');
 const { useConnectionStore } = await import('../src/modules/connection/state/connection.ts');
+const { downloadPreviewToFile, downloadToFile } = await import('@raphael/client/files');
+const { setMockDownloadHandler, resetMockFileSystem } =
+  await import('./support/stubs/expo-file-system.mjs');
 
 after(async () => {
   await new Promise((resolve) => {
@@ -93,6 +96,59 @@ describe('reachability', () => {
     });
 
     assert.equal(isOnline(), false);
+  });
+
+  it('never flips online to true when a download fails while offline, and ignores preview results', async () => {
+    resetMockFileSystem();
+    const built = createTransportPort('https://raphael.example', `test-${'k'.repeat(40)}`);
+    assert.equal(built.ok, true);
+
+    // Start offline and listen for any spurious transition to online.
+    noteResult(failure({ kind: 'network' }));
+    assert.equal(isOnline(), false);
+
+    const backOnlineEvents = [];
+    const stop = onBackOnline(() => backOnlineEvents.push(true));
+
+    setMockDownloadHandler(async () => {
+      throw new Error('offline native failure');
+    });
+
+    try {
+      // Full-file download fails while offline (follow-up get also hits stubbed fetch -> network).
+      const result = await downloadToFile(
+        built.transport,
+        { id: 42 },
+        'file:///mock-cache/raphael-open/id-1/.download.tmp',
+      );
+      assert.equal(result.ok, false);
+      assert.equal(isOnline(), false);
+      assert.deepEqual(
+        backOnlineEvents,
+        [],
+        'failing download while offline must never flip online',
+      );
+
+      // Preview download failure and success must never affect reachability either.
+      await downloadPreviewToFile(
+        built.transport,
+        { id: 42 },
+        'file:///mock-cache/raphael-previews/42.tmp',
+      );
+      assert.equal(isOnline(), false);
+
+      setMockDownloadHandler(async (_url, dest) => dest);
+      await downloadPreviewToFile(
+        built.transport,
+        { id: 42 },
+        'file:///mock-cache/raphael-previews/42.tmp',
+      );
+      assert.equal(isOnline(), false);
+      assert.deepEqual(backOnlineEvents, []);
+    } finally {
+      stop();
+      resetMockFileSystem();
+    }
   });
 });
 

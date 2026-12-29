@@ -130,6 +130,10 @@ const TYPICAL_DETAILS: Readonly<Record<ApiErrorCode, ApiErrorDetails | undefined
   method_not_allowed: undefined,
   slug_conflict: { field: 'slug', reason: 'sibling', blocking: { id: 9, type: 'area' } },
   revision_conflict: { currentRevision: 4 },
+  request_settled: {
+    state: 'landed',
+    receipt: { id: 7, slug: 'work', revision: 2, attachments: [] },
+  },
   node_archived: { field: 'target', reason: 'direct', blocking: { id: 7, type: 'project' } },
   payload_too_large: { limit: 1_048_576 },
   unsupported_media_type: { reason: 'unsupported_media_type' },
@@ -138,6 +142,7 @@ const TYPICAL_DETAILS: Readonly<Record<ApiErrorCode, ApiErrorDetails | undefined
   storage_busy: undefined,
   upload_unavailable: { field: 'attach', index: 0 },
   file_missing: undefined,
+  preview_unavailable: undefined,
   file_storage_unavailable: undefined,
   internal_error: undefined,
 };

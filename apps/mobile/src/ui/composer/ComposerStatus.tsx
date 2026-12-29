@@ -21,6 +21,8 @@ export function ComposerStatus({ children, tone = 'quiet', testID }: ComposerSta
     <Text
       accessibilityLiveRegion="polite"
       className={`font-body text-[14px] ${tone === 'alert' ? 'text-danger' : 'text-ink-soft'}`}
+      // Two lines have to fit the header beside the close control.
+      maxFontSizeMultiplier={1.4}
       numberOfLines={2}
       testID={testID}
     >

@@ -24,7 +24,8 @@ export const ARCHIVE_LABEL = 'Archive';
 /** Search's pill. */
 export const ARCHIVED_LABEL = 'Archived';
 export const INCLUDE_ARCHIVED_LABEL = 'Include archived';
-export const INCLUDE_ARCHIVED_HINT = 'Adds archived areas, projects and notes to the results';
+export const INCLUDE_ARCHIVED_HINT =
+  'Adds archived areas, projects, notes and files to the results';
 
 /** The Details chip's hint while the entity is archived: it still opens, and changes nothing. */
 export const READ_ONLY_DETAILS_HINT = 'Shows the tags and ID. Nothing can change while archived';
@@ -186,6 +187,10 @@ export const statusSentence = (
 
   return foreign === null ? 'Archived · read only' : `Archived by ${foreign.owner} · read only`;
 };
+
+/** What several notes and files are called when one action takes them all. */
+export const itemCount = (count: number): string =>
+  `${String(count)} item${count === 1 ? '' : 's'}`;
 
 /**
  * One sentence for a plain action that failed - favorite, archive, restore, move - said in the

@@ -52,12 +52,31 @@ const MAX_TIMEOUT_MS = 120_000;
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
+export interface FileDownloadRequest {
+  readonly url: string;
+  /** Includes Authorization. The key is never passed separately. */
+  readonly headers: Readonly<Record<string, string>>;
+  readonly destinationUri: string;
+  readonly signal: AbortSignal;
+}
+
+/** Resolves once the body is on disk at `destinationUri`. Rejects on any failure. */
+export type FileDownloadSender = (request: FileDownloadRequest) => Promise<void>;
+
+/** A request for a sender that is not JavaScript. Never carries Authorization, so it is safe to store. */
+export interface PreparedRequest {
+  readonly url: string;
+  readonly method: 'POST';
+  readonly headers: Readonly<Record<string, string>>;
+}
+
 export interface TransportOptions {
   /** Absolute URL of the server, optionally carrying a base path. */
   readonly endpoint: string;
   /** The full-access API key. Captured in a closure and never exposed again. */
   readonly apiKey: string;
   readonly fetch: FetchLike;
+  readonly fileDownload?: FileDownloadSender;
   readonly timeoutMs?: number;
 }
 
@@ -75,6 +94,8 @@ export interface Transport {
   readonly upload: <A>(call: UploadCall<A>) => Promise<ClientResult<A>>;
   /** Internal: ask for a file and receive its bytes as a stream. Effect `read`. */
   readonly download: (call: DownloadCall) => Promise<ClientResult<DownloadAnswer>>;
+  /** Internal: download a file straight to a disk path via the injected platform sender. */
+  readonly downloadToFile: (call: FileDownloadCall) => Promise<ClientResult<void>>;
 }
 
 export interface OperationCall<A> {
@@ -109,11 +130,19 @@ export interface UploadCall<A> {
   readonly signal?: AbortSignal;
 }
 
-/** A request for a file's bytes. Its deadline covers the wait for headers, then each read. */
+/** A request for a file's bytes over GET. Its deadline covers the wait for headers, then each read. */
 export interface DownloadCall {
   readonly route: RouteDescriptor;
-  /** JSON, already decoded by the capability. */
-  readonly body: unknown;
+  /** Encoded query string without leading `?` (e.g. `id=42` or `path=%2Fwork%2Fa.pdf`). */
+  readonly query: string;
+  readonly signal?: AbortSignal;
+}
+
+/** A request to download a file directly to a disk URI through `TransportOptions.fileDownload`. */
+export interface FileDownloadCall {
+  readonly route: RouteDescriptor;
+  readonly query: string;
+  readonly destinationUri: string;
   readonly signal?: AbortSignal;
 }
 
@@ -142,6 +171,7 @@ export const createTransport = (options: TransportOptions): Transport | Transpor
   const endpointInput = options.endpoint;
   const apiKey = options.apiKey;
   const fetchImpl = options.fetch;
+  const fileDownloadImpl = options.fileDownload;
   const timeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   const endpoint = parseEndpoint(endpointInput);
@@ -171,6 +201,8 @@ export const createTransport = (options: TransportOptions): Transport | Transpor
       upload(fetchImpl, endpoint, authorization, timeout, call),
     download: (call: DownloadCall): Promise<ClientResult<DownloadAnswer>> =>
       download(fetchImpl, endpoint, authorization, timeout, call),
+    downloadToFile: (call: FileDownloadCall): Promise<ClientResult<void>> =>
+      downloadToFileThrough(fileDownloadImpl, endpoint, authorization, call),
   };
 };
 
@@ -351,9 +383,14 @@ const systemErrorOf = (error: unknown): string | undefined => {
 };
 
 /** The shape of an answer that could not be read, for diagnosis: never its content. */
-const answerShape = (response: Response, text: string, parsed: boolean): string => {
-  const type = response.headers.get('content-type') ?? 'no content type';
-  return `status ${response.status}, ${type.split(';')[0]}, ${new TextEncoder().encode(text).length} bytes, ${parsed ? 'JSON this request does not expect' : 'not JSON'}`;
+const answerShape = (
+  status: number,
+  contentType: string | null | undefined,
+  text: string,
+  parsed: boolean,
+): string => {
+  const type = contentType ?? 'no content type';
+  return `status ${status}, ${type.split(';')[0]}, ${new TextEncoder().encode(text).length} bytes, ${parsed ? 'JSON this request does not expect' : 'not JSON'}`;
 };
 
 /** The origin of a redirect's target, when it names an HTTP or HTTPS one. */
@@ -670,8 +707,8 @@ const noJsonSuccess: Decoder<never> = () => {
 };
 
 /**
- * Ask for a file. A `200` comes back unread, as a `DownloadAnswer`; anything else is read as the JSON
- * error it should be, exactly as `dispatch` reads it.
+ * Ask for a file over GET. A `200` comes back unread, as a `DownloadAnswer`; anything else is read
+ * as the JSON error it should be, exactly as `dispatch` reads it.
  */
 const download = async (
   fetchImpl: FetchLike,
@@ -681,31 +718,18 @@ const download = async (
   call: DownloadCall,
 ): Promise<ClientResult<DownloadAnswer>> => {
   const effect: OperationEffect = 'read';
-  let payload: string;
-  try {
-    payload = JSON.stringify(call.body);
-  } catch {
-    return fail({
-      kind: 'invalid_request',
-      effect,
-      delivery: 'not_sent',
-      message: 'The request could not be serialized.',
-    });
-  }
   if (call.signal?.aborted === true) return cancelledBeforeSending(effect);
 
   const exchange = openExchange(effect, call.signal);
   exchange.arm(timeoutMs);
-  const url = routeUrl(endpoint, call.route.path);
+  const url = `${routeUrl(endpoint, call.route.path)}?${call.query}`;
   let response: Response;
   try {
     response = await fetchImpl(url, {
       method: call.route.method,
       headers: {
         [AUTHORIZATION_HEADER]: authorization,
-        'content-type': 'application/json',
       },
-      body: payload,
       redirect: 'manual',
       credentials: 'omit',
       signal: exchange.signal,
@@ -733,6 +757,60 @@ const download = async (
   // From here the deadline runs only while a read is pending.
   exchange.disarm();
   return succeed(answerOf(exchange, response, timeoutMs));
+};
+
+const downloadToFileThrough = async (
+  sender: FileDownloadSender | undefined,
+  endpoint: Endpoint,
+  authorization: string,
+  call: FileDownloadCall,
+): Promise<ClientResult<void>> => {
+  const effect: OperationEffect = 'read';
+  if (sender === undefined) {
+    return fail({
+      kind: 'invalid_request',
+      effect,
+      delivery: 'not_sent',
+      message: 'This client is not configured to download files directly to disk.',
+    });
+  }
+  if (call.signal?.aborted === true) return cancelledBeforeSending(effect);
+  const callerAborted = (): boolean => call.signal?.aborted ?? false;
+  const signal = call.signal ?? new AbortController().signal;
+  const url = `${routeUrl(endpoint, call.route.path)}?${call.query}`;
+  try {
+    await sender({
+      url,
+      headers: { [AUTHORIZATION_HEADER]: authorization },
+      destinationUri: call.destinationUri,
+      signal,
+    });
+  } catch {
+    if (callerAborted()) {
+      return fail({
+        kind: 'cancelled',
+        effect,
+        delivery: 'unknown',
+        message: 'The download was cancelled.',
+      });
+    }
+    return fail({
+      kind: 'bad_response',
+      effect,
+      delivery: 'unknown',
+      message: 'The file could not be downloaded. Try again.',
+      diagnostic: 'native file download failed',
+    });
+  }
+  if (callerAborted()) {
+    return fail({
+      kind: 'cancelled',
+      effect,
+      delivery: 'unknown',
+      message: 'The download was cancelled.',
+    });
+  }
+  return succeed(undefined);
 };
 
 const bodyFailure = (
@@ -859,17 +937,50 @@ const parseJson = (text: string): { readonly value: unknown } | undefined => {
   }
 };
 
-const readResponse = <A>(
-  response: Response,
-  text: string,
+/** Validates an endpoint string for a prepared request, or returns a local `invalid_request`. */
+export const parsePreparedEndpoint = (endpoint: string): ClientResult<Endpoint> => {
+  const parsed = parseEndpoint(endpoint);
+  if (isEndpointRejection(parsed)) {
+    return fail({
+      kind: 'invalid_request',
+      effect: 'write',
+      delivery: 'not_sent',
+      message: parsed.message,
+    });
+  }
+  return succeed(parsed);
+};
+
+/** Builds a credential-free JSON POST request for the native background uploader. */
+export const preparedJsonPost = (
+  endpoint: Endpoint,
+  path: string,
+  payload: unknown,
+): ClientResult<PreparedRequest & { readonly body: string }> =>
+  succeed({
+    url: routeUrl(endpoint, path),
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+/**
+ * Shared response decoding and classification path used by `invoke` (via `readResponse`) and by
+ * `readCreateAnswer` for raw answers journaled by the native background uploader.
+ */
+export const classifyResponse = <A>(
+  raw: { readonly status: number; readonly body: string; readonly contentType?: string | null },
   call: Pick<OperationCall<A>, 'effect' | 'decode' | 'successStatus'>,
 ): ClientResult<A> => {
-  const { status } = response;
+  const { status, body: text, contentType } = raw;
   const parsed = parseJson(text);
   const unreadable = (message: string): ClientResult<A> =>
     fail({
       ...badResponse(call.effect, message, status),
-      diagnostic: answerShape(response, text, parsed !== undefined),
+      diagnostic: answerShape(status, contentType, text, parsed !== undefined),
     });
 
   if (status === call.successStatus) {
@@ -892,7 +1003,7 @@ const readResponse = <A>(
       delivery: 'answered',
       status,
       message: `The server answered ${status}.`,
-      diagnostic: answerShape(response, text, parsed !== undefined),
+      diagnostic: answerShape(status, contentType, text, parsed !== undefined),
     });
   }
   const { code, message, details } = envelope.right.error;
@@ -906,3 +1017,13 @@ const readResponse = <A>(
     ...(details === undefined ? {} : { details }),
   });
 };
+
+const readResponse = <A>(
+  response: Response,
+  text: string,
+  call: Pick<OperationCall<A>, 'effect' | 'decode' | 'successStatus'>,
+): ClientResult<A> =>
+  classifyResponse(
+    { status: response.status, body: text, contentType: response.headers.get('content-type') },
+    call,
+  );

@@ -39,7 +39,7 @@ export interface SetupScreenProps {
   /** Whether the server being replaced answers right now. Only meaningful alongside `replacing`. */
   currentReachable?: boolean | undefined;
   /**
-   * Writing on this phone that never reached the server being replaced. It cannot follow to another
+   * Writing, files and removals the server being replaced has not confirmed. It cannot follow to another
    * server, so switching discards it: said above the button, and confirmed once the new server has
    * answered.
    */
@@ -152,8 +152,9 @@ export function SetupScreen({
         return;
       }
 
-      // Asked once, and only now that there is a working server to switch to.
-      if (replacing !== undefined) {
+      // Asked once, and only when switching to a different server. Rotating the key on the same
+      // address keeps unsent drafts, edits, and running jobs intact.
+      if (replacing !== undefined && outcome.server.base !== replacing.base) {
         const count = unsentNow.current;
 
         if (count > 0) {
@@ -395,7 +396,7 @@ export function SetupScreen({
               className={`text-center font-body text-[15px] leading-[22px] text-ink-soft ${NOTE}`}
             >
               Switching discards{' '}
-              <Text className="font-body-semibold text-ink">{unfinishedNotes(unsent)}</Text> on this
+              <Text className="font-body-semibold text-ink">{unsentChanges(unsent)}</Text> on this
               phone.
             </Text>
           )}
@@ -404,7 +405,7 @@ export function SetupScreen({
               accessibilityLiveRegion="assertive"
               className={`font-body text-[14px] leading-[20px] text-danger ${NOTE}`}
             >
-              {`Raphael could not remove the unfinished notes from this phone, so it did not switch. You are still connected to ${replacing?.origin ?? 'your server'}.`}
+              {`Raphael could not remove the unsent changes from this phone, so it did not switch. You are still connected to ${replacing?.origin ?? 'your server'}.`}
             </Text>
           ) : null}
           {notSaved === null ? null : (
@@ -432,12 +433,12 @@ export function SetupScreen({
   );
 }
 
-const unfinishedNotes = (count: number): string =>
-  `${String(count)} unfinished ${count === 1 ? 'note' : 'notes'}`;
+const unsentChanges = (count: number): string =>
+  `${String(count)} unsent ${count === 1 ? 'change' : 'changes'}`;
 
 const discardPrompt = (count: number, origin: string) => ({
-  title: `Discard ${unfinishedNotes(count)}?`,
-  message: `${count === 1 ? 'It' : 'They'} never reached ${origin}, and ${count === 1 ? 'it' : 'they'} can’t move to the new server. Switching removes ${count === 1 ? 'it' : 'them'} from this phone.`,
+  title: `Discard ${unsentChanges(count)}?`,
+  message: `${count === 1 ? 'It isn’t' : 'They aren’t'} confirmed on ${origin}, and can’t move to the new server. Switching removes ${count === 1 ? 'it' : 'them'} from this phone.`,
   keepLabel: 'Cancel',
   discardLabel: 'Discard & switch',
 });

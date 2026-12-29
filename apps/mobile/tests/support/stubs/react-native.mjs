@@ -11,7 +11,7 @@
  * real screen reader does with the same props is device evidence and is not claimed here.
  */
 
-import { createElement } from 'react';
+import { createElement, useEffect, useRef } from 'react';
 
 const ROLES = {
   header: 'heading',
@@ -36,10 +36,10 @@ const NATIVE_ONLY = new Set([
   'onAccessibilityAction',
   'onHoverIn',
   'onHoverOut',
-  'onLongPress',
   'onPressIn',
   'onPressOut',
   'onLayout',
+  'onContentSizeChange',
   'hitSlop',
   'numberOfLines',
   'pointerEvents',
@@ -89,6 +89,7 @@ export const toDomProps = ({ style: _style, ...props }) => {
       }
       case 'accessibilityState':
         if (value.disabled === true) dom['aria-disabled'] = 'true';
+        if (value.checked !== undefined) dom['aria-checked'] = String(value.checked);
         if (value.selected !== undefined) dom['aria-selected'] = String(value.selected);
         if (value.expanded !== undefined) dom['aria-expanded'] = String(value.expanded);
         // Both states are carried, not only the true one: "this control is not busy" is a claim a
@@ -114,7 +115,27 @@ const passThrough = (tag, marker) =>
     return createElement(tag, { [marker]: true, ...toDomProps(rest) }, children);
   };
 
-export const View = passThrough('div', 'data-view');
+/** Everything is on screen: there is no layout here to measure. */
+const measurable = (node) => {
+  if (node !== null) node.measureInWindow ??= (answer) => answer(0, 0, 100, 100);
+};
+
+/** `style` is dropped, so how faint a view is drawn is surfaced as `data-opacity`. */
+export const View = ({ children, ref, collapsable: _collapsable, ...rest }) =>
+  createElement(
+    'div',
+    {
+      'data-view': true,
+      'data-opacity': StyleSheet.flatten(rest.style)?.opacity,
+      ...toDomProps(rest),
+      ref: (node) => {
+        measurable(node);
+        if (typeof ref === 'function') ref(node);
+        else if (ref !== undefined && ref !== null) ref.current = node;
+      },
+    },
+    children,
+  );
 export const Text = passThrough('span', 'data-text');
 /**
  * A scroll view that renders its refresh control, so a test can pull to refresh (`pullToRefresh`).
@@ -198,14 +219,43 @@ export const pullToRefresh = (container) => {
 };
 export const Image = passThrough('span', 'data-image');
 
-/** Renders inline rather than into a portal; `visible={false}` renders nothing, as it must. */
-export const Modal = ({ children, visible = true, ...rest }) =>
-  visible ? createElement('div', { 'data-modal': true, ...toDomProps(rest) }, children) : null;
+/**
+ * Renders inline rather than into a portal; `visible={false}` renders nothing, as it must. Its
+ * dismissal is reported after it has gone, the way iOS does.
+ */
+export const Modal = ({ children, visible = true, onDismiss, ...rest }) => {
+  const shown = useRef(visible);
+  const dismissed = useRef(onDismiss);
+  dismissed.current = onDismiss;
 
-export const Pressable = ({ children, onPress, disabled, ...rest }) =>
+  useEffect(() => {
+    if (shown.current && !visible) dismissed.current?.();
+    shown.current = visible;
+  }, [visible]);
+
+  return visible
+    ? createElement('div', { 'data-modal': true, ...toDomProps(rest) }, children)
+    : null;
+};
+
+/** A long press is the DOM's `contextmenu`; an accessibility action is `runAccessibilityAction`. */
+export const Pressable = ({
+  children,
+  onPress,
+  onLongPress,
+  disabled,
+  accessibilityActions,
+  onAccessibilityAction,
+  ...rest
+}) =>
   createElement(
     'button',
     {
+      onContextMenu: disabled === true ? undefined : onLongPress,
+      'data-actions': accessibilityActions?.map((it) => it.name).join(' '),
+      ref: (node) => {
+        if (node !== null) node.runAccessibilityAction = onAccessibilityAction;
+      },
       'data-pressable': true,
       disabled: disabled === true,
       onClick: disabled === true ? undefined : onPress,
@@ -352,4 +402,10 @@ export const Easing = {
 export const StyleSheet = {
   create: (styles) => styles,
   flatten: (style) => (Array.isArray(style) ? Object.assign({}, ...style.flat()) : style),
+};
+
+export const Share = {
+  sharedAction: 'sharedAction',
+  dismissedAction: 'dismissedAction',
+  share: async () => ({ action: 'sharedAction' }),
 };

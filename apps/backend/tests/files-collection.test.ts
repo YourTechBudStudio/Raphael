@@ -24,6 +24,7 @@ import {
   type DeferredRow,
 } from '../src/modules/nodes/collection.ts';
 import type { NodeError } from '../src/modules/nodes/errors.ts';
+import { previewStorageKey } from '../src/modules/nodes/file-store.ts';
 import { archiveNode, createNode } from '../src/modules/nodes/index.ts';
 import {
   clockAt,
@@ -143,7 +144,12 @@ describe('one pass', () => {
         await pass(connection, storage.service, clockAt(T0 + 1_000 + DAY)),
       );
       assert.deepEqual(report, { marked: 2, removed: 2, deferred: 0 });
-      assert.deepEqual(storage.removed, [oldKey, edgeKey]);
+      assert.deepEqual(storage.removed, [
+        oldKey,
+        previewStorageKey(oldKey),
+        edgeKey,
+        previewStorageKey(edgeKey),
+      ]);
       assert.deepEqual(
         fileRows(connection).map((row) => [row.id, row.markedAt]),
         [[young, null]],
@@ -177,7 +183,7 @@ describe('one pass', () => {
       ) as [number, number, number];
       const [firstKey, failing, thirdKey] = [first, second, third].map((id) =>
         keyOf(connection, id),
-      );
+      ) as [string, string, string];
       const storage = recordingStorage((key) => key === failing);
       const deferred: DeferredRow[] = [];
 
@@ -188,9 +194,11 @@ describe('one pass', () => {
       assert.deepEqual(deferred, [{ id: second, stage: 'object' }]);
       assert.deepEqual(storage.events, [
         `removed:${firstKey}`,
+        `removed:${previewStorageKey(firstKey)}`,
         `remove-failed:${failing}`,
         `deferred:${second}:object`,
         `removed:${thirdKey}`,
+        `removed:${previewStorageKey(thirdKey)}`,
       ]);
       // The deferred row stays marked; the next pass, with the store healthy, collects it.
       assert.deepEqual(

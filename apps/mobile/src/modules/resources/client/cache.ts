@@ -10,7 +10,7 @@
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 
 import { activationOf } from '../../../infrastructure/query/keys.ts';
-import { NOTES_SEGMENT, type NotePage } from './requests.ts';
+import { RESOURCES_SEGMENT, type ResourceItem, type ResourcePage } from './requests.ts';
 
 /** The cache segment session-only media lives under. Server notes have their own. */
 export const MEDIA_SEGMENT = 'session-media';
@@ -22,7 +22,7 @@ const inScope = (client: QueryClient, activation: number, segment: string): Prom
   });
 
 /**
- * Every view of the server's notes is out of date.
+ * Every list of notes and files is out of date.
  *
  * Both traversals are covered, whether or not their screens are mounted: a note created into a
  * project nobody is looking at still belongs in that project's list the next time it is opened. One
@@ -30,7 +30,7 @@ const inScope = (client: QueryClient, activation: number, segment: string): Prom
  * and a write that is an edit will carry its own answer.
  */
 export function invalidateResources(client: QueryClient, activation: number): Promise<void> {
-  return inScope(client, activation, NOTES_SEGMENT);
+  return inScope(client, activation, RESOURCES_SEGMENT);
 }
 
 /** A recording makes this session's media stale, for the connection it was captured under. */
@@ -38,24 +38,47 @@ export function invalidateSessionMedia(client: QueryClient, activation: number):
   return inScope(client, activation, MEDIA_SEGMENT);
 }
 
+/** What the pages read so far say is directly in one place. An incomplete answer, for want of another. */
+export const knownItemsIn = (
+  client: QueryClient,
+  activation: number,
+  parentId: number,
+): readonly ResourceItem[] => {
+  const found = new Map<number, ResourceItem>();
+
+  for (const [, data] of client.getQueriesData<InfiniteData<ResourcePage>>({
+    predicate: (query) =>
+      activationOf(query.queryKey) === activation && query.queryKey[2] === RESOURCES_SEGMENT,
+  })) {
+    for (const item of data?.pages.flatMap((page) => page.items) ?? []) {
+      const at = item.kind === 'note' ? item.note.parentId : item.file.parentId;
+
+      if (at === parentId) found.set(item.id, item);
+    }
+  }
+
+  return [...found.values()];
+};
+
 /**
- * The tags on every note this activation has read so far, most used first.
+ * The tags on every note and file this activation has read so far, most used first.
  *
  * Read from the cache on purpose: the server has no operation that lists tags, and these are only
- * offered, so missing one costs a few keystrokes. A note in several feeds counts once.
+ * offered, so missing one costs a few keystrokes. One in several feeds counts once.
  */
 export const knownTags = (client: QueryClient, activation: number): readonly string[] => {
   const seen = new Set<number>();
   const uses = new Map<string, number>();
 
-  for (const [, data] of client.getQueriesData<InfiniteData<NotePage>>({
+  for (const [, data] of client.getQueriesData<InfiniteData<ResourcePage>>({
     predicate: (query) =>
-      activationOf(query.queryKey) === activation && query.queryKey[2] === NOTES_SEGMENT,
+      activationOf(query.queryKey) === activation && query.queryKey[2] === RESOURCES_SEGMENT,
   })) {
-    for (const note of data?.pages.flatMap((page) => page.items) ?? []) {
-      if (seen.has(note.id)) continue;
-      seen.add(note.id);
-      for (const tag of note.tags ?? []) uses.set(tag, (uses.get(tag) ?? 0) + 1);
+    for (const item of data?.pages.flatMap((page) => page.items) ?? []) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      for (const tag of (item.kind === 'note' ? item.note : item.file).tags)
+        uses.set(tag, (uses.get(tag) ?? 0) + 1);
     }
   }
 

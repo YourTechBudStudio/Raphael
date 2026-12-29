@@ -16,9 +16,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import '../../global.css';
 import { queryClient, startAppStateBridge } from '../infrastructure/query/query-client';
-import { CreateDock, StorageGate, VoiceCaptureSheet } from '../modules/capture';
+import { CreateDock, RequestHost, StorageGate, VoiceCaptureSheet } from '../modules/capture';
 import { ContainerCreationHost } from '../modules/collections';
 import { ConnectionGate, OfflineGate } from '../modules/connection';
+import { startFiles } from '../modules/files';
 import { startUnsent } from '../modules/unsent';
 import { colors } from '../ui';
 
@@ -52,6 +53,7 @@ export default function RootLayout() {
   // Unsent writing and the runner that sends it live for the whole process, outside every route.
   useEffect(() => {
     void startUnsent();
+    void startFiles();
   }, []);
 
   if (!ready) {
@@ -90,6 +92,7 @@ export default function RootLayout() {
                   <CreateDock />
                   <VoiceCaptureSheet />
                   <ContainerCreationHost />
+                  <RequestHost />
                 </Offline>
               </StorageGate>
             </ConnectionGate>

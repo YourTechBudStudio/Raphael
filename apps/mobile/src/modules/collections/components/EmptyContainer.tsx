@@ -3,8 +3,8 @@ import { EmptyMessage } from '../../../ui';
 
 /** What to do next, naming the controls on the screen. */
 const NEXT_STEP: Record<ContainerType, string> = {
-  area: 'Add an area, a project or a note with the buttons below. It will go in here.',
-  project: 'Tap Note below to write the first one. It will go in here.',
+  area: 'Tap Create to add a note, files, an area or a project. It will go in here.',
+  project: 'Tap Create to write a note or add files. They will go in here.',
 };
 
 /**

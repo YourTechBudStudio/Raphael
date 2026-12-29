@@ -13,11 +13,13 @@ export {
   type DeferredRow,
 } from './collection.ts';
 export { createNode } from './create.ts';
+export { deleteFile } from './delete-file.ts';
 export { addFavorite, listFavorites, removeFavorite } from './favorites.ts';
 export { getNode } from './get.ts';
 export { getNodePath } from './get-path.ts';
 export { listNodes } from './list.ts';
 export { moveNode } from './move.ts';
+export { settleRequest } from './requests.ts';
 export { searchNodes } from './search.ts';
 export { updateNode } from './update.ts';
 export { uploadFile } from './upload.ts';
@@ -31,6 +33,7 @@ export {
   InvalidParent,
   NodeArchived,
   NodeNotFound,
+  RequestSettled,
   RevisionConflict,
   SlugConflict,
   UnsupportedContent,

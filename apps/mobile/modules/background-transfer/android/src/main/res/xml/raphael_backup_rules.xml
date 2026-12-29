@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup rules for Android 11 and lower. Preserves expo-secure-store exclusions and excludes staged files. -->
+<full-backup-content>
+  <include domain="sharedpref" path="." />
+  <exclude domain="sharedpref" path="SecureStore" />
+  <exclude domain="file" path="raphael-staging" />
+  <exclude domain="file" path="raphael-staging/" />
+</full-backup-content>

@@ -191,6 +191,7 @@ describe('a hit, as something drawable', () => {
       title: 'Runbook',
       parentId: 12,
       archived: false,
+      attachmentCount: 0,
     });
   });
 

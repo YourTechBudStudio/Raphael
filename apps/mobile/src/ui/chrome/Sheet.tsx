@@ -1,5 +1,13 @@
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AppState,
+  Modal,
+  Platform,
+  Pressable,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import {
@@ -47,6 +55,13 @@ export interface SheetProps {
   /** The host owns the open state; the sheet animates itself in and out around it. */
   visible: boolean;
   onClose: () => void;
+  /**
+   * The sheet has left the screen and its window is gone, however it was closed.
+   *
+   * iOS presents one modal at a time, so whatever comes after a sheet - another sheet, a system
+   * picker, the file viewer - starts from here rather than from `onClose`, which only asks.
+   */
+  onClosed?: (() => void) | undefined;
   children: ReactNode;
   /** Fixed height in logical pixels. Left out, the sheet sizes to its content. */
   snapHeight?: number | undefined;
@@ -77,6 +92,7 @@ export interface SheetProps {
 export function Sheet({
   visible,
   onClose,
+  onClosed,
   children,
   snapHeight,
   className,
@@ -89,6 +105,18 @@ export function Sheet({
   const { height: windowHeight } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const [mounted, setMounted] = useState(visible);
+  const closed = useRef(onClosed);
+  closed.current = onClosed;
+  const wasMounted = useRef(visible);
+
+  // iOS reports its own dismissal, which finishes after this unmounts; elsewhere the window goes with
+  // the content.
+  useEffect(() => {
+    const left = wasMounted.current && !mounted;
+
+    wasMounted.current = mounted;
+    if (left && Platform.OS !== 'ios') closed.current?.();
+  }, [mounted]);
 
   const translateY = useSharedValue(windowHeight);
   const opacity = useSharedValue(0);
@@ -150,6 +178,26 @@ export function Sheet({
     sheetHeight,
     translateY,
   ]);
+
+  // Android stops the animation where it is when something covers the app, such as a permission
+  // question, and afterwards takes taps where the sheet was rather than where it is drawn.
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !mounted || !visible) return undefined;
+
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      // From just short of the end, because an animation to the value it already holds draws nothing.
+      scrimOpacity.value = 0.9;
+      scrimOpacity.value = withTiming(1, { duration: SCRIM_DURATION });
+      opacity.value = 1;
+      translateY.value = 1;
+      translateY.value = withTiming(0, { duration: REDUCED_MOTION_DURATION });
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [mounted, visible, opacity, scrimOpacity, translateY]);
 
   const dragGesture = useMemo(
     () =>
@@ -223,6 +271,9 @@ export function Sheet({
     <Modal
       animationType="none"
       navigationBarTranslucent
+      onDismiss={() => {
+        if (Platform.OS === 'ios') closed.current?.();
+      }}
       onRequestClose={() => {
         if (closable) onClose();
       }}

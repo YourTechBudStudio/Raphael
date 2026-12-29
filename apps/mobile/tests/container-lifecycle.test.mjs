@@ -482,7 +482,6 @@ describe('the project header', () => {
       const favorite = screen.byLabel('Add Auth rework to favorites');
       assert.ok(!unavailable(favorite), 'Favorite stays available while archived');
       assert.equal(favorite.getAttribute('aria-description'), null);
-      assert.ok(unavailable(screen.$('[data-testid="new-note"]')));
       await openMenu(screen);
       assert.ok(unavailable(screen.$('[data-testid="container-edit"]')));
 
@@ -658,7 +657,7 @@ describe('a project that holds nothing', () => {
     const screen = await openProject();
 
     try {
-      assert.equal(screen.$('[data-testid="project-notes"]'), null);
+      assert.equal(screen.$('[data-testid="project-resources"]'), null);
       assert.ok(screen.text().includes('Nothing here yet.'));
     } finally {
       screen.unmount();
@@ -671,7 +670,7 @@ describe('a project that holds nothing', () => {
 
     try {
       assert.equal(screen.$('[data-testid="container-empty"]'), null);
-      assert.ok(screen.$('[data-testid="project-notes"]') !== null);
+      assert.ok(screen.$('[data-testid="project-resources"]') !== null);
     } finally {
       screen.unmount();
     }
@@ -685,6 +684,7 @@ describe('the create dock', () => {
     const screen = await openArea();
 
     try {
+      await screen.press(screen.byLabel('Create'));
       await screen.press(screen.byLabel('New area'));
       assert.deepEqual(creating(), {
         kind: 'new-container',
@@ -701,6 +701,7 @@ describe('the create dock', () => {
     const screen = await openProject();
 
     try {
+      await screen.press(screen.byLabel('Create'));
       await screen.press(screen.byLabel('New project'));
       assert.deepEqual(creating(), {
         kind: 'new-container',
@@ -718,6 +719,7 @@ describe('the create dock', () => {
     const screen = await openArea();
 
     try {
+      await screen.press(screen.byLabel('Create'));
       await screen.press(screen.byLabel('New project'));
       assert.deepEqual(creating(), {
         kind: 'new-container',
@@ -736,6 +738,7 @@ describe('the create dock over Browse', () => {
     const screen = await openBrowseDock('area', WORK);
 
     try {
+      await screen.press(screen.byLabel('Create'));
       await screen.press(screen.byLabel('New area'));
       assert.equal(creating().parentAreaId, WORK);
     } finally {
@@ -748,8 +751,8 @@ describe('the create dock over Browse', () => {
     const screen = await openBrowseDock('area', WORK);
 
     try {
-      assert.ok(!unavailable(screen.byLabel('New area')));
-      assert.ok(!unavailable(screen.$('[data-testid="new-note"]')));
+      assert.ok(!unavailable(screen.byLabel('Create')));
+      await screen.press(screen.byLabel('Create'));
       await screen.press(screen.byLabel('New area'));
       assert.equal(creating().parentAreaId, null);
     } finally {
@@ -809,22 +812,21 @@ describe('the area header', () => {
       await screen.press(screen.$('[data-testid="container-archive"]'));
       assert.deepEqual(server.of('archive')[0].body.target, { id: EMPTY });
       assert.ok(screen.text().includes('Nothing here yet.'));
-      assert.ok(!unavailable(screen.byLabel('New project')));
+      assert.ok(!unavailable(screen.byLabel('Create')));
     } finally {
       screen.unmount();
     }
   });
 
-  it('keeps the add button, Edit and the capture pair in place while archived', async () => {
+  it('keeps the create button and Edit in place while archived', async () => {
     archiveIn(server.tree, WORK);
     const screen = await openArea();
 
     try {
-      const add = screen.byLabel('New project');
-      assert.ok(add !== null, 'New project stays beside New note');
+      const add = screen.byLabel('Create');
+      assert.ok(add !== null, 'it stays where it is');
       assert.ok(unavailable(add));
       assert.equal(add.getAttribute('aria-description'), 'Unavailable while this is archived');
-      assert.ok(unavailable(screen.$('[data-testid="new-note"]')));
       assert.ok(!unavailable(screen.archiveToggle()));
       await screen.press(screen.$('[data-testid="container-menu"]'));
       assert.ok(unavailable(screen.$('[data-testid="container-edit"]')));
@@ -861,7 +863,7 @@ describe('the area header', () => {
 });
 
 describe("an archived area's contents", () => {
-  it('lists its children and notes with inclusion, without markers', async () => {
+  it('lists its children and notes with inclusion', async () => {
     archiveIn(server.tree, WORK);
     const screen = await openArea();
 
@@ -869,7 +871,6 @@ describe("an archived area's contents", () => {
       assert.ok(screen.text().includes('Backend'));
       assert.ok(screen.text().includes('Auth rework'));
       assert.ok(!screen.text().includes('was not in the hierarchy'));
-      assert.ok(!screen.has('[data-testid="archived-pill"]'));
       assert.deepEqual(server.of('children')[0].body.scopes, [{ id: WORK }]);
       assert.equal(server.of('notes').at(-1).body.includeArchived, true);
     } finally {

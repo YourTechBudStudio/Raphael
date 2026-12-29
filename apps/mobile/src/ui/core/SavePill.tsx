@@ -37,7 +37,13 @@ export function SavePill({
     >
       {(stableContentStyle) => (
         <AnimatedSurface style={stableContentStyle}>
-          <Text className="font-body-semibold text-[16px] text-on-primary">{label}</Text>
+          <Text
+            className="font-body-semibold text-[16px] text-on-primary"
+            // The pill keeps its height, so its text stops growing where it would be cut off.
+            maxFontSizeMultiplier={1.6}
+          >
+            {label}
+          </Text>
         </AnimatedSurface>
       )}
     </PressableFeedback>

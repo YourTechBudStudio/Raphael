@@ -19,6 +19,7 @@
 
 import { search } from '@raphael/client/nodes';
 import type {
+  FileDescriptor,
   NodeFilterInput,
   SearchHit,
   SearchRequestInput,
@@ -30,7 +31,7 @@ import type { Transport } from '../../../infrastructure/api';
 import type { ContainerRef, ContainerType } from '../../../infrastructure/api/contracts';
 import { unwrap } from '../../../infrastructure/query/failure.ts';
 import { scopeKey } from '../../../infrastructure/query/keys.ts';
-import { toNoteSummaryItem } from '../../resources/summary.ts';
+import { toFileSummaryItem, toNoteSummaryItem } from '../../resources/summary.ts';
 
 /** The cache segment every search lives under. Notes and media have their own. */
 export const SEARCH_SEGMENT = 'search';
@@ -43,8 +44,8 @@ export const SEARCH_SEGMENT = 'search';
  */
 export const SEARCH_PAGE_LIMIT = LIST_LIMIT_DEFAULT;
 
-/** What the "Show" chips choose between. `'note'` is the one leaf kind core admits. */
-export type SearchTypeFilter = 'all' | 'area' | 'project' | 'note';
+/** What the "Show" chips choose between. */
+export type SearchTypeFilter = 'all' | 'area' | 'project' | 'note' | 'file';
 
 /** Everything that makes one search the search it is. */
 export interface SearchDescriptor {
@@ -76,10 +77,8 @@ export const searchFilter = (descriptor: SearchDescriptor): NodeFilterInput | un
   const type =
     descriptor.type === 'all'
       ? {}
-      : descriptor.type === 'note'
-        ? // A note is a resource of one kind. The chip says "Notes" because that is the only kind
-          // there is; naming both is what keeps a later resource kind out of this answer.
-          ({ type: 'resource', kind: 'note' } as const)
+      : descriptor.type === 'note' || descriptor.type === 'file'
+        ? ({ type: 'resource', kind: descriptor.type } as const)
         : ({ type: descriptor.type } as const);
   const tags = descriptor.tags.length === 0 ? {} : { tags: { $in: [...descriptor.tags] } };
   const filter = { ...type, ...tags };
@@ -124,24 +123,27 @@ export const searchKey = (activation: number, descriptor: SearchDescriptor): rea
 /** One hit as this app draws it: a row with a kind, a title, and the container it lives in. */
 export interface SearchResultItem {
   readonly id: number;
-  /** `'note'` is a resource of kind note, the one resource kind this build can draw. */
-  readonly type: ContainerType | 'note';
+  readonly type: ContainerType | 'note' | 'file';
   readonly title: string;
   /** The container it lives in. Null only for a top-level area. */
   readonly parentId: number | null;
   /** Effectively archived. Search draws the pill for it. */
   readonly archived: boolean;
+  /** Populated iff `type === 'file'`. */
+  readonly file?: FileDescriptor | undefined;
+  /** Populated iff `type === 'note'`. */
+  readonly attachmentCount?: number | undefined;
 }
 
 const isContainerType = (value: string): value is ContainerType =>
   (CONTAINER_TYPES as readonly string[]).includes(value);
 
 /**
- * A hit as something drawable, or null for a hit that is neither a container nor a note.
+ * A hit as something drawable, or null for a hit that is not a known container, note, or file.
  *
- * Dropped rather than refused, which is the same judgment `toNoteSummaryItem` already makes: one
- * unrecognized row in a page is a row to leave out, not a reason to tell someone their search
- * failed. A resource kind this build has never heard of has no honest row.
+ * Dropped rather than refused, which is the same judgment `toNoteSummaryItem` and
+ * `toFileSummaryItem` already make: one unrecognized row in a page is a row to leave out, not a
+ * reason to tell someone their search failed.
  */
 export const toSearchResultItem = (hit: SearchHit): SearchResultItem | null => {
   const summary = hit.node;
@@ -154,7 +156,17 @@ export const toSearchResultItem = (hit: SearchHit): SearchResultItem | null => {
 
   if (isContainerType(summary.type)) return { ...common, type: summary.type };
 
-  return toNoteSummaryItem(summary) === null ? null : { ...common, type: 'note' };
+  const note = toNoteSummaryItem(summary);
+  if (note !== null) {
+    return { ...common, type: 'note', attachmentCount: note.attachmentCount };
+  }
+
+  const file = toFileSummaryItem(summary);
+  if (file !== null) {
+    return { ...common, type: 'file', file: file.file };
+  }
+
+  return null;
 };
 
 /** One page of results as this app holds it: mapped, guarded, and carrying where it sits. */

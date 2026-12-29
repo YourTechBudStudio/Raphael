@@ -763,10 +763,8 @@ describe('download cancellation', () => {
 
   const startDownload = async (server: StartedServer, id: number) => {
     const connection = await rawConnection(server);
-    const body = JSON.stringify({ target: { id } });
     connection.socket.write(
-      `POST /api/files/get HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${server.key}\r\n` +
-        `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+      `GET /api/files/get?id=${id} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${server.key}\r\n\r\n`,
     );
     return connection;
   };
@@ -926,13 +924,8 @@ describe('pipelined transfers', () => {
     return (created.json as { entity: { id: number } }).entity.id;
   };
 
-  const downloadRequest = (key: string, id: number): string => {
-    const body = JSON.stringify({ target: { id } });
-    return (
-      `POST /api/files/get HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${key}\r\n` +
-      `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
-    );
-  };
+  const downloadRequest = (key: string, id: number): string =>
+    `GET /api/files/get?id=${id} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${key}\r\n\r\n`;
 
   test('a queued download whose source fails closes the connection once it is sent', () =>
     withStarted(
@@ -1071,13 +1064,10 @@ describe('shared connections', () => {
         const connection = await rawConnection(server);
         connection.socket.write(
           ids
-            .map((id) => {
-              const body = JSON.stringify({ target: { id } });
-              return (
-                `POST /api/files/get HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${server.key}\r\n` +
-                `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
-              );
-            })
+            .map(
+              (id) =>
+                `GET /api/files/get?id=${id} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${server.key}\r\n\r\n`,
+            )
             .join(''),
         );
         await eventually(() => events.includes('opened'));
@@ -1114,13 +1104,8 @@ describe('shared connections', () => {
 });
 
 describe('shared connections, owner first', () => {
-  const downloadOf = (key: string, id: number): string => {
-    const body = JSON.stringify({ target: { id } });
-    return (
-      `POST /api/files/get HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${key}\r\n` +
-      `Content-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
-    );
-  };
+  const downloadOf = (key: string, id: number): string =>
+    `GET /api/files/get?id=${id} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${key}\r\n\r\n`;
 
   const fileIn = async (server: StartedServer, size: number): Promise<number> => {
     const uploaded = await upload(server, `owner-${size}.bin`, Buffer.alloc(size, 4));

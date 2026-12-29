@@ -11,7 +11,8 @@ export interface ListRowParent {
 }
 
 export interface ParentPillProps {
-  parent: ListRowParent;
+  /** A file can also be in a note, which has a mark of its own. */
+  parent: Omit<ListRowParent, 'kind'> & { readonly kind: ListRowParent['kind'] | 'note' };
   /** Sits on artwork, so it is frosted rather than tinted. */
   frosted?: boolean | undefined;
 }

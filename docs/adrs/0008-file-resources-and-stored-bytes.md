@@ -20,11 +20,11 @@ Core owns the stored bytes through a specialized `files` table rather than node 
 
 Storage keys are random identifiers, never paths. Tree or mounted views are computed from the hierarchy and file names, so moves and renames never rewrite stored objects. A file node's slug is derived from its file name, and slugs accept periods as separators, so file slugs read like file names.
 
-Uploading bytes and creating nodes are separate steps. A client uploads first and receives an upload ID, then creates or updates nodes that reference those IDs. Creating a note with attachments, or adding and removing attachments during a note update, is one atomic operation that creates file nodes, claims their uploads, archives removed files, and advances the note's revision. Claiming an upload succeeds only when the row is still unlinked, so a successful save can never reference collected content.
+Uploading bytes and creating nodes are separate steps. A client uploads first and receives an upload ID, then creates or updates nodes that reference those IDs. Creating a note with attachments, or adding and removing attachments during a note update, commits atomically; files can also be added to or removed from an existing note independently of text edits. Adding or removing files never advances the parent note's revision or update time unless the note's own fields also change. Claiming an upload succeeds only when the row is still unlinked, so a successful save can never reference collected content.
 
 Storage is pluggable. Local disk is the default and an S3-compatible bucket is selectable in server configuration. Attachments are always available.
 
-Background collection is the only process that deletes stored bytes. It deletes uploads that were never linked once a bounded grace period has passed, marking a row before deleting its object so interrupted deletions are retried. Removing an attachment archives its file node; archived files retain their bytes, and nodes are never hard-deleted.
+Background collection is the only process that deletes stored bytes. It removes unlinked uploads once a bounded grace period has passed, as well as the stored objects and any server-derived photo previews of deleted or replaced files, marking each row before deleting its objects so interrupted deletions are retried. Archiving a note or a standalone file follows [ADR 0003](./0003-archive-and-restore-authority.md) and retains its bytes. Removing a note attachment or replacing an existing file during a create or move is the narrow exception: it permanently deletes the file node, frees its sibling slug, and marks its stored bytes for collection.
 
 ## Consequences
 

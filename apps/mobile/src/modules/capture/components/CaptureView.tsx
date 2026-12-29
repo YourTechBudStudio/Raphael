@@ -1,7 +1,6 @@
-import { Tag } from 'lucide-react-native';
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 
-import { Chip, SavePill } from '../../../ui';
+import { SavePill } from '../../../ui';
 import type {
   EditorCommand,
   EditorPort,
@@ -9,8 +8,15 @@ import type {
   EditorSelectionState,
   EditorSnapshot,
 } from '../../editor';
-import type { DestinationEyebrow, DetailsChip, StatusLine } from '../copy.ts';
+import {
+  AFTER_ANSWER_HINT,
+  STOP_SAVING_FIRST_HINT,
+  type DestinationEyebrow,
+  type DetailsChip,
+  type StatusLine,
+} from '../copy.ts';
 import { ComposerShell, type ComposerPlace } from './ComposerShell';
+import { DetailsChipButton } from './DetailsChipButton';
 
 export interface CaptureViewProps {
   title: string;
@@ -18,10 +24,21 @@ export interface CaptureViewProps {
   documentId: string;
   document: unknown;
   status: StatusLine;
-  /** The pill: Save, Saving… or Try now. */
-  action: { readonly label: string; readonly enabled: boolean };
+  /** The pill: Save, Saving…, Try now, Retry, or Stop saving. */
+  action: { readonly label: string; readonly enabled: boolean; readonly hint?: string | undefined };
   /** A Save is waiting for the server: the fields, the destination and Close wait with it. */
   saving: boolean;
+  /**
+   * It is being saved with its files, and was opened to look at or to stop. Nothing on it can change,
+   * and Close still works. Flipping it remounts the shell (`ComposerShell.readOnly`).
+   */
+  sending?: boolean | undefined;
+  /** Close is unavailable while files are still being copied onto this phone. */
+  closeUnavailable?: string | undefined;
+  /** The files chip, after the tags. */
+  filesChip?: ReactNode | undefined;
+  attachTrigger?: ReactNode | undefined;
+  barAbove?: ReactNode | undefined;
   destination: DestinationEyebrow;
   /** The chosen place's mark. Nothing chosen has none. */
   destinationMark?: ComposerPlace | undefined;
@@ -51,6 +68,11 @@ export function CaptureView({
   status,
   action,
   saving,
+  sending = false,
+  closeUnavailable,
+  filesChip,
+  attachTrigger,
+  barAbove,
   destination,
   destinationMark,
   details,
@@ -67,30 +89,36 @@ export function CaptureView({
   onClose,
   testID,
 }: CaptureViewProps) {
+  // What a disabled control says instead of what it does.
+  const lockedHint = sending ? STOP_SAVING_FIRST_HINT : saving ? AFTER_ANSWER_HINT : undefined;
+
   return (
     <ComposerShell
+      attachTrigger={attachTrigger}
+      barAbove={barAbove}
       details={
-        <Chip
-          accessibilityHint={details.hint}
-          accessibilityLabel={details.spoken}
-          disabled={saving}
-          icon={Tag}
-          label={details.label}
-          onPress={onDetails}
-          testID="capture-details"
-        />
+        <>
+          <DetailsChipButton
+            details={details}
+            disabled={saving || sending}
+            hint={lockedHint ?? details.hint}
+            onPress={onDetails}
+            testID="capture-details"
+          />
+          {filesChip}
+        </>
       }
       statusTrailing={
         <SavePill
-          accessibilityHint="Creates this note on your server"
+          accessibilityHint={action.hint ?? 'Creates this note on your server'}
           disabled={!action.enabled}
           label={action.label}
           onPress={onSave}
           testID="capture-action"
         />
       }
-      closeDisabled={saving}
-      closeHint={saving ? 'Available once your server has answered' : undefined}
+      closeDisabled={saving || closeUnavailable !== undefined}
+      closeHint={saving ? AFTER_ANSWER_HINT : closeUnavailable}
       document={document}
       documentId={documentId}
       editorRef={editorRef}
@@ -98,13 +126,14 @@ export function CaptureView({
         kind: 'button',
         label: destination.label,
         spoken: destination.spoken,
-        hint: destination.hint,
+        hint: lockedHint ?? destination.hint,
         mark: destinationMark,
         asking: destination.asking,
-        disabled: saving,
+        disabled: saving || sending,
         onPress: onDestination,
       }}
-      focusTitle
+      focusTitle={!sending}
+      readOnly={sending}
       subject={{ kind: 'new', place: destinationMark }}
       locked={saving}
       namespace="capture"

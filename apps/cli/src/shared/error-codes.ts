@@ -370,6 +370,7 @@ export const SERVER_CODE_MEANINGS: Readonly<Record<ApiErrorCode, string>> = {
     'The server does not take the operation as it was sent: it runs another version of Raphael, or is not Raphael.',
   slug_conflict: 'An item already holds that slug in that place, possibly an archived one.',
   revision_conflict: 'The item changed after the revision given was read.',
+  request_settled: 'That request ID already took effect or was permanently closed.',
   node_archived:
     'The item, or a container above it, is archived, so it cannot be changed that way.',
   payload_too_large: 'The request is larger than the server accepts.',
@@ -382,6 +383,7 @@ export const SERVER_CODE_MEANINGS: Readonly<Record<ApiErrorCode, string>> = {
   upload_unavailable:
     'An upload named in the request does not exist, is already attached, or has expired.',
   file_missing: "The file exists, but its bytes are not in the server's current storage.",
+  preview_unavailable: 'No photo preview is available for this file.',
   file_storage_unavailable:
     "The server's file storage failed and nothing was changed; trying again may work.",
   internal_error:

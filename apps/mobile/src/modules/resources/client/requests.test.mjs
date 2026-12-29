@@ -14,51 +14,51 @@ import {
   containerDescriptor,
   feedDescriptor,
   nextPageSkip,
-  noteListKey,
-  noteListRequest,
-  NOTE_PAGE_SIZE,
+  resourceListKey,
+  resourceListRequest,
+  RESOURCE_PAGE_SIZE,
 } from './requests.ts';
 
 const hash = (key) => JSON.stringify(key);
 
 describe('the request Home sends', () => {
   it('is the whole server, resources only, newest first, one fixed page', () => {
-    assert.deepEqual(noteListRequest(feedDescriptor(0)), {
+    assert.deepEqual(resourceListRequest(feedDescriptor(0)), {
       scopes: [{ path: '/' }],
       recursive: true,
-      filter: { type: 'resource', kind: 'note' },
+      filter: { type: 'resource' },
       orderBy: [{ field: 'updatedAt', direction: 'desc' }],
       skip: 0,
-      limit: NOTE_PAGE_SIZE,
+      limit: RESOURCE_PAGE_SIZE,
+      // On the server, so a page stays full with attachments in between.
+      includeAttachments: false,
     });
   });
 
   it('names no id clause, because core is what makes an ordering total', () => {
     // Appending `id asc` here would be a second authority on ordering beside `effectiveOrderBy`,
     // and the two could disagree about the boundary between two pages.
-    const { orderBy } = noteListRequest(feedDescriptor(0));
+    const { orderBy } = resourceListRequest(feedDescriptor(0));
 
     assert.equal(orderBy.length, 1);
     assert.ok(!orderBy.some((clause) => clause.field === 'id'));
   });
 
   it('advances by the page size and nothing else', () => {
-    assert.equal(noteListRequest(feedDescriptor(50)).skip, 50);
-    assert.equal(noteListRequest(feedDescriptor(100)).skip, 100);
+    assert.equal(resourceListRequest(feedDescriptor(50)).skip, 50);
+    assert.equal(resourceListRequest(feedDescriptor(100)).skip, 100);
   });
 });
 
 describe("the request a container's notes send", () => {
-  it('asks for that container only, in the default order', () => {
-    const request = noteListRequest(containerDescriptor(7, 0, false));
+  it('asks for that container only, newest first', () => {
+    const request = resourceListRequest(containerDescriptor(7, 0, false));
 
     assert.deepEqual(request.scopes, [{ id: 7 }]);
     assert.equal(request.recursive, false);
-    // Notes by kind, so files never take a page's slots.
-    assert.deepEqual(request.filter, { type: 'resource', kind: 'note' });
-    // Omitted entirely rather than sent as null: omission is how the wire contract asks for slug
-    // then id, and a container list has no recency to offer.
-    assert.ok(!('orderBy' in request));
+    assert.deepEqual(request.filter, { type: 'resource' });
+    assert.deepEqual(request.orderBy, [{ field: 'updatedAt', direction: 'desc' }]);
+    assert.ok(!('includeAttachments' in request));
     // The server's default leaves archived notes out, so an active container does not restate it.
     assert.ok(!('includeArchived' in request));
   });
@@ -66,7 +66,7 @@ describe("the request a container's notes send", () => {
   it('includes archived notes for an archived container', () => {
     // Every note filed in an archived container is archived with it; the default would read the
     // section as empty.
-    assert.equal(noteListRequest(containerDescriptor(7, 0, true)).includeArchived, true);
+    assert.equal(resourceListRequest(containerDescriptor(7, 0, true)).includeArchived, true);
   });
 });
 
@@ -91,19 +91,19 @@ describe('where the next page starts', () => {
 describe('cache keys', () => {
   it('separate two connections that both numbered a container 7', () => {
     assert.notEqual(
-      hash(noteListKey(1, containerDescriptor(7, 0, false))),
-      hash(noteListKey(2, containerDescriptor(7, 0, false))),
+      hash(resourceListKey(1, containerDescriptor(7, 0, false))),
+      hash(resourceListKey(2, containerDescriptor(7, 0, false))),
     );
   });
 
   it('separate Home from a container list, and one container from another', () => {
     assert.notEqual(
-      hash(noteListKey(1, feedDescriptor(0))),
-      hash(noteListKey(1, containerDescriptor(7, 0, false))),
+      hash(resourceListKey(1, feedDescriptor(0))),
+      hash(resourceListKey(1, containerDescriptor(7, 0, false))),
     );
     assert.notEqual(
-      hash(noteListKey(1, containerDescriptor(7, 0, false))),
-      hash(noteListKey(1, containerDescriptor(8, 0, false))),
+      hash(resourceListKey(1, containerDescriptor(7, 0, false))),
+      hash(resourceListKey(1, containerDescriptor(8, 0, false))),
     );
   });
 
@@ -112,32 +112,41 @@ describe('cache keys', () => {
     const bySlug = { ...base, orderBy: [{ field: 'slug', direction: 'asc' }] };
     const byUpdated = { ...base, orderBy: [{ field: 'updatedAt', direction: 'desc' }] };
 
-    assert.notEqual(hash(noteListKey(1, base)), hash(noteListKey(1, bySlug)));
-    assert.notEqual(hash(noteListKey(1, bySlug)), hash(noteListKey(1, byUpdated)));
+    assert.notEqual(hash(resourceListKey(1, base)), hash(resourceListKey(1, bySlug)));
+    assert.notEqual(hash(resourceListKey(1, bySlug)), hash(resourceListKey(1, byUpdated)));
 
     // Array order is priority order, so the same two clauses in the other order are a different
     // question and must not read one another's answer.
     const first = { ...base, orderBy: [bySlug.orderBy[0], byUpdated.orderBy[0]] };
     const second = { ...base, orderBy: [byUpdated.orderBy[0], bySlug.orderBy[0]] };
 
-    assert.notEqual(hash(noteListKey(1, first)), hash(noteListKey(1, second)));
+    assert.notEqual(hash(resourceListKey(1, first)), hash(resourceListKey(1, second)));
   });
 
   it('separate the archived and the active reading of one container', () => {
     assert.notEqual(
-      hash(noteListKey(1, containerDescriptor(7, 0, false))),
-      hash(noteListKey(1, containerDescriptor(7, 0, true))),
+      hash(resourceListKey(1, containerDescriptor(7, 0, false))),
+      hash(resourceListKey(1, containerDescriptor(7, 0, true))),
     );
   });
 
   it('separate two page sizes and two starting offsets', () => {
     const base = containerDescriptor(7, 0, false);
 
-    assert.notEqual(hash(noteListKey(1, base)), hash(noteListKey(1, { ...base, limit: 10 })));
-    assert.notEqual(hash(noteListKey(1, base)), hash(noteListKey(1, { ...base, skip: 50 })));
+    assert.notEqual(
+      hash(resourceListKey(1, base)),
+      hash(resourceListKey(1, { ...base, limit: 10 })),
+    );
+    assert.notEqual(
+      hash(resourceListKey(1, base)),
+      hash(resourceListKey(1, { ...base, skip: 50 })),
+    );
   });
 
   it('are stable for the same question asked twice', () => {
-    assert.equal(hash(noteListKey(3, feedDescriptor(0))), hash(noteListKey(3, feedDescriptor(0))));
+    assert.equal(
+      hash(resourceListKey(3, feedDescriptor(0))),
+      hash(resourceListKey(3, feedDescriptor(0))),
+    );
   });
 });

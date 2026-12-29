@@ -13,6 +13,7 @@ import {
   fileNameFromContentDisposition,
   inspectFileName,
   inspectMediaType,
+  isPreviewableImageMediaType,
   normalizeFileName,
   safeFileName,
 } from './files.ts';
@@ -166,4 +167,32 @@ test('a descriptor carries a non-negative safe size', () => {
   assert.equal(Either.isRight(decode({ fileName: 'a', mediaType: 'b/c', sizeBytes: 0 })), true);
   assert.equal(Either.isLeft(decode({ fileName: 'a', mediaType: 'b/c', sizeBytes: -1 })), true);
   assert.equal(Either.isLeft(decode({ fileName: 'a', mediaType: 'b/c', sizeBytes: 1.5 })), true);
+});
+
+test('previewable image media types match the allowlist and exclude SVG and non-images', () => {
+  for (const allowed of [
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+    'image/gif',
+    'image/heic',
+    'image/heif',
+    'image/avif',
+    'IMAGE/JPEG',
+    ' image/heic ; charset=binary ',
+  ]) {
+    assert.equal(isPreviewableImageMediaType(allowed), true, allowed);
+  }
+  for (const rejected of [
+    'image/svg+xml',
+    'image/tiff',
+    'image/bmp',
+    'image/x-icon',
+    'application/pdf',
+    'video/mp4',
+    'text/plain',
+    '',
+  ]) {
+    assert.equal(isPreviewableImageMediaType(rejected), false, rejected);
+  }
 });

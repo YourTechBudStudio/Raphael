@@ -167,6 +167,10 @@ export const files = sqliteTable(
     createdAt: integer('created_at').notNull(),
     /** Set when collection marks the row for deletion. */
     markedAt: integer('marked_at'),
+    /** `'ready'` once a preview object is stored, `'unavailable'` when permanently unpreviewable, else `null`. */
+    previewState: text('preview_state'),
+    /** Byte size of the stored preview JPEG, present iff `preview_state = 'ready'`. */
+    previewSizeBytes: integer('preview_size_bytes'),
   },
   (t) => [
     unique('files_node_unique').on(t.nodeId),
@@ -187,5 +191,39 @@ export const files = sqliteTable(
     check('files_marked_at_safe', sql`marked_at IS NULL OR (${safeEpochMillis('marked_at')})`),
     // A linked row can never be marked, and a marked row can never be linked.
     check('files_link_or_mark', sql`node_id IS NULL OR marked_at IS NULL`),
+    check(
+      'files_preview_state_valid',
+      sql`preview_state IS NULL OR preview_state IN ('ready', 'unavailable')`,
+    ),
+    check(
+      'files_preview_size_matches_state',
+      sql`(preview_state IS 'ready') = (preview_size_bytes IS NOT NULL) AND (preview_size_bytes IS NULL OR (${positiveSafeInteger('preview_size_bytes')}))`,
+    ),
+  ],
+);
+
+/**
+ * One row per settled client request ID. Written in the same transaction as a landed mutation or
+ * permanently closed by `settle`, and kept indefinitely so a late retry can never duplicate or
+ * overwrite newer state. `requests.ts` is the only module that names this table.
+ */
+export const mutationRequests = sqliteTable(
+  'mutation_requests',
+  {
+    id: text('id').primaryKey(),
+    /** `'landed'` (with a compact receipt) or `'closed'` (with no receipt). */
+    state: text('state').notNull(),
+    /** JSON-encoded compact `MutationReceipt`, present iff `state = 'landed'`. */
+    receipt: text('receipt'),
+    createdAt: integer('created_at').notNull(),
+  },
+  () => [
+    check('mutation_requests_id_present', sql`length(id) > 0`),
+    check('mutation_requests_state_valid', sql`state IN ('landed', 'closed')`),
+    check(
+      'mutation_requests_receipt_matches_state',
+      sql`(state = 'landed' AND receipt IS NOT NULL AND json_valid(receipt) AND json_type(receipt) = 'object') OR (state = 'closed' AND receipt IS NULL)`,
+    ),
+    check('mutation_requests_created_at_safe', safeEpochMillis('created_at')),
   ],
 );

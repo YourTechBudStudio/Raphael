@@ -3,6 +3,7 @@ import type { Readable } from 'node:stream';
 import type { RouteDescriptor } from '@raphael/contracts';
 import type { Effect } from 'effect';
 
+import type { PhotoPreview } from '../../modules/nodes/preview-service.ts';
 import type { Db } from '../database/index.ts';
 import type { FileStorage } from '../file-storage/index.ts';
 import type { TransportError } from './errors.ts';
@@ -36,7 +37,7 @@ export interface OperationFailure {
 }
 
 /** Everything an operation may require from the server's runtime. */
-export type OperationEnv = Db | FileStorage;
+export type OperationEnv = Db | FileStorage | PhotoPreview;
 
 /**
  * What an upload operation receives from the host. The host validated the headers' shape; the
@@ -53,7 +54,8 @@ export interface UploadInput {
 
 /** What a download operation hands the host: the headers' facts, and a body the host streams. */
 export interface OpenedFile {
-  readonly fileName: string;
+  /** Present for file downloads (sets `Content-Disposition`); omitted for inline previews. */
+  readonly fileName?: string;
   readonly mediaType: string;
   readonly sizeBytes: number;
   readonly body: Readable;

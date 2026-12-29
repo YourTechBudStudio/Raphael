@@ -153,6 +153,10 @@ export interface ConnectionPorts {
   readonly retireCaches: () => void;
   /** Drops session-only content. Called on an explicit disconnect and nowhere else. */
   readonly forgetLocalContent: (connectionId: string) => void;
+  /** Gives the native background uploader its credential on every activation. */
+  readonly setUploaderCredential?: (endpoint: string, apiKey: string) => void;
+  /** Clears the native background uploader's credential on disconnect or an absent launch. */
+  readonly clearUploaderCredential?: () => void;
   readonly newConnectionId: () => string;
   readonly now: () => string;
 }
@@ -203,6 +207,7 @@ export const createConnectionStore = (ports: ConnectionPorts): ConnectionStore =
       if (!built.ok) return { kind: 'unusable', message: built.message };
 
       ports.retireCaches();
+      ports.setUploaderCredential?.(record.base, record.apiKey);
       activation += 1;
 
       set({
@@ -289,6 +294,10 @@ export const createConnectionStore = (ports: ConnectionPorts): ConnectionStore =
               return;
             }
             case 'absent':
+              ports.clearUploaderCredential?.();
+              set({ phase: { kind: 'absent', removalProblem: null } });
+
+              return;
             case 'unsupported':
               set({ phase: { kind: 'absent', removalProblem: null } });
 
@@ -364,6 +373,7 @@ export const createConnectionStore = (ports: ConnectionPorts): ConnectionStore =
         const previous = activeSession();
 
         ports.retireCaches();
+        ports.clearUploaderCredential?.();
         activation += 1;
         set({ phase: { kind: 'absent', removalProblem: null } });
 

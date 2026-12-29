@@ -11,7 +11,7 @@ import { ConnectionMap } from './ConnectionMap';
 import { COAST, Lighthouse, type Lamp } from './Lighthouse';
 
 export interface SettingsScreenProps {
-  /** Unsent writing on this phone, which disconnecting discards. Composed by the route. */
+  /** Unsent writing, files and removals on this phone, which disconnecting discards. Composed by the route. */
   unsent?: number | undefined;
   /** Answers whether the writing is gone; if not, nothing disconnects. */
   onDiscardUnsent?: (() => Promise<boolean>) | undefined;
@@ -46,7 +46,7 @@ export function SettingsScreen({ unsent = 0, onDiscardUnsent }: SettingsScreenPr
     const discarded =
       unsent === 0
         ? ''
-        : ` ${unsent === 1 ? 'The 1 unfinished note' : `The ${String(unsent)} unfinished notes`} on this phone ${unsent === 1 ? 'is' : 'are'} discarded too.`;
+        : ` ${unsent === 1 ? 'The 1 unsent change' : `The ${String(unsent)} unsent changes`} on this phone ${unsent === 1 ? 'is' : 'are'} discarded too.`;
 
     void confirmDiscard({
       title: 'Disconnect from this server?',
@@ -113,7 +113,7 @@ export function SettingsScreen({ unsent = 0, onDiscardUnsent }: SettingsScreenPr
             accessibilityLiveRegion="assertive"
             className="font-body text-[14px] leading-[20px] text-danger"
           >
-            Raphael could not remove the unfinished notes from this phone, so it stayed connected.
+            Raphael could not remove the unsent changes from this phone, so it stayed connected.
           </Text>
         ) : null}
       </View>

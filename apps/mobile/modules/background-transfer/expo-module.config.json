@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["BackgroundTransferModule"],
+    "appDelegateSubscribers": ["BackgroundTransferAppDelegateSubscriber"]
+  },
+  "android": {
+    "modules": ["studio.yourtechbud.raphael.backgroundtransfer.BackgroundTransferModule"]
+  }
+}

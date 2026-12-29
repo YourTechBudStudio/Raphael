@@ -4,7 +4,7 @@ import { Duration, Effect, Either, Exit, Schedule, type Cause } from 'effect';
 import { Db } from '../../infrastructure/database/index.ts';
 import { FileStorage } from '../../infrastructure/file-storage/index.ts';
 import type { NodeError } from './errors.ts';
-import { deleteCollected, markExpired, markedPage } from './file-store.ts';
+import { deleteCollected, markExpired, markedPage, previewStorageKey } from './file-store.ts';
 import { unwrapFailure } from './storage-failures.ts';
 import { orm, readTransaction, sampleNow, writeTransaction } from './store.ts';
 
@@ -71,9 +71,17 @@ export const collectUnlinkedFiles = (
       if (page.length === 0) break;
       for (const row of page) {
         afterId = row.id;
-        // Outside any transaction. An object already absent is success: `remove` is idempotent.
+        // Outside any transaction. Remove both the original and its derived preview key regardless
+        // of preview state; an object already absent is success because `remove` is idempotent.
+        // Delete the row only once both objects are gone.
         const object = yield* Effect.either(storage.remove(row.storageKey));
         if (Either.isLeft(object)) {
+          deferred += 1;
+          yield* onDeferred({ id: row.id, stage: 'object' });
+          continue;
+        }
+        const preview = yield* Effect.either(storage.remove(previewStorageKey(row.storageKey)));
+        if (Either.isLeft(preview)) {
           deferred += 1;
           yield* onDeferred({ id: row.id, stage: 'object' });
           continue;

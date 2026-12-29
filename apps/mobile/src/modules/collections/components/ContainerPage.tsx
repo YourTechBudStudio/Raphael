@@ -33,7 +33,9 @@ import {
   type LocationTopBarProps,
   useOpenParent,
 } from '../../navigation';
+import { SelectionBar } from '../../resources';
 import { containerLookup, useHierarchy } from '../client/queries';
+import type { ResourcePage } from '../client/resource-page';
 import { Campsite } from './Campsite';
 import { ArchiveLines, ArchiveToggle } from './ContainerArchive';
 import { ContainerMenuSheet } from './ContainerMenuSheet';
@@ -60,6 +62,8 @@ export interface ContainerPageProps extends Pick<
     | undefined;
   view: LifecycleView | null;
   location: Location;
+  /** Its notes and files, whose selection takes the top bar's place. */
+  resources: Pick<ResourcePage, 'selection' | 'notice'>;
   /** A state of its own beside the star, such as whether a project is active. */
   control?: ReactNode | undefined;
   /**
@@ -74,7 +78,7 @@ export interface ContainerPageProps extends Pick<
  * the menu. One component, so the two pages cannot drift apart.
  *
  * What is done to the container sits in the top bar: the star, a project's bolt, and a menu with
- * About, Edit and Archive. What is made in it comes from the app's create dock. Neither takes a row
+ * About, Edit and Archive. What is made in it comes from the app's create button. Neither takes a row
  * above what it holds.
  *
  * While it is archived, Edit stays in place, unavailable, and Archive also sits under the title,
@@ -85,6 +89,7 @@ export function ContainerPage({
   entity,
   view,
   location,
+  resources,
   control,
   contents,
   children,
@@ -114,44 +119,48 @@ export function ContainerPage({
       <ScenePage
         {...scroll}
         foot={contents === 'empty' ? <Scene tones={tones} /> : undefined}
-        header={(scrolledTitle) => (
-          <LocationTopBar
-            {...location}
-            title={scrolledTitle}
-            onBack={goBack}
-            onOpenBrowse={() => {
-              openBrowse(target);
-            }}
-            onOpenParent={openParent}
-            onSearch={() => {
-              openSearch(target);
-            }}
-            trailing={
-              favoriteRead === null ? undefined : (
-                <>
-                  {control}
-                  <FavoriteButton
-                    busy={favorite.isBusy(favoriteRead.id)}
-                    favorited={favorite.isFavorite(favoriteRead)}
-                    label={title}
-                    onToggle={() => {
-                      favorite.toggle(favoriteRead);
-                    }}
-                  />
-                  <IconButton
-                    accessibilityHint={`Read about, edit or archive this ${kind}`}
-                    icon={Ellipsis}
-                    label="More"
-                    onPress={() => {
-                      setMenuOpen(true);
-                    }}
-                    testID="container-menu"
-                  />
-                </>
-              )
-            }
-          />
-        )}
+        header={(scrolledTitle) =>
+          resources.selection !== null ? (
+            <SelectionBar {...resources.selection} />
+          ) : (
+            <LocationTopBar
+              {...location}
+              title={scrolledTitle}
+              onBack={goBack}
+              onOpenBrowse={() => {
+                openBrowse(target);
+              }}
+              onOpenParent={openParent}
+              onSearch={() => {
+                openSearch(target);
+              }}
+              trailing={
+                favoriteRead === null ? undefined : (
+                  <>
+                    {control}
+                    <FavoriteButton
+                      busy={favorite.isBusy(favoriteRead.id)}
+                      favorited={favorite.isFavorite(favoriteRead)}
+                      label={title}
+                      onToggle={() => {
+                        favorite.toggle(favoriteRead);
+                      }}
+                    />
+                    <IconButton
+                      accessibilityHint={`Read about, edit or archive this ${kind}`}
+                      icon={Ellipsis}
+                      label="More"
+                      onPress={() => {
+                        setMenuOpen(true);
+                      }}
+                      testID="container-menu"
+                    />
+                  </>
+                )
+              }
+            />
+          )
+        }
         scene={
           contents === 'empty'
             ? undefined
@@ -204,6 +213,7 @@ export function ContainerPage({
         visible={menuOpen}
       />
       <Snackbar message={favorite.failureMessage} onHidden={favorite.dismiss} />
+      <Snackbar {...resources.notice} />
     </View>
   );
 }

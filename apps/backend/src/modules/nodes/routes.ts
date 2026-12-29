@@ -5,6 +5,7 @@ import type { Db } from '../../infrastructure/database/index.ts';
 import type { OperationFailure, OperationRoute } from '../../infrastructure/http/operation.ts';
 import { archiveNode, restoreNode } from './archive.ts';
 import { createNode } from './create.ts';
+import { deleteFile } from './delete-file.ts';
 import { openFile } from './download.ts';
 import { toPublicError, type NodeError } from './errors.ts';
 import { addFavorite, listFavorites, removeFavorite } from './favorites.ts';
@@ -12,6 +13,8 @@ import { getNodePath } from './get-path.ts';
 import { getNode } from './get.ts';
 import { listNodes } from './list.ts';
 import { moveNode } from './move.ts';
+import { openPreview } from './preview.ts';
+import { settleRequest } from './requests.ts';
 import { searchNodes } from './search.ts';
 import { updateNode } from './update.ts';
 import { uploadFile } from './upload.ts';
@@ -134,6 +137,13 @@ export const nodeRoutes: readonly OperationRoute[] = [
     run: adapt(listFavorites),
   },
   {
+    kind: 'json',
+    descriptor: NODE_ROUTES.settle,
+    label: 'requests.settle',
+    successStatus: 200,
+    run: adapt(settleRequest),
+  },
+  {
     kind: 'upload',
     descriptor: FILE_ROUTES.upload,
     label: 'files.upload',
@@ -146,5 +156,19 @@ export const nodeRoutes: readonly OperationRoute[] = [
     label: 'files.get',
     successStatus: 200,
     run: (body, signal) => Effect.mapError(openFile(body, signal), failureOf),
+  },
+  {
+    kind: 'download',
+    descriptor: FILE_ROUTES.preview,
+    label: 'files.preview',
+    successStatus: 200,
+    run: (body, signal) => Effect.mapError(openPreview(body, signal), failureOf),
+  },
+  {
+    kind: 'json',
+    descriptor: FILE_ROUTES.delete,
+    label: 'files.delete',
+    successStatus: 200,
+    run: adapt(deleteFile),
   },
 ];

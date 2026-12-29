@@ -168,6 +168,11 @@ export const removeDirectUserCause = (orm: Orm, nodeId: number): boolean =>
     )
     .run().changes === 1;
 
+/** Removes every archive cause stored directly on `nodeId` before permanent deletion. */
+export const clearArchiveCauses = (orm: Orm, nodeId: number): void => {
+  orm.delete(archiveCauses).where(eq(archiveCauses.nodeId, nodeId)).run();
+};
+
 /**
  * The archived parents, for a page's `WITH RECURSIVE`: every node with a cause, and everything below
  * one. Named for containers, it also holds archived notes, so a note's files inherit through

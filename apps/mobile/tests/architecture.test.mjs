@@ -170,6 +170,113 @@ test('expo-sqlite is named only by the native driver', () => {
 });
 
 /**
+ * Native file, picker, and viewer packages live behind one platform-split driver.
+ *
+ * `@react-native-documents/viewer` crashes the web bundle when imported, and the pickers and
+ * filesystem packages are native capabilities. Isolating all four to `infrastructure/files/driver.ts`
+ * with a companion `driver.web.ts` keeps the web export green and keeps native APIs out of product
+ * modules.
+ */
+test('native file packages are named only by the native file driver', () => {
+  const native = path.join('infrastructure', 'files', 'driver.ts');
+  const nativeFilePackages = new Set([
+    'expo-file-system',
+    'expo-image-picker',
+    'expo-document-picker',
+    '@react-native-documents/viewer',
+  ]);
+
+  for (const file of files) {
+    for (const specifier of imports(file)) {
+      if (!nativeFilePackages.has(specifier)) continue;
+      assert.equal(file, native, `${file}: imports ${specifier} directly`);
+    }
+  }
+
+  for (const half of ['driver.ts', 'driver.web.ts']) {
+    assert.ok(
+      files.includes(path.join('infrastructure', 'files', half)),
+      `the file driver is missing its ${half} half`,
+    );
+  }
+});
+
+/**
+ * The local background-transfer native module lives behind one platform-split driver.
+ *
+ * Isolating `expo-modules-core` / `RaphaelBackgroundTransfer` to
+ * `infrastructure/background-transfer/driver.ts` with a companion `driver.web.ts` keeps the web
+ * export green and confines native uploader calls to `modules/unsent/` and `modules/connection/`.
+ */
+test('the native background-transfer module is named only by its native driver', () => {
+  const native = path.join('infrastructure', 'background-transfer', 'driver.ts');
+
+  for (const file of files) {
+    for (const specifier of imports(file)) {
+      if (specifier !== 'expo-modules-core' && specifier !== 'expo') continue;
+      assert.equal(file, native, `${file}: imports ${specifier} directly`);
+    }
+    const source = readFileSync(path.join(root, file), 'utf8');
+    if (source.includes('RaphaelBackgroundTransfer')) {
+      assert.equal(file, native, `${file}: references RaphaelBackgroundTransfer directly`);
+    }
+  }
+
+  for (const half of ['driver.ts', 'driver.web.ts']) {
+    assert.ok(
+      files.includes(path.join('infrastructure', 'background-transfer', half)),
+      `the background-transfer driver is missing its ${half} half`,
+    );
+  }
+});
+
+/**
+ * Only `unsent` and `connection` may use the background-transfer port.
+ *
+ * `connection` sets and clears the uploader's credential; `unsent` hands off, cancels, reconciles,
+ * and acknowledges jobs. Screens and other capabilities never reach the uploader directly.
+ */
+test('only unsent and connection use the background-transfer port', () => {
+  const bgPrefix = path.join('infrastructure', 'background-transfer');
+  const allowedModules = new Set(['unsent', 'connection']);
+
+  for (const file of files) {
+    if (file.startsWith(bgPrefix + path.sep)) continue;
+    for (const specifier of imports(file)) {
+      if (!specifier.startsWith('.')) continue;
+      const resolved = resolveImport(file, specifier);
+      if (resolved === undefined) continue;
+      const target = path.relative(root, resolved);
+      if (!target.startsWith(bgPrefix + path.sep)) continue;
+      const [layer, module] = file.split(path.sep);
+      assert.ok(
+        layer === 'modules' && allowedModules.has(module),
+        `${file}: imports background-transfer, which only unsent and connection may use`,
+      );
+    }
+  }
+});
+
+/**
+ * `files` sits below every screen capability and beside `unsent` without importing either.
+ *
+ * Search, capture, and resources all build on `modules/files/`; if `files` reached any screen
+ * capability or `unsent`, it would introduce import cycles or tangle local-outbox ownership with
+ * picking and opening.
+ */
+test('files depends on no screen capability and never reaches unsent', () => {
+  const allowed = ['files', 'connection', 'navigation'].map(
+    (module) => path.join('modules', module) + path.sep,
+  );
+  const reached = [...reachable(path.join('modules', 'files', 'index.ts'))].filter(
+    (file) =>
+      file.startsWith('modules' + path.sep) && !allowed.some((prefix) => file.startsWith(prefix)),
+  );
+
+  assert.deepEqual(reached, [], 'files reaches a capability it may not depend on');
+});
+
+/**
  * Test-only implementations never reach a build.
  *
  * A `node:sqlite` adapter and a real backend are both test dependencies, and both are entirely
@@ -206,6 +313,9 @@ test('production code cannot reach the test backend or the Node database adapter
 test('the credential does not leak out of the connection capability', () => {
   const allowed = new Set([
     path.join('infrastructure', 'api', 'transport.ts'),
+    path.join('infrastructure', 'background-transfer', 'port.ts'),
+    path.join('infrastructure', 'background-transfer', 'driver.ts'),
+    path.join('infrastructure', 'background-transfer', 'driver.web.ts'),
     path.join('modules', 'connection', 'client', 'ports.ts'),
     path.join('modules', 'connection', 'client', 'verify.ts'),
     path.join('modules', 'connection', 'state', 'record.ts'),
@@ -225,6 +335,21 @@ test('the credential does not leak out of the connection capability', () => {
       !/\bapiKey\b/.test(source),
       `${file}: names an API key outside the connection capability`,
     );
+  }
+
+  for (const bgFile of [
+    path.join('infrastructure', 'background-transfer', 'port.ts'),
+    path.join('infrastructure', 'background-transfer', 'driver.ts'),
+    path.join('infrastructure', 'background-transfer', 'driver.web.ts'),
+  ]) {
+    const lines = readFileSync(path.join(root, bgFile), 'utf8').split('\n');
+    for (const [index, line] of lines.entries()) {
+      if (!/\bapiKey\b/.test(line)) continue;
+      assert.ok(
+        line.includes('setCredential'),
+        `${bgFile}:${index + 1}: names apiKey outside setCredential`,
+      );
+    }
   }
 });
 
@@ -522,6 +647,12 @@ test('no throwaway mock surface survives', () => {
       'sync-mock',
       'Temporary: sync-states mock',
       'MockControls',
+      // Story #24's files mock: an invented Home and project, the create button, Add files and
+      // selection, their route and the Settings door to it.
+      'files-mock',
+      'HomeFilesMock',
+      'mock-home-files',
+      'Temporary: files mock',
     ]) {
       assert.ok(!source.includes(name), `${file}: still reaches the retired mock surface ${name}`);
     }
@@ -578,13 +709,11 @@ test('no throwaway preview survives', () => {
 });
 
 /**
- * Home draws no unfinished cards, and the machinery for them is gone rather than unused.
+ * Home draws no unfinished writing, and the machinery for it is gone rather than unused.
  *
- * Home carries one count beside the Notes heading and Recovery carries the list. The leading-card
- * mechanism that put unfinished notes into the server's grid is deleted end to end - the card, the
- * hook that selected for it, the projection field that answered "does this go on Home", and the grid
- * prop that drew it - because a published mechanism with no caller is a second way to build this
- * surface, waiting to be found.
+ * Files on their way to an area or project do lead the grid now, but as part of the one list its page
+ * hands it, never through a mechanism of the grid's own: `collections` lays them over the server's
+ * answer, and the grid draws what it is given. Unfinished writing stays in Unfinished.
  */
 test('nothing can lead the notes grid with local cards again', () => {
   for (const file of files) {

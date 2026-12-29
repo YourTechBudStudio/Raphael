@@ -151,7 +151,7 @@ export function DestinationSheet({
         <HierarchyStale className="mb-3" tree={tree} />
         {tree.isError && hierarchy === undefined ? (
           <HierarchyError
-            title="Areas and projects did not load. Where this note is going has not changed."
+            title="Areas and projects did not load. Where this is going has not changed."
             tree={tree}
           />
         ) : hierarchy === undefined ? (

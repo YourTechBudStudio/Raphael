@@ -33,7 +33,7 @@ export function PrimaryButton({
       accessibilityLabel={label}
       accessibilityState={{ disabled: unavailable, busy }}
       className={[
-        'h-14 items-center justify-center rounded-full bg-primary px-6',
+        'min-h-14 items-center justify-center rounded-full bg-primary px-6 py-2',
         unavailable ? 'opacity-40' : '',
         className ?? '',
       ].join(' ')}
@@ -47,7 +47,9 @@ export function PrimaryButton({
         <AnimatedSurface style={stableContentStyle}>
           <View className="flex-row items-center gap-2.5">
             {busy ? <ActivityIndicator color={colors.onPrimary} size="small" /> : null}
-            <Text className="font-body-semibold text-[17px] text-on-primary">{label}</Text>
+            <Text className="shrink text-center font-body-semibold text-[17px] text-on-primary">
+              {label}
+            </Text>
           </View>
         </AnimatedSurface>
       )}

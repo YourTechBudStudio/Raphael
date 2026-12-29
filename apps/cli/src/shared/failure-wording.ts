@@ -905,6 +905,22 @@ const SERVER_CODES: Readonly<Record<ApiErrorCode, CodeWording>> = {
     };
   },
 
+  request_settled: (details) =>
+    details.state === 'closed'
+      ? {
+          code: 'request_settled',
+          message: 'That request ID was closed and cannot be applied.',
+          hint: 'Use a new request ID if you still intend to make this change.',
+        }
+      : {
+          code: 'request_settled',
+          message: 'That request ID has already been applied; nothing changed now.',
+          hint:
+            details.receipt === undefined
+              ? 'Read the item to see its current state.'
+              : `${run(`raphael get --id ${details.receipt.id}`)} to see its current state.`,
+        },
+
   unsupported_content: (details) => {
     const reason = details.reason;
     const known = (CONTENT_FAILURE_REASONS as readonly (string | undefined)[]).includes(reason);
@@ -986,6 +1002,12 @@ const SERVER_CODES: Readonly<Record<ApiErrorCode, CodeWording>> = {
     code: 'file_missing',
     message: `${context.subject === undefined ? 'The file' : label(context.subject)} exists, but its bytes are not in the server's current storage.`,
     hint: "Check the server's storage configuration: it may have changed since the file was stored.",
+  }),
+
+  preview_unavailable: (_details, { context }) => ({
+    code: 'preview_unavailable',
+    message: `No photo preview is available for ${context.subject === undefined ? 'this file' : label(context.subject)}.`,
+    hint: 'Download the original file instead with raphael file get.',
   }),
 
   file_storage_unavailable: (_details, { context }) =>

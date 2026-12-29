@@ -17,10 +17,11 @@ import { embedded, loadAttachments } from './attachments.ts';
 import { convertBody, type PreparedBody } from './content.ts';
 import { invalidInputFrom } from './diagnostics.ts';
 import { InvalidInput, RevisionConflict, type NodeError } from './errors.ts';
-import { createFileNode } from './file-nodes.ts';
-import { archiveDirectly, requireActive } from './lifecycle.ts';
+import { createFileNode, deleteFileNode } from './file-nodes.ts';
+import { requireActive } from './lifecycle.ts';
 import { pathOf } from './paths.ts';
 import { bodyProjection, entityProjection, storedBody } from './projection.ts';
+import { checkRequestId, recordLandedRequest } from './requests.ts';
 import { loadEntity, lookupScope, placeableOf, withSlugHolder, type Selector } from './resolve.ts';
 import { nodes } from './schema.ts';
 import { classifyFailure, raise, unwrapFailure } from './storage-failures.ts';
@@ -42,10 +43,13 @@ const OPERATION = 'nodes.update';
  * still checked first, and an archived target is still refused, so a no-op is never an answer about a
  * state the caller did not read. A title change never re-derives the slug (ADR 0004).
  *
- * A note may also gain files (`attach`) and lose them (`removeAttachments`, which archives each). The
- * refusal order is: revision, then the `active` and archived checks, then the attachment and body
- * guards (the body's content after the file guard), then removals in order, then attachments in order, then the note's own slug clash, because
- * the note's own field write comes last and happens once.
+ * A note may also gain files (`attach`) and lose them (`removeAttachments`, which deletes each
+ * permanently and marks its bytes for collection). Attachment changes do not advance the note's
+ * revision or update time unless the note's own fields also change; the submitted revision is still
+ * checked. The refusal order is: request ID, revision, then the `active` and archived checks, then
+ * the attachment and body guards (the body's content after the file guard), then removals in order,
+ * then attachments in order, then the note's own slug clash, because the note's own field write
+ * comes last and happens once.
  */
 export const updateNode = (input: unknown): Effect.Effect<UpdateResponse, NodeError, Db> =>
   Effect.clockWith((clock) =>
@@ -129,6 +133,7 @@ interface PreparedUpdate {
   readonly active: boolean | undefined;
   readonly format: BodyFormat;
   readonly includePaths: boolean;
+  readonly requestId?: string;
   /** Present exactly when the request carried it: an explicit empty list counts as sent. */
   readonly attach?: readonly number[];
   readonly removeAttachments?: readonly number[];
@@ -150,6 +155,7 @@ const prepareUpdate = (request: UpdateRequest): PreparedUpdate => ({
   active: request.active,
   format: request.format,
   includePaths: request.includePaths,
+  ...(request.requestId === undefined ? {} : { requestId: request.requestId }),
   ...(request.attach === undefined ? {} : { attach: request.attach }),
   ...(request.removeAttachments === undefined
     ? {}
@@ -170,6 +176,7 @@ const commit = (
   readonly attachments?: readonly NodeSummary[];
 } => {
   const handle = orm(db);
+  checkRequestId(handle, prepared.requestId, OPERATION);
   const now = sampleNow(clock, OPERATION);
 
   const row = loadEntity(handle, prepared.target, 'target', OPERATION);
@@ -224,19 +231,27 @@ const commit = (
         new InvalidInput({ field: 'removeAttachments', index, reason: 'not_attachment' }),
       );
     }
-    // Every entry is archived; `removed ||= archiveDirectly(...)` would skip the rest.
-    if (archiveDirectly(handle, file, now)) removed = true;
+    deleteFileNode(handle, file.id, now);
+    removed = true;
   }
 
   const parent = { ...node, id: row.id, parentId: row.parentId, slug: row.slug } as StoredNode;
-  for (const [index, uploadId] of (attach ?? []).entries()) {
-    createFileNode(handle, { parent, uploadId, now, field: 'attach', index }, OPERATION);
-  }
+  const attached = (attach ?? []).map((uploadId, index) =>
+    createFileNode(handle, { parent, uploadId, now, field: 'attach', index }, OPERATION),
+  );
 
-  if (!differsFromStored(prepared, content, row) && !removed && (attach?.length ?? 0) === 0) {
+  // Attachment changes leave the note's revision and `updatedAt` alone; `changed` still reports
+  // whether any file was attached or removed.
+  if (!differsFromStored(prepared, content, row)) {
+    recordLandedRequest(
+      handle,
+      prepared.requestId,
+      { id: row.id, slug: row.slug, revision: row.revision, attachments: attached },
+      now,
+    );
     return {
       entity: row,
-      changed: false,
+      changed: removed || attached.length > 0,
       ...converted,
       ...paths(previousPath),
       ...attachments(previousPath),
@@ -273,6 +288,12 @@ const commit = (
   }
 
   const written = loadEntity(handle, { id: row.id }, 'target', OPERATION);
+  recordLandedRequest(
+    handle,
+    prepared.requestId,
+    { id: written.id, slug: written.slug, revision: written.revision, attachments: attached },
+    now,
+  );
   const path = prepared.includePaths ? pathOf(handle, written, OPERATION) : undefined;
   return { entity: written, changed: true, ...converted, ...paths(path), ...attachments(path) };
 };

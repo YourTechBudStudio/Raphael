@@ -17,6 +17,7 @@ test('every code has a status, and the catalog has no extras', () => {
       ['method_not_allowed', 405],
       ['slug_conflict', 409],
       ['revision_conflict', 409],
+      ['request_settled', 409],
       ['node_archived', 409],
       ['payload_too_large', 413],
       ['unsupported_media_type', 415],
@@ -25,6 +26,7 @@ test('every code has a status, and the catalog has no extras', () => {
       ['storage_busy', 503],
       ['upload_unavailable', 409],
       ['file_missing', 404],
+      ['preview_unavailable', 404],
       ['file_storage_unavailable', 503],
       ['internal_error', 500],
     ],
@@ -36,13 +38,19 @@ test('statuses are not reversible, which is why the mapping is one-directional',
   assert.deepEqual(conflicts, [
     'slug_conflict',
     'revision_conflict',
+    'request_settled',
     'node_archived',
     'upload_unavailable',
   ]);
   // Two codes share 404 for genuinely different reasons: the address named no entity, or the server
   // publishes no operation there at all. A client that only saw the status could not tell them apart.
   const missing = API_ERROR_CODES.filter((code) => API_ERROR_STATUS[code] === 404);
-  assert.deepEqual(missing, ['node_not_found', 'route_not_found', 'file_missing']);
+  assert.deepEqual(missing, [
+    'node_not_found',
+    'route_not_found',
+    'file_missing',
+    'preview_unavailable',
+  ]);
 });
 
 test('an envelope is a code and a message, and an unfamiliar code still decodes', () => {
@@ -99,8 +107,31 @@ test('an envelope carries optional structured details, and tolerates unfamiliar 
 });
 
 test('details with a known member of the wrong shape do not decode', () => {
-  for (const details of [{ currentRevision: 'four' }, { blocking: { id: 'x', type: 'area' } }]) {
+  for (const details of [
+    { currentRevision: 'four' },
+    { blocking: { id: 'x', type: 'area' } },
+    { state: 'absent' },
+    { receipt: { id: 1, slug: 'a', revision: 1 } },
+  ]) {
     const decoded = decodeApiErrorEnvelope({ error: { code: 'x', message: 'y', details } });
     assert.equal(Either.isLeft(decoded), true, JSON.stringify(details));
+  }
+
+  const settled = decodeApiErrorEnvelope({
+    error: {
+      code: 'request_settled',
+      message: 'Already settled.',
+      details: {
+        state: 'landed',
+        receipt: { id: 5, slug: 'note', revision: 2, attachments: [{ id: 6, slug: 'a.pdf' }] },
+      },
+    },
+  });
+  assert.equal(Either.isRight(settled), true);
+  if (Either.isRight(settled)) {
+    assert.deepEqual(settled.right.error.details, {
+      state: 'landed',
+      receipt: { id: 5, slug: 'note', revision: 2, attachments: [{ id: 6, slug: 'a.pdf' }] },
+    });
   }
 });

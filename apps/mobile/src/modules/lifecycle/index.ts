@@ -7,6 +7,7 @@
  */
 
 export {
+  useArchiveMany,
   useLifecycleAction,
   type LifecycleAction,
   type LifecycleActionInput,
@@ -27,6 +28,7 @@ export {
   inheritedLine,
   inheritedLineParts,
   inheritedLineHint,
+  itemCount,
   readOnlyDetailsSubtitle,
   statusSentence,
   toggleHint,

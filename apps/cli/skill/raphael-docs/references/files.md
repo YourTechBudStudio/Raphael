@@ -11,9 +11,9 @@ A file is a stored document or image, kept as uploaded. It is an item of its own
 
 ## Change a note's files
 
-- `--attach <file>` on create or update adds files, and `--remove-attachment <id>` archives one. Both advance the note's revision, and restoring a removed file brings it back.
-- Getting a note lists its files under `attachments`, but the note's revision does not change when one of them is renamed, moved or archived directly. Read the note again before relying on that list.
-- A file's contents cannot be edited. To replace a file with a new version of the same name, change the old file's slug first (for example to `contract-v1.pdf`), because an archived file still holds its slug; then attach the new file and remove the old one in one update.
+- `--attach <file>` on create or update adds files, and `--remove-attachment <id>` permanently deletes one—unlike `archive`, it cannot be undone with `restore`, so confirm when the user did not explicitly ask to remove it. Neither advances the note's revision unless the note's own fields also change.
+- Getting a note lists its files under `attachments`, and the note's revision does not change when its files are added, removed, renamed, moved or archived. Read the note again before relying on that list.
+- A file's contents cannot be edited. To replace a note attachment with a new version of the same name, pass `--remove-attachment <id>` and `--attach <file>` in one update; deletion frees the slug first. For a standalone file in an area or project, archive keeps the old slug reserved, so change the old file's slug first (for example to `contract-v1.pdf`) before archiving it and adding the new file.
 
 ## Read a file
 

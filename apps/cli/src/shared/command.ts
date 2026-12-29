@@ -171,6 +171,7 @@ export const observedTransport = (
     // marks the session's write as sent, and an interrupt during uploads still reports `not_sent`.
     upload: (call) => observe(call.signal, () => transport.upload(call)),
     download: (call) => observe(call.signal, () => transport.download(call)),
+    downloadToFile: (call) => observe(call.signal, () => transport.downloadToFile(call)),
   };
 };
 

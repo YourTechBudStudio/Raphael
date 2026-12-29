@@ -41,6 +41,7 @@ const TYPE_CHOICES: readonly { key: SearchTypeFilter; label: string }[] = [
   { key: 'area', label: 'Areas' },
   { key: 'project', label: 'Projects' },
   { key: 'note', label: 'Notes' },
+  { key: 'file', label: 'Files' },
 ];
 
 const TYPE_ICONS: Record<SearchTypeFilter, LucideIcon> = { all: Shapes, ...KIND_ICONS };
@@ -65,11 +66,11 @@ function TypeChoice({
       accessibilityRole="button"
       accessibilityState={{ selected }}
       className={clsx(
-        'items-center justify-center gap-1 rounded-card border-2 px-1 py-2',
+        'min-h-12 items-center justify-center gap-1 rounded-card border-2 px-2 py-2',
         selected ? 'border-primary bg-wave' : 'border-line bg-canvas',
       )}
       onPress={onPress}
-      style={{ flex: 1 }}
+      style={{ flexGrow: 1, minWidth: '30%' }}
     >
       <Icon color={selected ? colors.primary : colors.ink} size={24} strokeWidth={2} />
       <Text
@@ -160,7 +161,7 @@ export function FilterSheet({
       <SheetBody className="-mx-5" contentContainerStyle={{ gap: 20, paddingHorizontal: 20 }}>
         <View className="gap-3">
           <SectionHeading>Show</SectionHeading>
-          <View className="flex-row gap-2">
+          <View className="flex-row flex-wrap gap-2">
             {TYPE_CHOICES.map((choice) => (
               <TypeChoice
                 key={choice.key}

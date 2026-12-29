@@ -21,6 +21,11 @@ import { ATTACHMENTS_MAX_COUNT } from './files.ts';
 import {
   FILE_ROUTES,
   decodeDownloadRequest,
+  decodePreviewRequest,
+  decodeFileDeleteRequest,
+  decodeFileDeleteResponse,
+  decodeSettleRequest,
+  decodeSettleResponse,
   decodeUploadResponse,
   CreateRequest,
   CreateResponse,
@@ -87,6 +92,23 @@ const entity = (overrides: Record<string, unknown> = {}): Record<string, unknown
   ...overrides,
 });
 
+/** A note summary carries `attachmentCount`, and an entity never does. */
+const summaryOf = (overrides: Record<string, unknown> = {}): Record<string, unknown> => {
+  const {
+    body: _body,
+    metadata: _metadata,
+    archiveCauses: _causes,
+    attachments: _a,
+    ...rest
+  } = entity(overrides);
+  return {
+    ...(overrides['kind'] === 'note' && !('attachmentCount' in overrides)
+      ? { attachmentCount: 0 }
+      : {}),
+    ...rest,
+  };
+};
+
 test('routes are the agreed POST vocabulary', () => {
   assert.deepEqual(NODE_ROUTES, {
     create: { method: 'POST', path: '/api/nodes/create' },
@@ -101,6 +123,7 @@ test('routes are the agreed POST vocabulary', () => {
     addFavorite: { method: 'POST', path: '/api/favorites/add' },
     removeFavorite: { method: 'POST', path: '/api/favorites/remove' },
     listFavorites: { method: 'POST', path: '/api/favorites/list' },
+    settle: { method: 'POST', path: '/api/requests/settle' },
   });
 });
 
@@ -133,6 +156,7 @@ test('list defaults are materialized, and an omitted filter restricts nothing', 
     skip: 0,
     limit: 50,
     includeArchived: false,
+    includeAttachments: true,
     includePaths: false,
   });
   assert.equal('filter' in decoded, false);
@@ -141,7 +165,15 @@ test('list defaults are materialized, and an omitted filter restricts nothing', 
     true,
   );
   assert.equal(
+    right(decodeListRequest({ scopes: [{ id: 1 }], includeAttachments: false })).includeAttachments,
+    false,
+  );
+  assert.equal(
     Either.isLeft(decodeListRequest({ scopes: [{ id: 1 }], includePaths: 'yes' })),
+    true,
+  );
+  assert.equal(
+    Either.isLeft(decodeListRequest({ scopes: [{ id: 1 }], includeAttachments: 'no' })),
     true,
   );
 });
@@ -155,6 +187,7 @@ test('search is the same page with queries instead of an ordering', () => {
     skip: 0,
     limit: 50,
     includeArchived: false,
+    includeAttachments: true,
     includePaths: false,
   });
 
@@ -656,9 +689,15 @@ test('a response whose kind contradicts its type is refused, not believed', () =
   // it. One bad item refuses the page rather than being silently carried or dropped.
   const page = (items: unknown[]) =>
     decodeListResponse({ items, skip: 0, limit: 10, hasMore: false, archivedLeftOut: false });
-  assert.equal(Either.isLeft(page([entity({ type: 'area', kind: 'note' })])), true);
-  assert.equal(Either.isLeft(page([entity(), entity({ type: 'resource', kind: null })])), true);
-  assert.equal(Either.isRight(page([entity(), entity({ type: 'resource', kind: 'note' })])), true);
+  assert.equal(Either.isLeft(page([summaryOf({ type: 'area', kind: 'note' })])), true);
+  assert.equal(
+    Either.isLeft(page([summaryOf(), summaryOf({ type: 'resource', kind: null })])),
+    true,
+  );
+  assert.equal(
+    Either.isRight(page([summaryOf(), summaryOf({ type: 'resource', kind: 'note' })])),
+    true,
+  );
 });
 
 test('a response says whether the project is active, and never leaves it to be inferred', () => {
@@ -1103,7 +1142,7 @@ test('every field named a change is one, and every other field is not', () => {
   // The drift guard. `UPDATE_CHANGE_FIELDS` is a second statement of the envelope's shape, and a
   // missing entry fails in the worst direction: a caller who supplied a real change would be told
   // they supplied none. Inverting the allowlist makes a future non-change field an explicit decision.
-  const notChanges = ['target', 'revision', 'format', 'includePaths'];
+  const notChanges = ['target', 'revision', 'format', 'includePaths', 'requestId'];
   assert.deepEqual(
     Object.keys(UpdateRequestFields.fields)
       .filter((field) => !notChanges.includes(field))
@@ -1542,11 +1581,137 @@ test('a note entity carries its attachments, and only a note does', () => {
 test('the file routes and their decoders', () => {
   assert.deepEqual(FILE_ROUTES, {
     upload: { method: 'POST', path: '/api/files/upload' },
-    download: { method: 'POST', path: '/api/files/get' },
+    download: { method: 'GET', path: '/api/files/get' },
+    preview: { method: 'GET', path: '/api/files/preview' },
+    delete: { method: 'POST', path: '/api/files/delete' },
   });
   assert.equal(Either.isRight(decodeDownloadRequest({ target: { path: '/work/spec.pdf' } })), true);
   assert.equal(Either.isLeft(decodeDownloadRequest({ target: { id: 1 }, extra: 1 })), true);
+  assert.deepEqual(right(decodePreviewRequest({ target: { id: 7 } })), { target: { id: 7 } });
+  assert.equal(Either.isLeft(decodePreviewRequest({ target: { path: '/work/a.jpg' } })), true);
+  assert.equal(Either.isLeft(decodePreviewRequest({ target: { id: 0 } })), true);
   const upload = { id: 4, fileName: 'a.pdf', mediaType: 'application/pdf', sizeBytes: 0 };
   assert.equal(Either.isRight(decodeUploadResponse({ upload })), true);
   assert.equal(Either.isLeft(decodeUploadResponse({ upload: { ...upload, id: 0 } })), true);
+
+  assert.deepEqual(right(decodeFileDeleteRequest({ target: { id: 9 } })), { target: { id: 9 } });
+  assert.equal(Either.isLeft(decodeFileDeleteRequest({ target: { path: '/work/a.pdf' } })), true);
+  assert.deepEqual(right(decodeFileDeleteResponse({ deleted: true })), { deleted: true });
+});
+
+test('requestId normalizes to lowercase UUID across create, update, and settle', () => {
+  const upper = '550E8400-E29B-41D4-A716-446655440000';
+  const lower = upper.toLowerCase();
+
+  assert.equal(right(decodeCreateRequest(create({ requestId: upper }))).requestId, lower);
+  assert.equal(
+    right(
+      decodeCreateRequest({
+        type: 'resource',
+        kind: 'file',
+        parent: { id: 1 },
+        upload: 2,
+        replaces: 3,
+        requestId: upper,
+      }),
+    ).requestId,
+    lower,
+  );
+  assert.equal(
+    right(decodeUpdateRequest({ target: { id: 1 }, revision: 1, title: 'x', requestId: upper }))
+      .requestId,
+    lower,
+  );
+  // requestId alone is not a change field.
+  assert.equal(
+    Either.isLeft(decodeUpdateRequest({ target: { id: 1 }, revision: 1, requestId: upper })),
+    true,
+  );
+  assert.deepEqual(right(decodeSettleRequest({ requestId: upper })), {
+    requestId: lower,
+    close: false,
+  });
+  assert.deepEqual(right(decodeSettleRequest({ requestId: upper, close: true })), {
+    requestId: lower,
+    close: true,
+  });
+  assert.equal(Either.isLeft(decodeSettleRequest({ requestId: 'not-a-uuid' })), true);
+
+  assert.deepEqual(
+    right(
+      decodeSettleResponse({
+        state: 'landed',
+        receipt: { id: 1, slug: 'a', revision: 1, attachments: [] },
+      }),
+    ),
+    { state: 'landed', receipt: { id: 1, slug: 'a', revision: 1, attachments: [] } },
+  );
+  assert.deepEqual(right(decodeSettleResponse({ state: 'closed' })), { state: 'closed' });
+  assert.deepEqual(right(decodeSettleResponse({ state: 'absent' })), { state: 'absent' });
+  assert.equal(Either.isLeft(decodeSettleResponse({ state: 'landed' })), true);
+});
+
+test('attachmentCount appears on note summaries only, and never on entities', () => {
+  const page = (items: unknown[]) =>
+    decodeListResponse({ items, skip: 0, limit: 10, hasMore: false, archivedLeftOut: false });
+  assert.equal(
+    right(page([summaryOf({ type: 'resource', kind: 'note', attachmentCount: 2 })])).items[0]
+      ?.attachmentCount,
+    2,
+  );
+  // A note summary without attachmentCount is refused.
+  const { attachmentCount: _missing, ...noteWithoutCount } = summaryOf({
+    type: 'resource',
+    kind: 'note',
+  });
+  assert.equal(Either.isLeft(page([noteWithoutCount])), true);
+  // Non-note summaries with attachmentCount are refused.
+  assert.equal(Either.isLeft(page([summaryOf({ attachmentCount: 0 })])), true);
+  assert.equal(Either.isLeft(page([fileSummary({ attachmentCount: 0 })])), true);
+  // Note entities omit attachmentCount (they carry `attachments`).
+  const decodedEntity = right(
+    decodeGetResponse({ entity: entity({ type: 'resource', kind: 'note' }) }),
+  ).entity;
+  assert.equal('attachmentCount' in decodedEntity, false);
+});
+
+test('replaces is accepted on file create and move, and refused elsewhere', () => {
+  assert.equal(
+    right(
+      decodeCreateRequest({
+        type: 'resource',
+        kind: 'file',
+        parent: { id: 1 },
+        upload: 2,
+        replaces: 9,
+      }),
+    ).type,
+    'resource',
+  );
+  assert.equal(
+    Either.isLeft(decodeCreateRequest(create({ type: 'resource', kind: 'note', replaces: 9 }))),
+    true,
+  );
+  assert.equal(
+    right(
+      decodeMoveRequest({
+        target: { id: 1 },
+        revision: 1,
+        destination: { path: '/work' },
+        replaces: 9,
+      }),
+    ).replaces,
+    9,
+  );
+  assert.equal(
+    Either.isLeft(
+      decodeMoveRequest({
+        target: { id: 1 },
+        revision: 1,
+        destination: { path: '/work' },
+        replaces: 0,
+      }),
+    ),
+    true,
+  );
 });

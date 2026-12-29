@@ -23,7 +23,13 @@ export const useAnimatedProps = (factory) => factory();
 export const useFrameCallback = () => ({ setActive: () => undefined, isActive: false });
 export const useSharedValue = (value) => ({ value });
 export const withSpring = (value) => value;
-export const withTiming = (value) => value;
+/** Arrives at once, and says so a moment later: a sheet unmounts from its exit animation's callback. */
+export const withTiming = (value, _config, finished) => {
+  if (finished !== undefined) queueMicrotask(() => finished(true));
+
+  return value;
+};
+export const withDelay = (_delay, value) => value;
 export const withSequence = (...values) => values[values.length - 1];
 export const withRepeat = (value) => value;
 export const cancelAnimation = () => undefined;
@@ -50,6 +56,7 @@ export const FadeOut = descriptor();
 export const useReducedMotion = () => true;
 export const Easing = {
   bezier: () => (t) => t,
+  cubic: (t) => t,
   out: (fn) => fn,
   in: (fn) => fn,
   inOut: (fn) => fn,

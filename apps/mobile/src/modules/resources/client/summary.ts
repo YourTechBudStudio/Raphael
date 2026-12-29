@@ -1,12 +1,12 @@
 /**
- * What a note card needs, and nothing a server summary does not already carry.
+ * What note and file cards need, and nothing a server summary does not already carry.
  *
  * A server summary carries a numeric id the server minted, a title, tags, a bounded plain-text
  * `excerpt` derived from the body, a revision, and a parent id - with no full body and no
  * timestamp, so no card downloads a document or invents a "2 h ago" line.
  */
 
-import type { NodeSummary } from '@raphael/contracts/nodes';
+import type { FileDescriptor, NodeSummary } from '@raphael/contracts/nodes';
 
 export interface NoteSummaryItem {
   readonly id: number;
@@ -22,6 +22,20 @@ export interface NoteSummaryItem {
   readonly parentId: number;
   /** Effectively archived, as the server computed it. Only Search draws it, with the pill. */
   readonly archived: boolean;
+  /** Number of non-archived files currently attached to this note. */
+  readonly attachmentCount: number;
+}
+
+export interface FileSummaryItem {
+  readonly id: number;
+  readonly title: string;
+  readonly description: string;
+  readonly tags: readonly string[];
+  readonly slug: string;
+  readonly revision: number;
+  readonly parentId: number;
+  readonly archived: boolean;
+  readonly file: FileDescriptor;
 }
 
 /**
@@ -50,5 +64,29 @@ export const toNoteSummaryItem = (summary: NodeSummary): NoteSummaryItem | null 
     revision: summary.revision,
     parentId: summary.parentId,
     archived: summary.archived,
+    attachmentCount: summary.attachmentCount ?? 0,
+  };
+};
+
+/**
+ * A file, or null for a summary that is not a valid file resource.
+ *
+ * Applies the same defensive boundary as `toNoteSummaryItem`: requires `type === 'resource'`,
+ * `kind === 'file'`, a non-null `parentId`, and a `file` descriptor.
+ */
+export const toFileSummaryItem = (summary: NodeSummary): FileSummaryItem | null => {
+  if (summary.type !== 'resource' || summary.kind !== 'file') return null;
+  if (summary.parentId === null || summary.file === undefined) return null;
+
+  return {
+    id: summary.id,
+    title: summary.title,
+    description: summary.description,
+    tags: summary.tags,
+    slug: summary.slug,
+    revision: summary.revision,
+    parentId: summary.parentId,
+    archived: summary.archived,
+    file: summary.file,
   };
 };

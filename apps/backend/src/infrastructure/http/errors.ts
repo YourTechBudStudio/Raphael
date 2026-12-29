@@ -37,10 +37,16 @@ export const routeNotFound = (): TransportError => ({
   message: 'This server publishes no operation at that address.',
 });
 
-export const methodNotAllowed = (): TransportError => ({
+export const methodNotAllowed = (allowed: 'POST' | 'GET' = 'POST'): TransportError => ({
   code: 'method_not_allowed',
-  message: 'Raphael operations are invoked with POST.',
-  headers: { Allow: 'POST' },
+  message: `This operation is invoked with ${allowed}.`,
+  headers: { Allow: allowed },
+});
+
+export const invalidQuery = (): TransportError => ({
+  code: 'invalid_input',
+  message: 'The query must specify exactly one of id or path.',
+  details: { field: 'target', reason: 'invalid' },
 });
 
 export type MediaRejection = UnsupportedMediaReason;

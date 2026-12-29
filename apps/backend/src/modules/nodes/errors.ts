@@ -4,7 +4,9 @@ import type {
   ApiErrorDetails,
   InvalidInputReason as ApiInvalidInputReason,
   InvalidParentReason,
+  MutationReceipt,
   NodeArchivedReason,
+  SettledRequestState,
   SlugConflictReason,
 } from '@raphael/contracts';
 import {
@@ -115,6 +117,12 @@ export class RevisionConflict extends Data.TaggedError('RevisionConflict')<{
   readonly current: number;
 }> {}
 
+/** A request ID that already landed or was permanently closed. */
+export class RequestSettled extends Data.TaggedError('RequestSettled')<{
+  readonly state: SettledRequestState;
+  readonly receipt?: MutationReceipt;
+}> {}
+
 /**
  * A mutation that would change something archived, or put something under an archived container.
  * `standing` says whether it is archived itself (`direct`) or only through a container above it.
@@ -138,6 +146,9 @@ export class UploadUnavailable extends Data.TaggedError('UploadUnavailable')<{
 
 /** A file node whose bytes the configured store does not hold (D6). */
 export class FileMissing extends Data.TaggedError('FileMissing')<{}> {}
+
+/** A file for which no photo preview can be produced (unsupported type, corrupt, or oversized). */
+export class PreviewUnavailable extends Data.TaggedError('PreviewUnavailable')<{}> {}
 
 /**
  * The byte store failed, or the transfer was cancelled while storage was working. `detail` is our
@@ -170,9 +181,11 @@ export type NodeError =
   | InvalidParent
   | SlugConflict
   | RevisionConflict
+  | RequestSettled
   | NodeArchived
   | UploadUnavailable
   | FileMissing
+  | PreviewUnavailable
   | FileStorageUnavailable
   | UnsupportedContent
   | InternalFailure;
@@ -316,6 +329,18 @@ export const toPublicError = (error: NodeError): PublicApiError => {
         message: `This changed on the server. It is now at revision ${error.current}.`,
         details: { currentRevision: error.current },
       };
+    case 'RequestSettled':
+      return {
+        code: 'request_settled',
+        message:
+          error.state === 'landed'
+            ? 'That request has already been applied.'
+            : 'That request was closed and cannot be applied.',
+        details: detailsOf({
+          state: error.state,
+          receipt: error.receipt,
+        }),
+      };
     case 'NodeArchived':
       return {
         code: 'node_archived',
@@ -337,6 +362,11 @@ export const toPublicError = (error: NodeError): PublicApiError => {
       return {
         code: 'file_missing',
         message: "This file's stored bytes are missing from the server's file store.",
+      };
+    case 'PreviewUnavailable':
+      return {
+        code: 'preview_unavailable',
+        message: 'A preview is not available for this file.',
       };
     case 'FileStorageUnavailable':
       return { code: 'file_storage_unavailable', message: FILE_STORAGE_MESSAGES[error.operation] };

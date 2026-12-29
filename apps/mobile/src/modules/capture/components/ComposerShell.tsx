@@ -102,8 +102,10 @@ export interface ComposerShellProps {
   closeHint?: string | undefined;
   /** Above the formatting controls. The conflict band, or nothing. */
   barAbove?: ReactNode | undefined;
-  /** The chip beside the place, for tags and the ID. */
+  /** The chips beside the place: tags and the ID, and a note's files. */
   details: ReactNode;
+  /** Beside the formatting controls, whenever they are there. */
+  attachTrigger?: ReactNode | undefined;
   /**
    * The control at the end of the top bar, after the status line that speaks about it: Save for a new
    * note, the Archive toggle for something that saves itself.
@@ -149,6 +151,7 @@ export function ComposerShell({
   closeHint,
   barAbove,
   details,
+  attachTrigger,
   statusTrailing,
   editorRef,
   onCommand,
@@ -196,6 +199,16 @@ export function ComposerShell({
     };
   });
 
+  const toolbar =
+    bodyActive && !locked && !readOnly ? (
+      <EditorToolbar
+        active={selection.active}
+        available={selection.available}
+        locked={locked}
+        onCommand={onCommand}
+      />
+    ) : null;
+
   return (
     <ComposerFrame
       backdrop={
@@ -209,14 +222,14 @@ export function ComposerShell({
       bar={
         <View className="gap-2 px-3" testID={`${namespace}-bar`}>
           {barAbove}
-          {bodyActive && !locked && !readOnly ? (
-            <EditorToolbar
-              active={selection.active}
-              available={selection.available}
-              locked={locked}
-              onCommand={onCommand}
-            />
-          ) : null}
+          {toolbar === null || attachTrigger === undefined ? (
+            toolbar
+          ) : (
+            <View className="flex-row items-center gap-2">
+              {attachTrigger}
+              <View className="flex-1">{toolbar}</View>
+            </View>
+          )}
         </View>
       }
       leading={
@@ -241,12 +254,12 @@ export function ComposerShell({
       }
       testID={testID}
     >
-      <AnimatedSurface
-        className="flex-row items-start gap-2 overflow-hidden px-5 pt-1"
-        style={placeStyle}
-      >
-        <PlaceChip eyebrow={eyebrow} namespace={namespace} />
-        {details}
+      <AnimatedSurface className="overflow-hidden px-5 pt-1" style={placeStyle}>
+        {/* One line: the place gives up width, so the chips after it never do. */}
+        <View className="flex-row items-center gap-2">
+          <PlaceChip eyebrow={eyebrow} namespace={namespace} />
+          {details}
+        </View>
       </AnimatedSurface>
       <View
         className="flex-1 overflow-hidden bg-canvas"
@@ -298,7 +311,7 @@ export function ComposerShell({
           }}
           onSnapshot={onSnapshot}
           ref={editorRef}
-          style={{ flex: 1, marginTop: 8 }}
+          style={{ flex: 1, marginTop: 16 }}
         />
       </View>
     </ComposerFrame>

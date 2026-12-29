@@ -4,6 +4,6 @@
  * mechanism; the HTTP host and the typed client each read it and do their own wiring.
  */
 export interface RouteDescriptor {
-  readonly method: 'POST';
+  readonly method: 'POST' | 'GET';
   readonly path: string;
 }

@@ -45,7 +45,8 @@ export function SearchField({
         autoCapitalize="none"
         autoCorrect={false}
         autoFocus={autoFocus}
-        className="h-12 flex-1 font-body text-[16px] text-ink"
+        // Android pads a field of its own accord, which leaves large text too little height.
+        className="min-h-12 flex-1 py-0 font-body text-[16px] text-ink"
         onChangeText={onChangeText}
         onSubmitEditing={onSubmitEditing}
         placeholder={placeholder}

@@ -20,33 +20,37 @@ import { InfiniteQueryObserver, QueryClient } from '@tanstack/react-query';
 import { Either } from 'effect';
 
 import {
-  notePagesOptions,
+  resourcePagesOptions,
   requestNextPage,
   truncateToFirstPage,
 } from '../src/modules/resources/client/options.ts';
 import {
   containerDescriptor,
   feedDescriptor,
-  noteListKey,
+  resourceListKey,
 } from '../src/modules/resources/client/requests.ts';
 
 /** One server summary for a note. */
-const summary = (id, over = {}) => ({
-  id,
-  type: 'resource',
-  kind: 'note',
-  parentId: 3,
-  slug: `note-${String(id)}`,
-  revision: 1,
-  title: `Note ${String(id)}`,
-  description: '',
-  tags: [],
-  active: false,
-  archived: false,
-  isFavorite: false,
-  updatedAt: '2026-10-19T10:42:07.123Z',
-  ...over,
-});
+const summary = (id, over = {}) => {
+  const kind = 'kind' in over ? over.kind : 'note';
+  return {
+    id,
+    type: 'resource',
+    kind: 'note',
+    parentId: 3,
+    slug: `note-${String(id)}`,
+    revision: 1,
+    title: `Note ${String(id)}`,
+    description: '',
+    tags: [],
+    active: false,
+    archived: false,
+    isFavorite: false,
+    updatedAt: '2026-10-19T10:42:07.123Z',
+    ...(kind === 'note' ? { attachmentCount: 0 } : {}),
+    ...over,
+  };
+};
 
 /**
  * A transport that answers List from a script, recording what it was asked.
@@ -148,7 +152,7 @@ describe('paging a container list', () => {
     // in `toNoteSummaryItem` is the layer behind that, and a container is what can actually reach it.
     const { transport, requests } = stubTransport([
       {
-        items: [summary(1), { ...summary(2), type: 'area', kind: null }],
+        items: [summary(1), summary(2, { type: 'area', kind: null })],
         skip: 0,
         limit: 50,
         hasMore: true,
@@ -159,7 +163,7 @@ describe('paging a container list', () => {
     const client = freshClient();
     const handle = drive(
       client,
-      notePagesOptions(1, transport, (skip) => containerDescriptor(7, skip, false), true),
+      resourcePagesOptions(1, transport, (skip) => containerDescriptor(7, skip, false), true),
     );
 
     await settle(handle);
@@ -184,7 +188,7 @@ describe('paging a container list', () => {
     const client = freshClient();
     const handle = drive(
       client,
-      notePagesOptions(1, transport, (skip) => containerDescriptor(7, skip, false), true),
+      resourcePagesOptions(1, transport, (skip) => containerDescriptor(7, skip, false), true),
     );
 
     await settle(handle);
@@ -200,7 +204,7 @@ describe('paging a container list', () => {
     const client = freshClient();
     const handle = drive(
       client,
-      notePagesOptions(1, transport, (skip) => containerDescriptor(7, skip, false), true),
+      resourcePagesOptions(1, transport, (skip) => containerDescriptor(7, skip, false), true),
     );
 
     await settle(handle);
@@ -226,7 +230,7 @@ describe('paging a container list', () => {
     const client = freshClient();
     const handle = drive(
       client,
-      notePagesOptions(1, transport, (skip) => containerDescriptor(7, skip, false), true),
+      resourcePagesOptions(1, transport, (skip) => containerDescriptor(7, skip, false), true),
     );
 
     await settle(handle);
@@ -244,7 +248,7 @@ describe('paging a container list', () => {
     const client = freshClient();
     const handle = drive(
       client,
-      notePagesOptions(1, transport, (skip) => containerDescriptor(7, skip, false), true),
+      resourcePagesOptions(1, transport, (skip) => containerDescriptor(7, skip, false), true),
     );
 
     await settle(handle);
@@ -269,7 +273,7 @@ describe('pull to refresh', () => {
       listAnswer([9], { hasMore: true }),
     ]);
     const client = freshClient();
-    const options = notePagesOptions(1, transport, feedDescriptor, true);
+    const options = resourcePagesOptions(1, transport, feedDescriptor, true);
     const handle = drive(client, options);
 
     await settle(handle);
@@ -277,7 +281,7 @@ describe('pull to refresh', () => {
     await settle(handle);
     assert.equal(handle.result().data.pages.length, 2);
 
-    truncateToFirstPage(client, noteListKey(1, feedDescriptor(0)));
+    truncateToFirstPage(client, resourceListKey(1, feedDescriptor(0)));
     await handle.observer.refetch();
     await settle(handle);
 
@@ -299,10 +303,10 @@ describe('pull to refresh', () => {
   it('leaves the earlier reading on screen when the refresh fails', async () => {
     const { transport } = stubTransport([listAnswer([1], { hasMore: true }), transportFailure]);
     const client = freshClient();
-    const handle = drive(client, notePagesOptions(1, transport, feedDescriptor, true));
+    const handle = drive(client, resourcePagesOptions(1, transport, feedDescriptor, true));
 
     await settle(handle);
-    truncateToFirstPage(client, noteListKey(1, feedDescriptor(0)));
+    truncateToFirstPage(client, resourceListKey(1, feedDescriptor(0)));
     await handle.observer.refetch();
     await settle(handle);
 
@@ -319,36 +323,37 @@ describe('pull to refresh', () => {
 });
 
 describe('the request that actually goes out', () => {
-  it('is the root recursive note list, newest first, for Home', async () => {
+  it('is the root recursive list of notes and files, newest first, for Home', async () => {
     const { transport, requests } = stubTransport([listAnswer([1])]);
     const client = freshClient();
-    const handle = drive(client, notePagesOptions(1, transport, feedDescriptor, true));
+    const handle = drive(client, resourcePagesOptions(1, transport, feedDescriptor, true));
 
     await settle(handle);
     assert.deepEqual(requests[0], {
       scopes: [{ path: '/' }],
       recursive: true,
-      filter: { type: 'resource', kind: 'note' },
+      filter: { type: 'resource' },
       orderBy: [{ field: 'updatedAt', direction: 'desc' }],
       skip: 0,
       limit: 50,
       // The decoded request is what travels, so the read flags' defaults are spelled out on the wire.
       includeArchived: false,
+      includeAttachments: false,
       includePaths: false,
     });
     handle.stop();
   });
 
-  it('is the container list in the default order, with no ordering named', async () => {
+  it('is the container list newest first', async () => {
     const { transport, requests } = stubTransport([listAnswer([1])]);
     const client = freshClient();
     const handle = drive(
       client,
-      notePagesOptions(1, transport, (skip) => containerDescriptor(7, skip, false), true),
+      resourcePagesOptions(1, transport, (skip) => containerDescriptor(7, skip, false), true),
     );
 
     await settle(handle);
-    assert.equal('orderBy' in requests[0], false);
+    assert.deepEqual(requests[0].orderBy, [{ field: 'updatedAt', direction: 'desc' }]);
     assert.deepEqual(requests[0].scopes, [{ id: 7 }]);
     assert.equal(requests[0].recursive, false);
     handle.stop();
@@ -361,8 +366,8 @@ describe('two connections', () => {
     const b = stubTransport([listAnswer([2])]);
     const client = freshClient();
 
-    const first = drive(client, notePagesOptions(1, a.transport, feedDescriptor, true));
-    const second = drive(client, notePagesOptions(2, b.transport, feedDescriptor, true));
+    const first = drive(client, resourcePagesOptions(1, a.transport, feedDescriptor, true));
+    const second = drive(client, resourcePagesOptions(2, b.transport, feedDescriptor, true));
     await settle(first);
     await settle(second);
 
@@ -380,7 +385,7 @@ describe('two connections', () => {
 
   it('asks nothing at all without a transport', async () => {
     const client = freshClient();
-    const handle = drive(client, notePagesOptions(-1, null, feedDescriptor, true));
+    const handle = drive(client, resourcePagesOptions(-1, null, feedDescriptor, true));
 
     await settle(handle);
     assert.equal(handle.result().fetchStatus, 'idle');

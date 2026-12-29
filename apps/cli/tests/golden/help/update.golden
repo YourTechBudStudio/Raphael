@@ -14,8 +14,8 @@ pin the current id and revision for you. Conflicts are never retried
 automatically.
 
 --attach and --attach-upload place files in a note, and --remove-attachment
-archives one of its files by id. Each advances the note's revision; changing one
-of its files directly does not.
+permanently deletes one of its files by id. Adding or removing attachments does
+not advance the note's revision.
 
 Rules:
   Metadata is set once, at create. --active and --inactive apply only to
@@ -63,7 +63,7 @@ Options:
           Place an upload a failed attempt reported, without uploading it again.
           Repeatable.
       --remove-attachment <id>
-          Archive this file of the note. Repeatable.
+          Permanently delete this file of the note. Repeatable.
       --revision <n>
           Revision read previously. Required to replace the body; for other
           changes, an omitted revision is read just before sending.

@@ -1,12 +1,14 @@
 import { emptyDocument } from '@raphael/content/schema';
 import type { JsonObject } from '@raphael/contracts';
 import { deriveSlug } from '@raphael/contracts/nodes';
+import { eq } from 'drizzle-orm';
 import { Either } from 'effect';
 
 import { InvalidInput, UploadUnavailable } from './errors.ts';
-import { claimUpload, loadClaimable } from './file-store.ts';
-import { validatePlacement } from './resolve.ts';
-import { nodes } from './schema.ts';
+import { claimUpload, loadClaimable, unlinkAndMarkForNode } from './file-store.ts';
+import { clearArchiveCauses } from './lifecycle.ts';
+import { lookupScope, validatePlacement } from './resolve.ts';
+import { favorites, nodes } from './schema.ts';
 import { classifyFailure, raise } from './storage-failures.ts';
 import { safeRowId, type Orm } from './store.ts';
 import type { StoredNode } from './types.ts';
@@ -34,7 +36,11 @@ const EMPTY_BODY = JSON.stringify(emptyDocument());
  * body is the canonical empty document. The upload is loaded first, so an unavailable one is reported
  * before anything is written, and claimed last, which re-asserts it inside the transaction.
  */
-export const createFileNode = (orm: Orm, input: FileNodeInput, operation: string): number => {
+export const createFileNode = (
+  orm: Orm,
+  input: FileNodeInput,
+  operation: string,
+): { readonly id: number; readonly slug: string } => {
   const { parent, uploadId, now, field, index } = input;
   const at = index === undefined ? {} : { index };
 
@@ -82,5 +88,50 @@ export const createFileNode = (orm: Orm, input: FileNodeInput, operation: string
   const id = safeRowId(inserted.lastInsertRowid, operation);
 
   if (!claimUpload(orm, uploadId, id)) return raise(new UploadUnavailable({ field, ...at }));
-  return id;
+  return { id, slug: slug.right };
+};
+
+/**
+ * The one permanent file-node deletion routine: `files/delete`, `removeAttachments`, and `replaces`
+ * on create and move all call it inside their own write transaction.
+ *
+ * Clears `archive_causes` and `favorites` and atomically unlinks + marks the `files` row before
+ * deleting the node, satisfying all `ON DELETE restrict` foreign keys and `files_link_or_mark`.
+ * The existing `nodes_fts_after_delete` trigger removes the row from search, and ordinary
+ * collection later removes the stored bytes.
+ */
+export const deleteFileNode = (orm: Orm, fileNodeId: number, now: number): void => {
+  clearArchiveCauses(orm, fileNodeId);
+  orm.delete(favorites).where(eq(favorites.nodeId, fileNodeId)).run();
+  unlinkAndMarkForNode(orm, fileNodeId, now);
+  orm.delete(nodes).where(eq(nodes.id, fileNodeId)).run();
+};
+
+/**
+ * Validates `replaces` against the destination parent inside a write transaction. Returns `true`
+ * when the target file exists and should be deleted, or `false` when it is already gone. Refuses a
+ * non-file, a file under another parent, or `forbiddenId` (self-replace on move) with
+ * `invalid_input` on `replaces`.
+ */
+export const validateReplacedFile = (
+  orm: Orm,
+  replacesId: number,
+  expectedParentId: number | null,
+  operation: string,
+  forbiddenId?: number,
+): boolean => {
+  if (forbiddenId !== undefined && replacesId === forbiddenId) {
+    return raise(new InvalidInput({ field: 'replaces', reason: 'invalid' }));
+  }
+  const found = lookupScope(orm, { id: replacesId }, 'target', operation);
+  if (found === undefined) return false;
+  if (
+    found.kind !== 'node' ||
+    found.node.type !== 'resource' ||
+    found.node.kind !== 'file' ||
+    found.node.parentId !== expectedParentId
+  ) {
+    return raise(new InvalidInput({ field: 'replaces', reason: 'invalid' }));
+  }
+  return true;
 };
