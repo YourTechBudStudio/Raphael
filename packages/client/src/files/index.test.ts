@@ -16,6 +16,7 @@ import {
   BodyFailure,
   deleteFile,
   download,
+  downloadPreviewToFile,
   downloadToFile,
   prepareFileCreate,
   prepareUpload,
@@ -542,6 +543,87 @@ describe('downloadToFile', () => {
       transport,
       { id: 12 },
       'file:///tmp/out.pdf',
+      controller.signal,
+    );
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.failure.kind, 'cancelled');
+    assert.equal(sent.length, 0);
+  });
+});
+
+describe('downloadPreviewToFile', () => {
+  it('routes through fileDownload to /api/files/preview?id=... with Authorization', async () => {
+    const calls: { url: string; headers: Readonly<Record<string, string>>; dest: string }[] = [];
+    const { transport } = transportWithDownloader(
+      async () => {
+        throw new Error('fetch must not run');
+      },
+      async (req) => {
+        calls.push({ url: req.url, headers: req.headers, dest: req.destinationUri });
+      },
+    );
+    const result = await downloadPreviewToFile(transport, { id: 12 }, 'file:///tmp/preview.jpg');
+    assert.deepEqual(result, { ok: true, value: undefined });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.url, 'http://raphael.invalid/api/files/preview?id=12');
+    assert.equal(
+      calls[0]?.headers['authorization'] ?? calls[0]?.headers['Authorization'],
+      'Bearer secret-api-key-value-123456789012',
+    );
+    assert.equal(calls[0]?.dest, 'file:///tmp/preview.jpg');
+  });
+
+  it('refuses invalid id or blank destination before calling fileDownload', async () => {
+    const { transport } = transportWithDownloader(
+      async () => {
+        throw new Error('fetch must not run');
+      },
+      async () => {
+        throw new Error('sender must not run');
+      },
+    );
+    const badId = await downloadPreviewToFile(transport, { id: 0 }, 'file:///tmp/preview.jpg');
+    assert.equal(badId.ok, false);
+    if (!badId.ok) assert.equal(badId.failure.kind, 'invalid_request');
+    const badDest = await downloadPreviewToFile(transport, { id: 12 }, '   ');
+    assert.equal(badDest.ok, false);
+    if (!badDest.ok) assert.equal(badDest.failure.kind, 'invalid_request');
+  });
+
+  it('returns bad_response directly on native failure without issuing a follow-up get', async () => {
+    const { transport, sent } = transportWithDownloader(
+      async () => {
+        throw new Error('follow-up get must not run for previews');
+      },
+      async () => {
+        throw new Error('HTTP 404');
+      },
+    );
+    const result = await downloadPreviewToFile(transport, { id: 12 }, 'file:///tmp/preview.jpg');
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.failure.kind, 'bad_response');
+      assert.equal(result.failure.effect, 'read');
+      assert.equal(result.failure.delivery, 'unknown');
+    }
+    assert.equal(sent.length, 0);
+  });
+
+  it('returns cancelled when aborted without calling fetch', async () => {
+    const controller = new AbortController();
+    const { transport, sent } = transportWithDownloader(
+      async () => {
+        throw new Error('fetch must not run');
+      },
+      async () => {
+        controller.abort();
+        throw new Error('aborted');
+      },
+    );
+    const result = await downloadPreviewToFile(
+      transport,
+      { id: 12 },
+      'file:///tmp/preview.jpg',
       controller.signal,
     );
     assert.equal(result.ok, false);

@@ -604,7 +604,7 @@ export const buildApp = (dependencies: AppDependencies): Express => {
       }
       const result: Either.Either<OpenedFile, OperationFailure> = exit.value;
       if (result._tag === 'Left') {
-        refuse(state, route.label, res, result.left, false);
+        refuse(state, route.label, res, result.left, dependencies.admission() === 'stopping');
         return;
       }
       const opened = result.right;
@@ -612,12 +612,14 @@ export const buildApp = (dependencies: AppDependencies): Express => {
         await closeSource(opened.body);
         return;
       }
-      const headers = {
+      const headers: Record<string, string> = {
         'Content-Type': opened.mediaType,
         'Content-Length': String(opened.sizeBytes),
-        'Content-Disposition': encodeContentDisposition(opened.fileName),
         'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'no-store',
+        ...(opened.fileName === undefined
+          ? {}
+          : { 'Content-Disposition': encodeContentDisposition(opened.fileName) }),
       };
 
       if (opened.sizeBytes === 0) {

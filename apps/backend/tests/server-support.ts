@@ -60,6 +60,11 @@ export interface WithServerOptions {
     | 'socketTimeoutMs'
     | 'keepAliveTimeoutMs'
     | 'storageLayer'
+    | 'previewDecodeTimeoutMs'
+    | 'previewIdleTimeoutMs'
+    | 'previewMaxInputBytes'
+    | 'previewMaxPixels'
+    | 'previewWorkerUrl'
   >;
 }
 

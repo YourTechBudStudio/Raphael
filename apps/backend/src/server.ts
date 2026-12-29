@@ -1,7 +1,17 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { Cause, Either, ExecutionStrategy, Effect, Layer, Option, Runtime, Scope } from 'effect';
+import {
+  Cause,
+  Context,
+  Either,
+  ExecutionStrategy,
+  Effect,
+  Layer,
+  Option,
+  Runtime,
+  Scope,
+} from 'effect';
 
 import {
   ConfigurationError,
@@ -29,6 +39,7 @@ import {
   type DeferredRow,
 } from './modules/nodes/collection.ts';
 import type { NodeError } from './modules/nodes/errors.ts';
+import { PhotoPreview, photoPreviewLayer } from './modules/nodes/preview-service.ts';
 import { nodeRoutes } from './modules/nodes/routes.ts';
 
 /**
@@ -110,6 +121,16 @@ export interface ServeConfiguration {
    * database, in the same position, so a test double observes the real acquisition and release order.
    */
   readonly storageLayer?: Layer.Layer<FileStorage, Error>;
+  /** @internal Tests only: override the per-image preview decode timeout. */
+  readonly previewDecodeTimeoutMs?: number;
+  /** @internal Tests only: override the preview worker idle termination timeout. */
+  readonly previewIdleTimeoutMs?: number;
+  /** @internal Tests only: override the maximum input byte size for preview generation. */
+  readonly previewMaxInputBytes?: number;
+  /** @internal Tests only: override the maximum pixel count for preview generation. */
+  readonly previewMaxPixels?: number;
+  /** @internal Tests only: override the preview worker module URL. */
+  readonly previewWorkerUrl?: URL;
 }
 
 const routesFor = (release: string): readonly OperationRoute[] => [
@@ -183,7 +204,7 @@ export const serve = (
     const storageScope = yield* Scope.fork(yield* Effect.scope, ExecutionStrategy.sequential);
 
     let admission: 'starting' | 'open' | 'stopping' = 'starting';
-    let runtime: Runtime.Runtime<Db | FileStorage> | undefined;
+    let runtime: Runtime.Runtime<Db | FileStorage | PhotoPreview> | undefined;
     const inFlight = new Set<Promise<unknown>>();
 
     const app = buildApp({
@@ -229,6 +250,11 @@ export const serve = (
       () =>
         Effect.promise(async () => {
           admission = 'stopping';
+          // End the preview worker and wake waiting preview requests immediately so shutdown never
+          // waits for an in-flight or queued decode during connection drain.
+          if (runtime !== undefined) {
+            Context.get(runtime.context, PhotoPreview).stop();
+          }
           if (started) logger.log('info', 'server.stopping', { requests: inFlight.size });
 
           // `close` also closes idle keep-alive connections; busy ones get `drainMs` to finish.
@@ -273,11 +299,31 @@ export const serve = (
       fileStorageLayer(options.storage, databasePath, storageCredentials)
     ).pipe(Layer.mapError(startupFailure('storage')));
 
-    // The database is acquired first and the file store second, so release runs in reverse: the file
-    // store before the database.
-    const opened = yield* Layer.toRuntime(Layer.provideMerge(storage, database)).pipe(
-      Scope.extend(storageScope),
-    );
+    const preview = photoPreviewLayer({
+      logger,
+      ...(configuration.previewDecodeTimeoutMs === undefined
+        ? {}
+        : { decodeTimeoutMs: configuration.previewDecodeTimeoutMs }),
+      ...(configuration.previewIdleTimeoutMs === undefined
+        ? {}
+        : { idleTimeoutMs: configuration.previewIdleTimeoutMs }),
+      ...(configuration.previewMaxInputBytes === undefined
+        ? {}
+        : { maxInputBytes: configuration.previewMaxInputBytes }),
+      ...(configuration.previewMaxPixels === undefined
+        ? {}
+        : { maxPixels: configuration.previewMaxPixels }),
+      ...(configuration.previewWorkerUrl === undefined
+        ? {}
+        : { workerUrl: configuration.previewWorkerUrl }),
+    });
+
+    // Acquired in order: database, then file store, then preview service. Release runs in reverse:
+    // collection is interrupted first, then the preview service terminates its worker and joins
+    // any active storage calls, then the file store closes, then the database closes.
+    const opened = yield* Layer.toRuntime(
+      Layer.provideMerge(preview, Layer.provideMerge(storage, database)),
+    ).pipe(Scope.extend(storageScope));
     runtime = opened;
 
     // Forked last into the storage scope, so release interrupts it first. That interruption waits for

@@ -147,6 +147,9 @@ export class UploadUnavailable extends Data.TaggedError('UploadUnavailable')<{
 /** A file node whose bytes the configured store does not hold (D6). */
 export class FileMissing extends Data.TaggedError('FileMissing')<{}> {}
 
+/** A file for which no photo preview can be produced (unsupported type, corrupt, or oversized). */
+export class PreviewUnavailable extends Data.TaggedError('PreviewUnavailable')<{}> {}
+
 /**
  * The byte store failed, or the transfer was cancelled while storage was working. `detail` is our
  * words and is logged; it never names a key, a path or a file name.
@@ -182,6 +185,7 @@ export type NodeError =
   | NodeArchived
   | UploadUnavailable
   | FileMissing
+  | PreviewUnavailable
   | FileStorageUnavailable
   | UnsupportedContent
   | InternalFailure;
@@ -358,6 +362,11 @@ export const toPublicError = (error: NodeError): PublicApiError => {
       return {
         code: 'file_missing',
         message: "This file's stored bytes are missing from the server's file store.",
+      };
+    case 'PreviewUnavailable':
+      return {
+        code: 'preview_unavailable',
+        message: 'A preview is not available for this file.',
       };
     case 'FileStorageUnavailable':
       return { code: 'file_storage_unavailable', message: FILE_STORAGE_MESSAGES[error.operation] };

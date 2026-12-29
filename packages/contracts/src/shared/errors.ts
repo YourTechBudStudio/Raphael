@@ -35,6 +35,7 @@ export const API_ERROR_CODES = [
   'storage_busy',
   'upload_unavailable',
   'file_missing',
+  'preview_unavailable',
   'file_storage_unavailable',
   'internal_error',
 ] as const;
@@ -59,6 +60,7 @@ export const API_ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   storage_busy: 503,
   upload_unavailable: 409,
   file_missing: 404,
+  preview_unavailable: 404,
   file_storage_unavailable: 503,
   internal_error: 500,
 };

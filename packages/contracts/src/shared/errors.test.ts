@@ -26,6 +26,7 @@ test('every code has a status, and the catalog has no extras', () => {
       ['storage_busy', 503],
       ['upload_unavailable', 409],
       ['file_missing', 404],
+      ['preview_unavailable', 404],
       ['file_storage_unavailable', 503],
       ['internal_error', 500],
     ],
@@ -44,7 +45,12 @@ test('statuses are not reversible, which is why the mapping is one-directional',
   // Two codes share 404 for genuinely different reasons: the address named no entity, or the server
   // publishes no operation there at all. A client that only saw the status could not tell them apart.
   const missing = API_ERROR_CODES.filter((code) => API_ERROR_STATUS[code] === 404);
-  assert.deepEqual(missing, ['node_not_found', 'route_not_found', 'file_missing']);
+  assert.deepEqual(missing, [
+    'node_not_found',
+    'route_not_found',
+    'file_missing',
+    'preview_unavailable',
+  ]);
 });
 
 test('an envelope is a code and a message, and an unfamiliar code still decodes', () => {

@@ -1,0 +1,8 @@
+==== exit ====
+3
+==== stdout ====
+==== stderr ====
+No photo preview is available for /work.
+Nothing was changed.
+hint: Download the original file instead with raphael file get.
+code: preview_unavailable (404)

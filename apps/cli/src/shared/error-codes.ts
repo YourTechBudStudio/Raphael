@@ -383,6 +383,7 @@ export const SERVER_CODE_MEANINGS: Readonly<Record<ApiErrorCode, string>> = {
   upload_unavailable:
     'An upload named in the request does not exist, is already attached, or has expired.',
   file_missing: "The file exists, but its bytes are not in the server's current storage.",
+  preview_unavailable: 'No photo preview is available for this file.',
   file_storage_unavailable:
     "The server's file storage failed and nothing was changed; trying again may work.",
   internal_error:

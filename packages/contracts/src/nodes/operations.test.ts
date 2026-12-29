@@ -21,6 +21,7 @@ import { ATTACHMENTS_MAX_COUNT } from './files.ts';
 import {
   FILE_ROUTES,
   decodeDownloadRequest,
+  decodePreviewRequest,
   decodeFileDeleteRequest,
   decodeFileDeleteResponse,
   decodeSettleRequest,
@@ -1581,10 +1582,14 @@ test('the file routes and their decoders', () => {
   assert.deepEqual(FILE_ROUTES, {
     upload: { method: 'POST', path: '/api/files/upload' },
     download: { method: 'GET', path: '/api/files/get' },
+    preview: { method: 'GET', path: '/api/files/preview' },
     delete: { method: 'POST', path: '/api/files/delete' },
   });
   assert.equal(Either.isRight(decodeDownloadRequest({ target: { path: '/work/spec.pdf' } })), true);
   assert.equal(Either.isLeft(decodeDownloadRequest({ target: { id: 1 }, extra: 1 })), true);
+  assert.deepEqual(right(decodePreviewRequest({ target: { id: 7 } })), { target: { id: 7 } });
+  assert.equal(Either.isLeft(decodePreviewRequest({ target: { path: '/work/a.jpg' } })), true);
+  assert.equal(Either.isLeft(decodePreviewRequest({ target: { id: 0 } })), true);
   const upload = { id: 4, fileName: 'a.pdf', mediaType: 'application/pdf', sizeBytes: 0 };
   assert.equal(Either.isRight(decodeUploadResponse({ upload })), true);
   assert.equal(Either.isLeft(decodeUploadResponse({ upload: { ...upload, id: 0 } })), true);

@@ -873,17 +873,21 @@ export const NODE_ROUTES = {
 } as const satisfies Record<string, RouteDescriptor>;
 
 /**
- * File routes. Upload streams bytes in the request body, download serves bytes over GET, and delete
- * permanently removes one attachment.
+ * File routes. Upload streams bytes in the request body, download and preview serve bytes over GET,
+ * and delete permanently removes one attachment.
  */
 export const FILE_ROUTES = {
   upload: { method: 'POST', path: '/api/files/upload' },
   download: { method: 'GET', path: '/api/files/get' },
+  preview: { method: 'GET', path: '/api/files/preview' },
   delete: { method: 'POST', path: '/api/files/delete' },
 } as const satisfies Record<string, RouteDescriptor>;
 
 /** Which file to download. */
 export const DownloadRequest = Schema.Struct({ target: EntitySelector });
+
+/** Which file's photo preview to fetch (by node ID only). */
+export const PreviewRequest = Schema.Struct({ target: Schema.Struct({ id: NodeId }) });
 
 /** Permanently delete one attachment by node ID. */
 export const FileDeleteRequest = Schema.Struct({ target: Schema.Struct({ id: NodeId }) });
@@ -908,6 +912,8 @@ export const UploadResponse = Schema.Struct({
 
 export type DownloadRequest = Schema.Schema.Type<typeof DownloadRequest>;
 export type DownloadRequestInput = Schema.Schema.Encoded<typeof DownloadRequest>;
+export type PreviewRequest = Schema.Schema.Type<typeof PreviewRequest>;
+export type PreviewRequestInput = Schema.Schema.Encoded<typeof PreviewRequest>;
 export type FileDeleteRequest = Schema.Schema.Type<typeof FileDeleteRequest>;
 export type FileDeleteRequestInput = Schema.Schema.Encoded<typeof FileDeleteRequest>;
 export type FileDeleteResponse = Schema.Schema.Type<typeof FileDeleteResponse>;
@@ -918,6 +924,7 @@ export type UploadResponse = Schema.Schema.Type<typeof UploadResponse>;
 export type UploadResponseInput = Schema.Schema.Encoded<typeof UploadResponse>;
 
 export const decodeDownloadRequest = requestDecoder(DownloadRequest);
+export const decodePreviewRequest = requestDecoder(PreviewRequest);
 export const decodeFileDeleteRequest = requestDecoder(FileDeleteRequest);
 export const decodeFileDeleteResponse = responseDecoder(FileDeleteResponse);
 export const decodeSettleRequest = requestDecoder(SettleRequest);

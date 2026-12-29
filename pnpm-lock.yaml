@@ -217,6 +217,9 @@ importers:
       '@aws-sdk/client-s3':
         specifier: 3.1179.0
         version: 3.1179.0
+      '@imagemagick/magick-wasm':
+        specifier: 0.0.47
+        version: 0.0.47
       '@raphael/content':
         specifier: workspace:*
         version: link:../../packages/content
@@ -1803,6 +1806,9 @@ packages:
   '@expo/xcpretty@4.4.4':
     resolution: {integrity: sha512-4aQzz9vgxcNXFfo/iyNgDDYfsU5XGKKxWxZopw0cVotHiW+U8IJbIxMaxsINs6bHhtkG3StKNPcOrn3eBuxKPw==}
     hasBin: true
+
+  '@imagemagick/magick-wasm@0.0.47':
+    resolution: {integrity: sha512-RaFsyqRNx2o6RfLEVdYLoj9HbEG3vO0boZjQoVPBvk4O8rQPjXzeh54ttLDW8RfTj9WGYshtCccs0D+khPsYGQ==}
 
   '@isaacs/ttlcache@1.4.1':
     resolution: {integrity: sha512-RQgQ4uQ+pLbqXfOmieB91ejmLwvSgv9nLx6sT6sD83s7umBypgg+OIBOBbEUiJXrfpnp9j0mRhYYdzp9uqq3lA==}
@@ -6946,6 +6952,8 @@ snapshots:
       '@babel/code-frame': 7.29.7
       chalk: 4.1.2
       js-yaml: 4.3.2
+
+  '@imagemagick/magick-wasm@0.0.47': {}
 
   '@isaacs/ttlcache@1.4.1': {}
 

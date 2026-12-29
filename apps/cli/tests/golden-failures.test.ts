@@ -142,6 +142,7 @@ const TYPICAL_DETAILS: Readonly<Record<ApiErrorCode, ApiErrorDetails | undefined
   storage_busy: undefined,
   upload_unavailable: { field: 'attach', index: 0 },
   file_missing: undefined,
+  preview_unavailable: undefined,
   file_storage_unavailable: undefined,
   internal_error: undefined,
 };

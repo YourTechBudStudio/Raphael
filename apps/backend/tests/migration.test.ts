@@ -54,7 +54,13 @@ describe('migration assets', () => {
     ) as { entries: { tag: string; when: number }[] };
     assert.deepEqual(
       journal.entries.map((entry) => entry.tag),
-      ['0000_init', '0001_triggers_and_seed', '0002_files', '0003_mutation_requests'],
+      [
+        '0000_init',
+        '0001_triggers_and_seed',
+        '0002_files',
+        '0003_mutation_requests',
+        '0004_file_previews',
+      ],
     );
     withMigrated('applied', ({ db }) => {
       const applied = many<{ created_at: number }>(
@@ -201,7 +207,7 @@ describe('initialization', () => {
           2,
         );
         assert.equal(count(second.db, `SELECT count(*) AS c FROM nodes WHERE slug = 'kept'`), 1);
-        assert.equal(count(second.db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 4);
+        assert.equal(count(second.db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 5);
       } finally {
         second.close();
       }
@@ -351,7 +357,7 @@ describe('migration failure', () => {
       );
       assert.ok(!columns.includes('experiment'), 'partial DDL must not survive');
       assert.equal(count(connection.db, `SELECT count(*) AS c FROM nodes WHERE slug = 'live'`), 1);
-      assert.equal(count(connection.db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 4);
+      assert.equal(count(connection.db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 5);
     } finally {
       connection.close();
       temp.cleanup();
@@ -449,7 +455,7 @@ describe('the 0002 upgrade of a populated database', () => {
           'nodes_root_slug',
           'nodes_sibling_slug',
         ]);
-        assert.equal(count(db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 4);
+        assert.equal(count(db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 5);
         assert.equal(
           count(db, 'SELECT count(*) AS c FROM archive_causes WHERE node_id = ?', populated.note),
           1,
@@ -486,7 +492,7 @@ describe('the 0002 upgrade of a populated database', () => {
       const again = throughLayer(temp.file, (db) =>
         count(db, 'SELECT count(*) AS c FROM __drizzle_migrations'),
       );
-      assert.deepEqual(again, Exit.succeed(4));
+      assert.deepEqual(again, Exit.succeed(5));
     } finally {
       temp.cleanup();
     }

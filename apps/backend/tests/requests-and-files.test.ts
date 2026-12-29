@@ -15,6 +15,7 @@ import {
 import { collectUnlinkedFiles } from '../src/modules/nodes/collection.ts';
 import { createNode } from '../src/modules/nodes/create.ts';
 import { deleteFile } from '../src/modules/nodes/delete-file.ts';
+import { previewStorageKey } from '../src/modules/nodes/file-store.ts';
 import {
   call,
   download,
@@ -598,7 +599,7 @@ describe('permanent file deletion and replaces', () => {
           Effect.provideService(FileStorage, fakeStorage),
         ),
       );
-      assert.deepEqual(removedKeys, [storageKey]);
+      assert.deepEqual(removedKeys, [storageKey, previewStorageKey(storageKey)]);
       assert.equal(report.removed, 1);
       const afterCollect = connection.db
         .prepare('SELECT id FROM files WHERE id = ?')

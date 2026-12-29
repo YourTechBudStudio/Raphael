@@ -68,6 +68,8 @@ Server codes:
                                exist, is already attached, or has expired.
   file_missing                 Exit 3. The file exists, but its bytes are not in
                                the server's current storage.
+  preview_unavailable          Exit 3. No photo preview is available for this
+                               file.
   file_storage_unavailable     Exit 6. The server's file storage failed and
                                nothing was changed; trying again may work.
   internal_error               Exit 1, or 7 when a write may have been applied.

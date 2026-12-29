@@ -50,6 +50,7 @@ describe('the exit-code table', () => {
       storage_busy: 6,
       upload_unavailable: 4,
       file_missing: 3,
+      preview_unavailable: 3,
       file_storage_unavailable: 6,
       // Never "retryable": a write the server could not complete may have been applied.
       internal_error: 'server_fault',

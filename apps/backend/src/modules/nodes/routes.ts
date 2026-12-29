@@ -13,6 +13,7 @@ import { getNodePath } from './get-path.ts';
 import { getNode } from './get.ts';
 import { listNodes } from './list.ts';
 import { moveNode } from './move.ts';
+import { openPreview } from './preview.ts';
 import { settleRequest } from './requests.ts';
 import { searchNodes } from './search.ts';
 import { updateNode } from './update.ts';
@@ -155,6 +156,13 @@ export const nodeRoutes: readonly OperationRoute[] = [
     label: 'files.get',
     successStatus: 200,
     run: (body, signal) => Effect.mapError(openFile(body, signal), failureOf),
+  },
+  {
+    kind: 'download',
+    descriptor: FILE_ROUTES.preview,
+    label: 'files.preview',
+    successStatus: 200,
+    run: (body, signal) => Effect.mapError(openPreview(body, signal), failureOf),
   },
   {
     kind: 'json',

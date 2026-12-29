@@ -167,6 +167,10 @@ export const files = sqliteTable(
     createdAt: integer('created_at').notNull(),
     /** Set when collection marks the row for deletion. */
     markedAt: integer('marked_at'),
+    /** `'ready'` once a preview object is stored, `'unavailable'` when permanently unpreviewable, else `null`. */
+    previewState: text('preview_state'),
+    /** Byte size of the stored preview JPEG, present iff `preview_state = 'ready'`. */
+    previewSizeBytes: integer('preview_size_bytes'),
   },
   (t) => [
     unique('files_node_unique').on(t.nodeId),
@@ -187,6 +191,14 @@ export const files = sqliteTable(
     check('files_marked_at_safe', sql`marked_at IS NULL OR (${safeEpochMillis('marked_at')})`),
     // A linked row can never be marked, and a marked row can never be linked.
     check('files_link_or_mark', sql`node_id IS NULL OR marked_at IS NULL`),
+    check(
+      'files_preview_state_valid',
+      sql`preview_state IS NULL OR preview_state IN ('ready', 'unavailable')`,
+    ),
+    check(
+      'files_preview_size_matches_state',
+      sql`(preview_state IS 'ready') = (preview_size_bytes IS NOT NULL) AND (preview_size_bytes IS NULL OR (${positiveSafeInteger('preview_size_bytes')}))`,
+    ),
   ],
 );
 

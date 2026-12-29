@@ -15,6 +15,7 @@ import {
   decodeDownloadRequest,
   decodeFileDeleteRequest,
   decodeFileDeleteResponse,
+  decodePreviewRequest,
   decodeUploadResponse,
   encodeContentDisposition,
   fileNameFromContentDisposition,
@@ -301,6 +302,48 @@ export const downloadToFile = async (
     delivery: 'unknown',
     message: 'The file could not be downloaded. Try again.',
     diagnostic: 'file download failed after node read succeeded',
+  });
+};
+
+/**
+ * Downloads one photo's JPEG preview straight to disk through `TransportOptions.fileDownload`.
+ *
+ * Unlike `downloadToFile`, this does not issue a follow-up `get` probe when the native downloader
+ * fails: `transport.downloadToFile` returns `bad_response` for every non-cancelled native failure
+ * (including `404 preview_unavailable` and offline network errors), so a failure from this
+ * operation says nothing about whether the server can be reached. Callers must not feed preview
+ * failures into reachability tracking and should simply draw the fallback card.
+ */
+export const downloadPreviewToFile = async (
+  transport: Transport,
+  target: { readonly id: number },
+  destinationUri: string,
+  signal?: AbortSignal,
+): Promise<ClientResult<void>> => {
+  const decoded = decodePreviewRequest({ target });
+  if (Either.isLeft(decoded)) {
+    return fail({
+      kind: 'invalid_request',
+      effect: 'read',
+      delivery: 'not_sent',
+      message: 'The request is not valid.',
+      issues: [invalidRequestIssueFrom(decoded.left, { target })],
+    });
+  }
+  if (typeof destinationUri !== 'string' || destinationUri.trim().length === 0) {
+    return fail({
+      kind: 'invalid_request',
+      effect: 'read',
+      delivery: 'not_sent',
+      message: 'The destination path is not valid.',
+    });
+  }
+
+  return transport.downloadToFile({
+    route: FILE_ROUTES.preview,
+    query: downloadQueryFor(decoded.right.target),
+    destinationUri,
+    ...(signal === undefined ? {} : { signal }),
   });
 };
 

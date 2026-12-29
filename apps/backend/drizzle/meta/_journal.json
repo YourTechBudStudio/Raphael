@@ -29,6 +29,13 @@
       "when": 1798515600000,
       "tag": "0003_mutation_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798519200000,
+      "tag": "0004_file_previews",
+      "breakpoints": true
     }
   ]
 }

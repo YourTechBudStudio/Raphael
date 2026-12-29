@@ -1004,6 +1004,12 @@ const SERVER_CODES: Readonly<Record<ApiErrorCode, CodeWording>> = {
     hint: "Check the server's storage configuration: it may have changed since the file was stored.",
   }),
 
+  preview_unavailable: (_details, { context }) => ({
+    code: 'preview_unavailable',
+    message: `No photo preview is available for ${context.subject === undefined ? 'this file' : label(context.subject)}.`,
+    hint: 'Download the original file instead with raphael file get.',
+  }),
+
   file_storage_unavailable: (_details, { context }) =>
     context.upload !== undefined
       ? {

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { and, asc, eq, gt, isNotNull, isNull, lte, sql, type SQL } from 'drizzle-orm';
 
 import { files } from './schema.ts';
@@ -12,6 +14,8 @@ import type { Orm } from './store.ts';
  * still claim is exactly a row collection may not yet delete.
  */
 
+export type PreviewState = 'ready' | 'unavailable';
+
 export interface StoredContent {
   readonly id: number;
   readonly nodeId: number | null;
@@ -20,7 +24,16 @@ export interface StoredContent {
   readonly mediaType: string;
   readonly sizeBytes: number;
   readonly createdAt: number;
+  readonly previewState: PreviewState | null;
+  readonly previewSizeBytes: number | null;
 }
+
+/**
+ * Deterministic derived storage key for a file's photo preview: 32 lowercase hex characters,
+ * distinct from `storageKey`, so collection removes both keys without storing a second key column.
+ */
+export const previewStorageKey = (storageKey: string): string =>
+  createHash('sha256').update(`preview:v1:${storageKey}`).digest('hex').slice(0, 32);
 
 /** Claim eligibility: the one predicate note mutations and collection share. */
 const eligible = and(isNull(files.nodeId), isNull(files.markedAt));
@@ -62,10 +75,40 @@ const CONTENT_COLUMNS = {
   mediaType: files.mediaType,
   sizeBytes: files.sizeBytes,
   createdAt: files.createdAt,
+  previewState: files.previewState,
+  previewSizeBytes: files.previewSizeBytes,
 } as const;
 
+const toStoredContent = (
+  row:
+    | {
+        readonly id: number;
+        readonly nodeId: number | null;
+        readonly storageKey: string;
+        readonly fileName: string;
+        readonly mediaType: string;
+        readonly sizeBytes: number;
+        readonly createdAt: number;
+        readonly previewState: string | null;
+        readonly previewSizeBytes: number | null;
+      }
+    | undefined,
+): StoredContent | undefined =>
+  row === undefined
+    ? undefined
+    : {
+        ...row,
+        previewState:
+          row.previewState === 'ready' || row.previewState === 'unavailable'
+            ? row.previewState
+            : null,
+      };
+
 /** Records an unlinked upload and returns its id, the upload ID. */
-export const recordUpload = (orm: Orm, row: Omit<StoredContent, 'id' | 'nodeId'>): number =>
+export const recordUpload = (
+  orm: Orm,
+  row: Omit<StoredContent, 'id' | 'nodeId' | 'previewState' | 'previewSizeBytes'>,
+): number =>
   orm
     .insert(files)
     .values({
@@ -80,11 +123,13 @@ export const recordUpload = (orm: Orm, row: Omit<StoredContent, 'id' | 'nodeId'>
 
 /** The upload, while it is still claimable: unlinked and not marked for collection. */
 export const loadClaimable = (orm: Orm, uploadId: number): StoredContent | undefined =>
-  orm
-    .select(CONTENT_COLUMNS)
-    .from(files)
-    .where(and(eq(files.id, uploadId), eligible))
-    .get();
+  toStoredContent(
+    orm
+      .select(CONTENT_COLUMNS)
+      .from(files)
+      .where(and(eq(files.id, uploadId), eligible))
+      .get(),
+  );
 
 /**
  * Links the upload to its file node. `true` when exactly one row changed, which re-asserts the claim
@@ -99,7 +144,44 @@ export const claimUpload = (orm: Orm, uploadId: number, nodeId: number): boolean
 
 /** The stored content of a file node. */
 export const contentOf = (orm: Orm, nodeId: number): StoredContent | undefined =>
-  orm.select(CONTENT_COLUMNS).from(files).where(eq(files.nodeId, nodeId)).get();
+  toStoredContent(orm.select(CONTENT_COLUMNS).from(files).where(eq(files.nodeId, nodeId)).get());
+
+/** The stored content row by `files.id`, for re-checking state inside a preview slot. */
+export const fileById = (orm: Orm, fileId: number): StoredContent | undefined =>
+  toStoredContent(orm.select(CONTENT_COLUMNS).from(files).where(eq(files.id, fileId)).get());
+
+/**
+ * Resets a linked, unmarked file row's preview state back to `NULL` before regenerating a missing
+ * preview object, so the row never claims `ready` over an in-progress or partial write.
+ */
+export const clearPreviewState = (orm: Orm, fileId: number): boolean =>
+  orm
+    .update(files)
+    .set({ previewState: null, previewSizeBytes: null })
+    .where(and(eq(files.id, fileId), isNotNull(files.nodeId), isNull(files.markedAt)))
+    .run().changes === 1;
+
+/**
+ * Marks a linked, unmarked file row's preview as ready with its byte size. Returns `true` iff the
+ * row still existed, was linked, and was not marked for collection.
+ */
+export const markPreviewReady = (orm: Orm, fileId: number, sizeBytes: number): boolean =>
+  orm
+    .update(files)
+    .set({ previewState: 'ready', previewSizeBytes: sizeBytes })
+    .where(and(eq(files.id, fileId), isNotNull(files.nodeId), isNull(files.markedAt)))
+    .run().changes === 1;
+
+/**
+ * Permanently records that a linked, unmarked file cannot produce a preview (wrong signature,
+ * corrupt data, or exceeding size/pixel limits). Returns `true` iff the row was updated.
+ */
+export const markPreviewUnavailable = (orm: Orm, fileId: number): boolean =>
+  orm
+    .update(files)
+    .set({ previewState: 'unavailable', previewSizeBytes: null })
+    .where(and(eq(files.id, fileId), isNotNull(files.nodeId), isNull(files.markedAt)))
+    .run().changes === 1;
 
 /**
  * Unlinks a file node's stored object and marks it for collection in one statement so the

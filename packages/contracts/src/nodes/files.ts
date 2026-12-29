@@ -249,6 +249,30 @@ export const safeFileName = (fileName: string): string => {
   return safe === '' || safe === '.' || safe === '..' ? 'file' : safe;
 };
 
+/** Media types the server can render into a photo preview. SVG is deliberately excluded. */
+export const PREVIEWABLE_IMAGE_MEDIA_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/heic',
+  'image/heif',
+  'image/avif',
+] as const;
+
+const PREVIEWABLE_IMAGE_MEDIA_TYPE_SET: ReadonlySet<string> = new Set(
+  PREVIEWABLE_IMAGE_MEDIA_TYPES,
+);
+
+/**
+ * Whether a stored file's media type can have a server-made photo preview. Shared by the server
+ * and the phone so summaries do not need a separate flag. Ignores case and media-type parameters.
+ */
+export const isPreviewableImageMediaType = (mediaType: string): boolean => {
+  const base = (mediaType.split(';')[0] ?? '').trim().toLowerCase();
+  return PREVIEWABLE_IMAGE_MEDIA_TYPE_SET.has(base);
+};
+
 /** What a file node's summary says about its stored content. */
 export const FileDescriptor = Schema.Struct({
   fileName: Schema.String,
