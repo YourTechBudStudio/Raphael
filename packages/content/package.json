@@ -19,6 +19,10 @@
       "types": "./dist/validation/index.d.ts",
       "default": "./dist/validation/index.js"
     },
+    "./editing": {
+      "types": "./dist/editing/index.d.ts",
+      "default": "./dist/editing/index.js"
+    },
     "./conversion": {
       "types": "./dist/conversion/index.d.ts",
       "default": "./dist/conversion/index.js"

@@ -27,12 +27,24 @@ import { tokenizeMarkdown } from './parser.ts';
  */
 
 /** What one import degraded, collected while converting. */
-type Degraded = Set<DegradedConstruct>;
+export type Degraded = Set<DegradedConstruct>;
 
 /** A task list item starts with a checkbox: `[ ]`, `[x]` or `[X]`, then space or the end. */
 const TASK_MARKER = /^\[[ xX]\](?:[ \t]|$)/u;
 
-interface MutableNode {
+/**
+ * What differs between a submitted document and text entering an editor. A document's soft line
+ * break is a space; in an editor the author saw two lines, so it stays a line break. A document
+ * reports a link with no label as lost; an editor has nobody to report to, so it keeps the source.
+ */
+export interface ConversionPolicy {
+  readonly softBreak: 'space' | 'hardBreak';
+  readonly emptyLink: 'drop' | 'source';
+}
+
+const DOCUMENT_POLICY: ConversionPolicy = { softBreak: 'space', emptyLink: 'drop' };
+
+export interface MutableNode {
   type: string;
   attrs?: Record<string, unknown>;
   content?: MutableNode[];
@@ -97,7 +109,11 @@ const UNESCAPED_FOOTNOTE = /(?<!\\)\[\^[^\]\s]+\]/u;
  * whose destination fails policy degrades to its literal Markdown source instead of becoming a
  * clickable mark or rejecting the whole import.
  */
-const convertInline = (token: Token, degraded: Degraded): MutableNode[] => {
+export const convertInline = (
+  token: Token,
+  degraded: Degraded,
+  policy: ConversionPolicy,
+): MutableNode[] => {
   const out: MutableNode[] = [];
   // Plain text runs, code spans excluded, for the raw HTML check after the loop.
   let plain = '';
@@ -158,11 +174,15 @@ const convertInline = (token: Token, degraded: Degraded): MutableNode[] => {
           push(`[](${String(closed.attrs['href'] ?? '')})`);
         }
         // An allowed link with no label has no text for its mark, so it is not stored at all.
-        if (closed?.type === 'link' && linkStarts.pop() === out.length) degraded.add('empty_link');
+        if (closed?.type === 'link' && linkStarts.pop() === out.length) {
+          if (policy.emptyLink === 'source') push(`[](${String(closed.attrs?.['href'] ?? '')})`);
+          else degraded.add('empty_link');
+        }
         break;
       }
       case 'softbreak':
-        push(' ');
+        if (policy.softBreak === 'space') push(' ');
+        else out.push({ type: 'hardBreak' });
         break;
       case 'hardbreak':
         out.push({ type: 'hardBreak' });
@@ -205,10 +225,11 @@ const convertInline = (token: Token, degraded: Degraded): MutableNode[] => {
 
 const HEADING_LEVELS: ReadonlySet<number> = new Set(SUPPORTED_HEADING_LEVELS);
 
-const convertTokens = (
+export const convertTokens = (
   tokens: readonly Token[],
   source: string,
   degraded: Degraded,
+  policy: ConversionPolicy = DOCUMENT_POLICY,
 ): MutableNode => {
   const lines = source.split('\n');
   const root: MutableNode = { type: 'doc', content: [] };
@@ -307,7 +328,7 @@ const convertTokens = (
         const parent = top();
         const content = (parent.content ??= []);
         // Never spread: an inline run can hold hundreds of thousands of nodes.
-        for (const node of convertInline(token, degraded)) content.push(node);
+        for (const node of convertInline(token, degraded, policy)) content.push(node);
         break;
       }
       default: {

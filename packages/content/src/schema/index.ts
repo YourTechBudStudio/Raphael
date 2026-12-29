@@ -2,8 +2,8 @@
  * The supported schema and everything that depends on it: the shared extension list, strict
  * validation, canonical serialization, and plain-text derivation.
  *
- * Markdown conversion deliberately does not live here, so a consumer that needs the schema — the
- * editor later — does not pull a Markdown parser with it.
+ * Markdown conversion deliberately does not live here, so a consumer that needs only the schema does
+ * not pull a Markdown parser with it. An editor uses `@raphael/content/editing`, which adds one.
  */
 
 export { contentExtensions } from './extensions.ts';

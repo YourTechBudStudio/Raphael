@@ -4,6 +4,7 @@ import MarkdownIt from 'markdown-it';
 import type { Token } from 'markdown-it';
 
 import { contentFailure, type ContentFailure } from '../failures.ts';
+import { isAllowedHref } from '../validation/index.ts';
 
 /**
  * The one configured parser instance. Every bound below is part of a single tested configuration —
@@ -41,12 +42,15 @@ export const MARKDOWN_NESTING_GUARD = MARKDOWN_MAX_NESTING - 2;
 /** Markdown is bounded by the shared request budget here too: internal callers bypass HTTP. */
 export const MARKDOWN_MAX_BYTES = REQUEST_MAX_BYTES;
 
-const parser = new MarkdownIt('default', {
-  html: false,
-  linkify: false,
-  typographer: false,
-  maxNesting: MARKDOWN_MAX_NESTING,
-});
+const createParser = () =>
+  new MarkdownIt('default', {
+    html: false,
+    linkify: false,
+    typographer: false,
+    maxNesting: MARKDOWN_MAX_NESTING,
+  });
+
+const parser = createParser();
 
 /**
  * Link destinations are stored exactly as written.
@@ -71,6 +75,23 @@ parser.normalizeLink = (url: string): string => url;
  */
 parser.validateLink = (): boolean => true;
 
+/**
+ * The same parser, for text entering an editor rather than a document submitted as Markdown.
+ *
+ * Such text is often not Markdown at all, so the rules that reinterpret or remove ordinary writing
+ * are off: indentation is not code, a line over dashes is not a heading, and `[1]: https://…` is not
+ * a definition that vanishes. Bare `http:` and `https:` addresses are recognized so that
+ * `__init__.py` inside one is not read as emphasis; no other address is protected. A refused link stays exactly as it was written.
+ */
+const fragmentParser = createParser();
+fragmentParser.disable(['code', 'lheading', 'reference']);
+fragmentParser.set({ linkify: true });
+fragmentParser.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
+fragmentParser.linkify.add('ftp:', null).add('//', null);
+fragmentParser.normalizeLink = (url: string): string => url;
+fragmentParser.normalizeLinkText = (url: string): string => url;
+fragmentParser.validateLink = isAllowedHref;
+
 const utf8Bytes = (value: string): number => {
   let bytes = 0;
   for (const codePoint of value) {
@@ -85,14 +106,15 @@ export interface ParsedMarkdown {
   readonly source: string;
 }
 
-export const tokenizeMarkdown = (
+const tokenize = (
   markdown: string,
+  parse: (source: string) => Token[],
 ): Either.Either<ParsedMarkdown, ContentFailure> => {
   if (utf8Bytes(markdown) > MARKDOWN_MAX_BYTES) {
     return Either.left(contentFailure('markdown_too_large', [], { limit: MARKDOWN_MAX_BYTES }));
   }
 
-  const tokens = parser.parse(markdown, {});
+  const tokens = parse(markdown);
 
   for (const token of tokens) {
     if (token.level >= MARKDOWN_NESTING_GUARD) {
@@ -104,3 +126,15 @@ export const tokenizeMarkdown = (
 
   return Either.right({ tokens, source: markdown });
 };
+
+export const tokenizeMarkdown = (markdown: string): Either.Either<ParsedMarkdown, ContentFailure> =>
+  tokenize(markdown, (source) => parser.parse(source, {}));
+
+/** `inline` reads text that continues a line, where a leading `-` or `#` is only a character. */
+export const tokenizeFragment = (
+  markdown: string,
+  inline: boolean,
+): Either.Either<ParsedMarkdown, ContentFailure> =>
+  tokenize(markdown, (source) =>
+    inline ? fragmentParser.parseInline(source, {}) : fragmentParser.parse(source, {}),
+  );

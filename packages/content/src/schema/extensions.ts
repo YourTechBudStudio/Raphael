@@ -27,6 +27,26 @@ const CanonicalLink = Link.extend({
 });
 
 /**
+ * Ordered lists are numbered from a non-negative start. Upstream also reads lettered and roman
+ * markers, from HTML and through its own plain-text paste handler, into a `type` that validation
+ * refuses: pasting `A. Smith` left a note that could not be saved. So nothing here produces one, and
+ * plain text is read by the shared Markdown conversion instead (`@raphael/content/editing`).
+ */
+const CanonicalOrderedList = OrderedList.extend({
+  addAttributes: () => ({
+    start: {
+      default: 1,
+      parseHTML: (element) => {
+        const start = Number(element.getAttribute('start') ?? 1);
+        return Number.isSafeInteger(start) && start >= 0 ? start : 1;
+      },
+    },
+    type: { default: null, parseHTML: () => null },
+  }),
+  addProseMirrorPlugins: () => [],
+});
+
+/**
  * The supported document schema, shared by validation here and by the editor later. Extensions are
  * listed individually and pinned rather than assembled from StarterKit: a starter bundle can gain
  * nodes in a patch release, which is precisely what an allowlist must not do.
@@ -39,7 +59,7 @@ export const contentExtensions = (): AnyExtension[] => [
   Text,
   Heading.configure({ levels: [...SUPPORTED_HEADING_LEVELS] }),
   BulletList,
-  OrderedList,
+  CanonicalOrderedList,
   ListItem,
   CodeBlock,
   Blockquote,
