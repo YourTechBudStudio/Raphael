@@ -4,6 +4,7 @@ import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { NodeMark, type MarkKind } from '../marks';
 import { colors } from '../theme';
 import { PressableFeedback } from './PressableFeedback';
+import { TOUCH_TARGET } from './touch-target';
 
 export type ChipVariant = 'default' | 'warm';
 
@@ -68,6 +69,8 @@ export function Chip({
           warm ? 'font-body-semibold' : 'font-body-medium',
           'shrink text-[15px] text-ink',
         ].join(' ')}
+        // The pill keeps its height, so its text stops growing where it would be cut off.
+        maxFontSizeMultiplier={1.6}
         numberOfLines={1}
       >
         {label}
@@ -103,7 +106,7 @@ export function Chip({
       className={surfaceClassName}
       disabled={disabled}
       onPress={onPress}
-      style={style}
+      style={[{ minHeight: TOUCH_TARGET.minHeight }, style]}
       testID={testID}
     >
       {content}

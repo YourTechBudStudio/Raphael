@@ -363,7 +363,13 @@ describe('keeping a row in step with the screen', () => {
       assert.deepEqual(written, [
         { title: 'On screen', body: { type: 'doc', content: ['typed'] } },
       ]);
-      assert.equal(handle.failed, true, 'and still says the flush did not take everything');
+      assert.equal(handle.failed, false, 'a paused editor still holds its writing');
+
+      await act(async () => {
+        setAppState('active');
+      });
+      await settle();
+      assert.equal(handle.failed, true, 'and one that stays silent once it is back is a failure');
     } finally {
       act(() => {
         setAppState('active');

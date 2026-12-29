@@ -22,7 +22,9 @@ import {
   type NodeType,
   type ResourceKind,
 } from '@raphael/contracts/nodes';
+import { notifyManager } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
+import { useMemo } from 'react';
 import { AppState } from 'react-native';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
@@ -45,6 +47,7 @@ import { isOnline, onBackOnline, useConnectionStore } from '../../connection';
 import {
   isUnfinishedFile,
   sameOwner,
+  type AddFileFailure,
   type AddFilesResult,
   type FileOwner,
   type PendingFile,
@@ -52,6 +55,7 @@ import {
   type StagedFileInput,
 } from '../files.ts';
 import { createHandoff, type Handoff, type HandoffSession } from '../handoff.ts';
+import { displacePendingFile, isDraftLockedForFileChange } from '../replace-pending.ts';
 import {
   createProblem,
   hasWriting,
@@ -69,6 +73,14 @@ import {
 } from '../row.ts';
 import { createRunner, type Runner, type Synced } from '../runner.ts';
 import { announce } from '../state/notice.ts';
+import {
+  beginParentRead,
+  forgetSettled,
+  recordLanded,
+  recordRemoved,
+  useSettledState,
+  type LandedFile,
+} from '../state/settled.ts';
 import { DATABASE_NAME, MIGRATIONS, openUnsentStore, type UnsentStore } from '../store.ts';
 
 /** The database the old capture machinery kept. Nothing reads it any more. */
@@ -188,6 +200,7 @@ const runNoteAttachmentsRefresh = async (noteId: number): Promise<void> => {
         return;
       }
 
+      const read = beginParentRead(noteId);
       const result = await getNode(current.transport, {
         target: { id: noteId },
         format: 'tiptap',
@@ -210,6 +223,9 @@ const runNoteAttachmentsRefresh = async (noteId: number): Promise<void> => {
 
           return { ...cached, attachments: fresh.attachments };
         });
+        // React Query tells the screens a moment after the cache changes. Behind that in the same
+        // queue, so a landed file is not forgotten before the list that has it is on screen.
+        notifyManager.schedule(read);
       }
 
       if (!state.trailing) return;
@@ -343,6 +359,18 @@ const open = async (
           patchCachedEntityFromReceipt(event.row, event.receipt, event.activation);
         }
       },
+      onFileLanding: ({ file, parentId, nodeId, slug }) => {
+        recordLanded({
+          fileId: file.id,
+          nodeId,
+          parentId,
+          slug,
+          fileName: file.fileName,
+          mediaType: file.mediaType,
+          sizeBytes: file.sizeBytes,
+          replaces: file.replaces,
+        });
+      },
       onFileLanded: (event) => {
         if (event.parent.type === 'note') {
           refreshNoteAttachments(event.parent.id, event.activation);
@@ -375,6 +403,9 @@ const open = async (
         liveHandoff.applyLandedNote(rowId, requestId, landed),
       cache: rememberCachedEntity,
       patchCacheFromReceipt: patchCachedEntityFromReceipt,
+      onRemovalLanding: (removal) => {
+        recordRemoved({ nodeId: removal.fileNodeId, parentId: removal.parentId });
+      },
       onRemovalRefused: (_removal, failure) => {
         announce(failure.message);
       },
@@ -450,6 +481,7 @@ const open = async (
       const activation = state.phase.kind === 'active' ? state.phase.session.activation : null;
       const before = previous.phase.kind === 'active' ? previous.phase.session.activation : null;
 
+      if (activation !== before) forgetSettled();
       if (activation !== null && activation !== before) {
         sealed = false;
         liveHandoff.resetZeroByteBackoff();
@@ -528,6 +560,48 @@ export const usePendingRemovals = (parentId: number | null): readonly PendingRem
       parentId === null ? [] : state.removals.filter((removal) => removal.parentId === parentId),
     ),
   );
+
+/** What this phone knows about a parent's stored files that its last read of them may not show. */
+export interface StoredFileChanges {
+  /** Landed, and possibly missing from the list. Leave out any whose `nodeId` the list has. */
+  readonly landed: readonly LandedFile[];
+  /** Removed, being removed, or being replaced: not to be shown even if the list has them. */
+  readonly hidden: ReadonlySet<number>;
+  /** The key a stored file's row or card keeps from when it was pending. */
+  readonly rowKey: (nodeId: number) => string;
+}
+
+/** `null` is every parent, for a list that spans them. */
+export const useStoredFileChanges = (parentId: number | null): StoredFileChanges => {
+  const { landed, removed, rowKeys } = useSettledState();
+  const files = useUnsentState((state) => state.files);
+  const removals = useUnsentState((state) => state.removals);
+
+  return useMemo(() => {
+    const here = (id: number) => parentId === null || parentId === id;
+    const pendingIds = new Set(files.map((file) => file.id));
+    const mine = landed.filter((it) => here(it.parentId));
+    const replaced = [
+      ...files.flatMap((file) =>
+        !file.dropped && 'parent' in file.owner && here(file.owner.parent.id)
+          ? [file.replaces]
+          : [],
+      ),
+      ...mine.map((it) => it.replaces),
+    ].filter((id) => id !== null);
+
+    return {
+      // For the instant both exist, the pending row is the one shown.
+      landed: mine.filter((it) => !pendingIds.has(it.fileId)),
+      hidden: new Set([
+        ...removed.filter((it) => here(it.parentId)).map((it) => it.nodeId),
+        ...removals.filter((it) => here(it.parentId)).map((it) => it.fileNodeId),
+        ...replaced,
+      ]),
+      rowKey: (nodeId) => rowKeys[nodeId] ?? `node-${String(nodeId)}`,
+    };
+  }, [files, landed, parentId, removals, removed, rowKeys]);
+};
 
 /** Live upload progress (`0..1`) keyed by `fileId`, optionally scoped to one owner. */
 export const useUploadProgress = (owner?: FileOwner): Readonly<Record<string, number>> =>
@@ -713,7 +787,13 @@ export const saveDraft = async (id: string): Promise<SaveResult> => {
 
       for (const file of draftFiles) {
         if (file.status === 'failed' || file.reason === 'other') {
-          await tx.putFile({ ...file, status: 'waiting', reason: null, error: null });
+          await tx.putFile({
+            ...file,
+            status: 'waiting',
+            reason: null,
+            error: null,
+            clashHolder: null,
+          });
         }
       }
       const updatedFiles = (await tx.filesByDraft(id)).filter((file) => !file.dropped);
@@ -844,6 +924,7 @@ export const writeEdit = async (
 const COPY_FAILED_MESSAGE = 'Couldn’t copy this file onto this phone.';
 const DRAFT_GONE_MESSAGE = 'This note is no longer a draft.';
 const SERVER_CHANGED_MESSAGE = 'The connection changed while copying this file.';
+const HOLDER_CHANGED_MESSAGE = 'The file it was going to replace was sent meanwhile. Choose again.';
 const TOO_MANY_FILES_MESSAGE = `A note can have at most ${String(ATTACHMENTS_MAX_COUNT)} files.`;
 
 /**
@@ -851,6 +932,10 @@ const TOO_MANY_FILES_MESSAGE = `A note can have at most ${String(ATTACHMENTS_MAX
  * Protects in-progress copies from orphan sweeps by storage ID, guards against server switches
  * during copy, enforces `ATTACHMENTS_MAX_COUNT` on drafts, and handles drafts that were left or
  * landed while copying was in progress.
+ *
+ * A file with `replacesPending` drops that file in the same transaction and takes over what it was
+ * replacing, so neither is ever missing or there twice. When that file can no longer be dropped,
+ * nothing changes and the new one comes back with `holderChanged`.
  */
 export const addFiles = async (
   owner: FileOwner,
@@ -862,7 +947,12 @@ export const addFiles = async (
   if (live === null || sealed) {
     return {
       added: [],
-      failed: inputs.map((input) => ({ fileName: input.fileName, error: COPY_FAILED_MESSAGE })),
+      failed: inputs.map((input, index) => ({
+        index,
+        fileName: input.fileName,
+        error: COPY_FAILED_MESSAGE,
+        holderChanged: false,
+      })),
     };
   }
 
@@ -872,12 +962,21 @@ export const addFiles = async (
     readonly stagingKey: string;
     readonly sizeBytes: number;
     readonly input: StagedFileInput;
+    readonly index: number;
   }
 
   const copied: CopiedEntry[] = [];
-  const failed: { readonly fileName: string; readonly error: string }[] = [];
+  const failed: AddFileFailure[] = [];
+  const fail = (entry: Pick<CopiedEntry, 'input' | 'index'>, error: string, changed = false) => {
+    failed.push({
+      index: entry.index,
+      fileName: entry.input.fileName,
+      error,
+      holderChanged: changed,
+    });
+  };
 
-  for (const input of inputs) {
+  for (const [index, input] of inputs.entries()) {
     const id = randomUUID();
     const key = storageKey(id, input.fileName);
     const storageId = storageKeyId(key);
@@ -886,10 +985,10 @@ export const addFiles = async (
     try {
       const { sizeBytes } = await stagingPort.copyToStaging(input.sourceUri, key);
 
-      copied.push({ id, storageId, stagingKey: key, sizeBytes, input });
+      copied.push({ id, storageId, stagingKey: key, sizeBytes, input, index });
     } catch (cause) {
       console.warn(`unsent: failed to stage file (${id})`, cause);
-      failed.push({ fileName: input.fileName, error: COPY_FAILED_MESSAGE });
+      fail({ input, index }, COPY_FAILED_MESSAGE);
       activeCopyIds.delete(storageId);
     }
   }
@@ -897,6 +996,9 @@ export const addFiles = async (
   const added: PendingFile[] = [];
   const toUnlink: string[] = [];
   let joinedPendingDraft = false;
+  /** Native jobs of the files these took the place of. */
+  const droppedJobs: string[] = [];
+  let droppedAny = false;
 
   try {
     const connectionChanged = (session()?.activation ?? null) !== startActivation;
@@ -912,7 +1014,7 @@ export const addFiles = async (
           if (draftRow === undefined || draftRow.cancel === 'discard') {
             for (const entry of copied) {
               toUnlink.push(entry.stagingKey);
-              failed.push({ fileName: entry.input.fileName, error: DRAFT_GONE_MESSAGE });
+              fail(entry, DRAFT_GONE_MESSAGE);
             }
 
             return;
@@ -935,9 +1037,24 @@ export const addFiles = async (
             : Number.POSITIVE_INFINITY;
 
         for (const entry of copied) {
+          let inherited: number | null = null;
+
+          if (entry.input.replacesPending !== undefined) {
+            const old = await displacePendingFile(tx, entry.input.replacesPending, resolvedOwner);
+
+            if (old.kind === 'changed') {
+              toUnlink.push(entry.stagingKey);
+              fail(entry, HOLDER_CHANGED_MESSAGE, true);
+              continue;
+            }
+            if (old.jobId !== null) droppedJobs.push(old.jobId);
+            droppedAny = true;
+            inherited = old.replaces;
+            remainingDraftSlots += 1;
+          }
           if (remainingDraftSlots <= 0) {
             toUnlink.push(entry.stagingKey);
-            failed.push({ fileName: entry.input.fileName, error: TOO_MANY_FILES_MESSAGE });
+            fail(entry, TOO_MANY_FILES_MESSAGE);
             continue;
           }
 
@@ -948,7 +1065,7 @@ export const addFiles = async (
             fileName: entry.input.fileName,
             mediaType: entry.input.mediaType,
             sizeBytes: entry.sizeBytes,
-            replaces: entry.input.replaces ?? null,
+            replaces: entry.input.replaces ?? inherited,
             uploadId: null,
             status: 'waiting',
             reason: null,
@@ -960,6 +1077,7 @@ export const addFiles = async (
             jobSpec: null,
             dropped: false,
             createdAt: now(),
+            clashHolder: null,
             handedOff: false,
             unresolved: false,
           };
@@ -974,16 +1092,17 @@ export const addFiles = async (
 
       for (const entry of copied) {
         toUnlink.push(entry.stagingKey);
-        failed.push({ fileName: entry.input.fileName, error: reason });
+        fail(entry, reason);
       }
     }
   } catch (cause) {
     console.warn('unsent: failed to insert staged files', cause);
     for (const entry of copied) {
       toUnlink.push(entry.stagingKey);
-      failed.push({ fileName: entry.input.fileName, error: COPY_FAILED_MESSAGE });
+      fail(entry, COPY_FAILED_MESSAGE);
     }
     added.length = 0;
+    droppedJobs.length = 0;
   } finally {
     for (const entry of copied) activeCopyIds.delete(entry.storageId);
   }
@@ -992,15 +1111,21 @@ export const addFiles = async (
     await stagingPort.removeFromStaging(key).catch(() => undefined);
   }
 
+  if (droppedAny && added.length > 0) {
+    for (const jobId of droppedJobs) {
+      await transferPort.cancel(jobId).catch((cause) => {
+        console.warn(`unsent: cancel failed for file job (${jobId})`, cause);
+      });
+    }
+    runner?.wake();
+  }
+
   if (added.some((file) => 'parent' in file.owner) || (added.length > 0 && joinedPendingDraft)) {
     handoff?.wake();
   }
 
   return { added, failed };
 };
-
-const isDraftLockedForFileChange = (draft: UnsentRow | undefined): boolean =>
-  draft === undefined || draft.jobId !== null || (draft.status === 'pending' && !draft.failed);
 
 /** Marks a pending file dropped, cancels its native job if handed off, and schedules cleanup. */
 export const removePendingFile = async (id: string): Promise<boolean> => {
@@ -1062,7 +1187,13 @@ export const retryFile = async (id: string): Promise<boolean> => {
 
         if (isDraftLockedForFileChange(draft)) return;
       }
-      await tx.putFile({ ...file, status: 'waiting', reason: null, error: null });
+      await tx.putFile({
+        ...file,
+        status: 'waiting',
+        reason: null,
+        error: null,
+        clashHolder: null,
+      });
       accepted = true;
     }),
   );
@@ -1074,7 +1205,10 @@ export const retryFile = async (id: string): Promise<boolean> => {
   return true;
 };
 
-/** Keep both after a clash: sets the new name, clears `uploadId`, closes any old request ID. */
+/**
+ * Keep both after a clash: sets the new name, clears `uploadId`, closes any old request ID. Whatever
+ * an earlier Replace was going to delete is kept too, since nothing on the server checks its name.
+ */
 export const renameFile = async (id: string, fileName: string): Promise<boolean> => {
   const live = store;
 
@@ -1097,10 +1231,12 @@ export const renameFile = async (id: string, fileName: string): Promise<boolean>
       await tx.putFile({
         ...file,
         fileName,
+        replaces: null,
         uploadId: null,
         status: 'waiting',
         reason: null,
         error: null,
+        clashHolder: null,
         closing: file.requestId !== null ? true : file.closing,
       });
       accepted = true;
@@ -1137,6 +1273,7 @@ export const replaceExisting = async (id: string, fileNodeId: number): Promise<b
         status: 'waiting',
         reason: null,
         error: null,
+        clashHolder: null,
         closing: file.requestId !== null ? true : file.closing,
       });
       accepted = true;
@@ -1302,6 +1439,7 @@ export const discardAllUnsent = async (): Promise<boolean> => {
 
   try {
     await live.clear();
+    forgetSettled();
   } catch (cause) {
     console.warn('unsent: could not discard for a server switch', cause);
     sealed = false;

@@ -27,7 +27,16 @@ export type CreateStanding =
   | { readonly kind: 'draft'; readonly problem: DraftProblem }
   | { readonly kind: 'saving' }
   | { readonly kind: 'retrying' }
-  | { readonly kind: 'refused'; readonly message: string };
+  | { readonly kind: 'refused'; readonly message: string }
+  /** On its way with its files. `number` is the file being sent now. */
+  | { readonly kind: 'uploading'; readonly number: number; readonly total: number }
+  /** It gave up, and waits for Retry. */
+  | { readonly kind: 'stopped' }
+  /** The save is being called back, which takes until the server has answered for it. */
+  | { readonly kind: 'stopping' };
+
+const uploadingFiles = (number: number, total: number): string =>
+  total <= 1 ? 'Uploading…' : `Uploading ${String(number)} of ${String(total)}…`;
 
 export const createStatus = (standing: CreateStanding): StatusLine => {
   switch (standing.kind) {
@@ -37,6 +46,12 @@ export const createStatus = (standing: CreateStanding): StatusLine => {
       return { text: 'Couldn’t save · will retry', tone: 'quiet' };
     case 'refused':
       return { text: `Not saved: ${standing.message}`, tone: 'alert' };
+    case 'uploading':
+      return { text: uploadingFiles(standing.number, standing.total), tone: 'quiet' };
+    case 'stopped':
+      return { text: 'Couldn’t save', tone: 'alert' };
+    case 'stopping':
+      return { text: 'Stopping…', tone: 'quiet' };
     case 'draft':
       switch (standing.problem) {
         case 'destination':
@@ -55,12 +70,23 @@ export const createStatus = (standing: CreateStanding): StatusLine => {
 export const saveLabel = (standing: CreateStanding): string => {
   if (standing.kind === 'saving') return 'Saving…';
   if (standing.kind === 'retrying') return 'Try now';
+  if (standing.kind === 'stopped') return 'Retry';
   return 'Save';
 };
+
+/** In Save's place while the note is on its way with its files. */
+export const STOP_SAVING_LABEL = 'Stop saving';
+export const STOP_SAVING_HINT = 'Makes it a draft again, so you can change it';
+export const STOPPING_HINT = 'Raphael is waiting for your server to answer for this note';
+
+/** Shown while the files just picked are still being copied off wherever they were. */
+export const COPYING_STATUS: StatusLine = { text: 'Copying files…', tone: 'quiet' };
 
 /** Said on Home after leaving a composer that still holds writing. */
 export const KEPT_DRAFT_NOTICE = 'Kept in Unfinished as a draft.';
 export const KEPT_RETRYING_NOTICE = 'Kept in Unfinished. It will keep trying.';
+
+export const UPLOADING_NOTICE = 'Uploading. It stays in Unfinished until it’s saved.';
 
 export const savedIn = (place: string | null): string =>
   place === null ? 'Saved on your server.' : `Saved in ${place}.`;
@@ -90,7 +116,7 @@ export const destinationEyebrow = (name: DestinationName): DestinationEyebrow =>
   if (name.chip === null) {
     return {
       asking: true,
-      label: 'Where does this go?',
+      label: 'Choose a place',
       spoken: 'Choose where this note goes',
       hint,
     };
@@ -135,8 +161,9 @@ export const editStatus = (standing: EditStanding): StatusLine => {
   }
 };
 
-/** Move and archive wait for unsent writing, and say so when pressed for. */
+/** Move and archive wait for unsent writing and files, and say so when pressed for. */
 export const UNAVAILABLE_UNTIL_SAVED_HINT = 'Available once your changes are saved';
+export const UNAVAILABLE_UNTIL_FILES_HINT = 'Available once your server has this note’s files';
 
 export const CONFLICT_BAND =
   'This changed on your server while you were editing. Which version stays?';
@@ -171,7 +198,8 @@ export const editKindWord = (nodeType: NodeType, kind: ResourceKind | null): str
 };
 
 export interface DetailsChip {
-  readonly label: string;
+  /** How many tags, or null for none: the chip is an icon, so the place beside it keeps the width. */
+  readonly count: string | null;
   readonly spoken: string;
   readonly hint: string;
 }
@@ -184,21 +212,79 @@ export const detailsChip = (input: {
   readonly tagCount: number;
 }): DetailsChip => {
   const idLabel = idLabelOf(input.nodeType, input.kind);
+  const count = input.tagCount === 0 ? null : String(input.tagCount);
   const tags = `${String(input.tagCount)} ${input.tagCount === 1 ? 'tag' : 'tags'}`;
 
   if (input.slug === null) {
     return {
-      label: input.tagCount === 0 ? 'Tags' : tags,
+      count,
       spoken: input.tagCount === 0 ? 'Details: no tags' : `Details: ${tags}`,
       hint: 'Adds tags to this note',
     };
   }
 
   return {
-    label: input.tagCount === 0 ? 'Tags' : tags,
+    count,
     spoken: `Details: ${idLabel} ${input.slug}, ${tags}`,
     hint: `Changes the ${idLabel} and tags`,
   };
+};
+
+/* --------------------------------------------------------------------------------------- files */
+
+export const FILES_TITLE = 'Files';
+export const NO_FILES_YET = 'Nothing attached yet.';
+export const ATTACH_LABEL = 'Attach file';
+export const ATTACH_HINT = 'Attach from camera, photos or files';
+export const FILES_CHIP_HINT = 'Lists the files';
+export const CHOOSE_AGAIN_LABEL = 'Choose';
+
+export interface FilesChip {
+  readonly count: string;
+  readonly spoken: string;
+  readonly warning: boolean;
+}
+
+/** The files chip. With a warning, the number is how many went wrong. */
+export const filesChip = (total: number, problems: number): FilesChip => {
+  const files = `${String(total)} ${total === 1 ? 'file' : 'files'}`;
+
+  return problems > 0
+    ? {
+        count: String(problems),
+        spoken: `${files}, ${String(problems)} not uploaded`,
+        warning: true,
+      }
+    : { count: String(total), spoken: files, warning: false };
+};
+
+/** Save was pressed while a file still has a refused name. */
+export const FILES_NEED_ATTENTION = 'A file still needs attention. Open the files to fix it.';
+
+export const removedFile = (fileName: string): string => `Removed ${fileName}.`;
+
+export const notAttached = (count: number, reason: string): string =>
+  count === 1 ? reason : `${String(count)} files were not attached. ${reason}`;
+
+/** Why a control waits while the note is being saved, with files or without. */
+export const STOP_SAVING_FIRST_HINT = 'Stop saving this note first';
+export const AFTER_ANSWER_HINT = 'Available once your server has answered';
+/** Why Remove waits for the server to say what became of the file. */
+export const REMOVE_UNRESOLVED_HINT = 'Available once your server has answered for this file';
+
+export const namesSubtitle = (input: {
+  readonly late: boolean;
+  /** `Moving house`, or null in a note. */
+  readonly place: string | null;
+  readonly others: number;
+}): string => {
+  const where = input.place ?? 'this note';
+
+  if (input.late) return `Something in ${where} already has it.`;
+
+  return input.others === 0
+    ? `In ${where}.`
+    : `In ${where}. The other ${input.others === 1 ? 'file is' : `${String(input.others)} are`} attached.`;
 };
 
 /* ---------------------------------------------------------------------------------- move sheet */
@@ -227,14 +313,24 @@ export const moveRowCopy = (word: string) => ({
 
 /* ---------------------------------------------------------------------------------- Unfinished */
 
-/** The four reasons something is listed in Unfinished. A row syncing normally is not listed. */
-export type UnfinishedStanding = 'draft' | 'waiting' | 'refused' | 'conflict';
+/** Why something is listed in Unfinished. A row syncing normally is not listed. */
+export type UnfinishedStanding =
+  | 'draft'
+  | 'waiting'
+  | 'refused'
+  | 'conflict'
+  | 'uploading'
+  | 'stopped'
+  | 'stopping';
 
 export const UNFINISHED_STATE: Record<UnfinishedStanding, string> = {
   draft: 'Draft',
   waiting: 'Waiting to sync',
   refused: 'Not saved',
   conflict: 'Changed on your server',
+  uploading: 'Uploading',
+  stopped: 'Couldn’t save',
+  stopping: 'Stopping',
 };
 
 export const UNFINISHED_OPEN_HINT: Record<UnfinishedStanding, string> = {
@@ -242,9 +338,15 @@ export const UNFINISHED_OPEN_HINT: Record<UnfinishedStanding, string> = {
   waiting: 'Opens it. Raphael keeps trying to send it',
   refused: 'Opens it so you can fix what your server refused',
   conflict: 'Opens it to choose which version stays',
+  uploading: 'Opens it. You can stop saving to change it',
+  stopped: 'Opens it so you can change it or try again',
+  stopping: 'Opens it. It becomes a draft again shortly',
 };
 
-export const UNFINISHED_INTRO = 'Writing that hasn’t reached your server yet.';
+export const UNFINISHED_INTRO = 'Writing and files that haven’t reached your server yet.';
+export const UNFINISHED_FILES_HEADING = 'Files';
+/** Where a file is, when the note it belongs to could not be read. */
+export const IN_A_NOTE = 'In a note';
 export const UNFINISHED_EMPTY_TITLE = 'All caught up!';
 export const UNFINISHED_EMPTY_BODY =
   'Everything you wrote made it to your server. Time to capture something new and get the wheels turning.';
@@ -259,6 +361,6 @@ export const unfinishedDiscardPrompt = (standing: UnfinishedStanding) =>
       }
     : {
         title: standing === 'draft' ? 'Discard this draft?' : 'Discard this?',
-        message: 'What you wrote will not be saved anywhere.',
+        message: 'What you wrote and attached will not be saved anywhere.',
         keepLabel: 'Keep it',
       };

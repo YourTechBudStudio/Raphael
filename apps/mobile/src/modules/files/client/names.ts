@@ -12,13 +12,37 @@ import { splitStemAndExtension } from '../../../infrastructure/files/mime.ts';
 
 export type NameTakenChoice = 'both' | 'replace' | 'skip';
 
+/**
+ * What has the name. Notes, areas, projects and files share one set of names under a parent, and only
+ * a file can give its name up.
+ */
 export type NameHolder =
-  | { readonly kind: 'file'; readonly id: number; readonly archived: boolean }
-  | { readonly kind: 'note' };
+  | {
+      readonly kind: 'file';
+      readonly id: number;
+      /** Undefined when it could not be read, so nothing is said about it. */
+      readonly archived: boolean | undefined;
+      /** Undefined when only the server's refusal named it; it is drawn by its own name then. */
+      readonly mediaType?: string | undefined;
+    }
+  | {
+      /** Still on this phone. */
+      readonly kind: 'pending';
+      readonly id: string;
+      readonly stagingKey: string;
+      readonly mediaType: string;
+      /** False once it may be on the server, when it can no longer be taken back. */
+      readonly removable: boolean;
+    }
+  | { readonly kind: 'note' | 'area' | 'project' }
+  /** The server refused the name without saying what has it. */
+  | { readonly kind: 'unknown' };
+
+export const isReplaceable = (holder: NameHolder): boolean =>
+  holder.kind === 'file' || (holder.kind === 'pending' && holder.removable);
 
 export interface NameClash {
   readonly fileName: string;
-  /** What holds the name. Replace is offered only for a file. */
   readonly holder: NameHolder;
 }
 
@@ -41,7 +65,8 @@ export interface ClashCheckResult {
   readonly resolvedNames: readonly string[];
 }
 
-const slugOf = (fileName: string): string | null => {
+/** The slug a file is stored under, or null when its name has no letter or number. */
+export const fileSlug = (fileName: string): string | null => {
   const derived = deriveSlug(normalizeFileName(fileName));
   return Either.isRight(derived) ? derived.right : null;
 };
@@ -69,7 +94,7 @@ const fitSuffixedCandidate = (stem: string, suffix: number, extension: string): 
  */
 export const nextFreeName = (fileName: string, takenSlugs: ReadonlySet<string>): string => {
   const normalized = normalizeFileName(fileName);
-  const currentSlug = slugOf(normalized);
+  const currentSlug = fileSlug(normalized);
   if (
     inspectFileName(normalized) === undefined &&
     currentSlug !== null &&
@@ -82,7 +107,7 @@ export const nextFreeName = (fileName: string, takenSlugs: ReadonlySet<string>):
   for (let suffix = 2; suffix < 10_000; suffix += 1) {
     const candidate = fitSuffixedCandidate(stem, suffix, extension);
     if (candidate === null) continue;
-    const slug = slugOf(candidate);
+    const slug = fileSlug(candidate);
     if (slug !== null && !takenSlugs.has(slug)) {
       return candidate;
     }
@@ -92,11 +117,28 @@ export const nextFreeName = (fileName: string, takenSlugs: ReadonlySet<string>):
   for (;;) {
     const candidate = fitSuffixedCandidate('file', suffix, extension);
     if (candidate !== null) {
-      const slug = slugOf(candidate);
+      const slug = fileSlug(candidate);
       if (slug !== null && !takenSlugs.has(slug)) return candidate;
     }
     suffix += 1;
   }
+};
+
+/** Every name in order under one nothing else has, including the others given here. */
+export const freeNames = (
+  fileNames: readonly string[],
+  takenSlugs: ReadonlySet<string>,
+): readonly string[] => {
+  const used = new Set(takenSlugs);
+
+  return fileNames.map((fileName) => {
+    const name = nextFreeName(fileName, used);
+    const slug = fileSlug(name);
+
+    if (slug !== null) used.add(slug);
+
+    return name;
+  });
 };
 
 /**
@@ -124,7 +166,7 @@ export const detectNameClashes = (
 
   fileNames.forEach((rawName, index) => {
     const normalized = normalizeFileName(rawName);
-    const slug = slugOf(normalized);
+    const slug = fileSlug(normalized);
 
     if (slug === null) {
       resolvedNames.push(normalized);
@@ -140,7 +182,7 @@ export const detectNameClashes = (
 
     if (reservedSlugs.has(slug)) {
       const next = nextFreeName(normalized, reservedSlugs);
-      const nextSlug = slugOf(next);
+      const nextSlug = fileSlug(next);
       if (nextSlug !== null) reservedSlugs.add(nextSlug);
       resolvedNames.push(next);
       return;

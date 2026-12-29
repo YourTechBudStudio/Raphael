@@ -102,10 +102,10 @@ export interface ComposerShellProps {
   closeHint?: string | undefined;
   /** Above the formatting controls. The conflict band, or nothing. */
   barAbove?: ReactNode | undefined;
-  /** The chip beside the place, for tags and the ID. */
+  /** The chips beside the place: tags and the ID, and a note's files. */
   details: ReactNode;
-  /** Temporary: files mock for story #24. Leads the bar; told whether the toolbar is beside it. */
-  attachTrigger?: ((bodyActive: boolean) => ReactNode) | undefined;
+  /** Beside the formatting controls, whenever they are there. */
+  attachTrigger?: ReactNode | undefined;
   /**
    * The control at the end of the top bar, after the status line that speaks about it: Save for a new
    * note, the Archive toggle for something that saves itself.
@@ -222,12 +222,12 @@ export function ComposerShell({
       bar={
         <View className="gap-2 px-3" testID={`${namespace}-bar`}>
           {barAbove}
-          {attachTrigger === undefined || readOnly ? (
+          {toolbar === null || attachTrigger === undefined ? (
             toolbar
           ) : (
             <View className="flex-row items-center gap-2">
-              {attachTrigger(toolbar !== null)}
-              {toolbar === null ? null : <View className="flex-1">{toolbar}</View>}
+              {attachTrigger}
+              <View className="flex-1">{toolbar}</View>
             </View>
           )}
         </View>
@@ -254,12 +254,12 @@ export function ComposerShell({
       }
       testID={testID}
     >
-      <AnimatedSurface
-        className="flex-row items-start gap-2 overflow-hidden px-5 pt-1"
-        style={placeStyle}
-      >
-        <PlaceChip eyebrow={eyebrow} namespace={namespace} />
-        {details}
+      <AnimatedSurface className="overflow-hidden px-5 pt-1" style={placeStyle}>
+        {/* One line: the place gives up width, so the chips after it never do. */}
+        <View className="flex-row items-center gap-2">
+          <PlaceChip eyebrow={eyebrow} namespace={namespace} />
+          {details}
+        </View>
       </AnimatedSurface>
       <View
         className="flex-1 overflow-hidden bg-canvas"

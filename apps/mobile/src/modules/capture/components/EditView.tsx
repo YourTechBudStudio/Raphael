@@ -1,7 +1,5 @@
-import { Tag } from 'lucide-react-native';
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 
-import { Chip } from '../../../ui';
 import type {
   EditorCommand,
   EditorPort,
@@ -13,6 +11,7 @@ import { ArchiveIconToggle, READ_ONLY_DETAILS_HINT, type LifecycleView } from '.
 import type { DetailsChip, StatusLine } from '../copy.ts';
 import { ComposerShell, type ComposerEyebrow, type ComposerPlace } from './ComposerShell';
 import { ConflictBand } from './ConflictBand';
+import { DetailsChipButton } from './DetailsChipButton';
 import type { WritingSubject } from './WritingScene';
 
 export interface EditViewProps {
@@ -42,6 +41,11 @@ export interface EditViewProps {
   };
   /** The conflict band's two ways out, or null when there is no conflict. */
   conflict: { readonly onTakeServers: () => void; readonly onKeepMine: () => void } | null;
+  /** A note's files, after the tags. An area or project has none of its own to show here. */
+  filesChip?: ReactNode | undefined;
+  attachTrigger?: ReactNode | undefined;
+  /** What just happened to a file, above the bar. */
+  notice?: ReactNode | undefined;
   editorRef?: Ref<EditorPort> | undefined;
   onCommand: (command: EditorCommand) => void;
   selection: EditorSelectionState;
@@ -72,6 +76,9 @@ export function EditView({
   readOnly,
   archive,
   conflict,
+  filesChip,
+  attachTrigger,
+  notice,
   editorRef,
   onCommand,
   selection,
@@ -108,21 +115,26 @@ export function EditView({
 
   return (
     <ComposerShell
+      attachTrigger={attachTrigger}
       barAbove={
-        conflict === null ? null : (
-          <ConflictBand onKeepMine={conflict.onKeepMine} onTakeServers={conflict.onTakeServers} />
-        )
+        <>
+          {conflict === null ? null : (
+            <ConflictBand onKeepMine={conflict.onKeepMine} onTakeServers={conflict.onTakeServers} />
+          )}
+          {notice}
+        </>
       }
       details={
-        <Chip
-          // Still available while archived: the sheet opens read-only, and says so.
-          accessibilityHint={readOnly ? READ_ONLY_DETAILS_HINT : details.hint}
-          accessibilityLabel={details.spoken}
-          icon={Tag}
-          label={details.label}
-          onPress={onDetails}
-          testID="edit-details"
-        />
+        <>
+          <DetailsChipButton
+            details={details}
+            // Still available while archived: the sheet opens read-only, and says so.
+            hint={readOnly ? READ_ONLY_DETAILS_HINT : details.hint}
+            onPress={onDetails}
+            testID="edit-details"
+          />
+          {filesChip}
+        </>
       }
       closeDisabled={false}
       document={document}

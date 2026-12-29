@@ -1,5 +1,5 @@
 import { router, useIsFocused } from 'expo-router';
-import { ArrowLeftRight, Images, Paperclip, RotateCcw, Unplug } from 'lucide-react-native';
+import { ArrowLeftRight, Images, RotateCcw, Unplug } from 'lucide-react-native';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
@@ -11,7 +11,7 @@ import { ConnectionMap } from './ConnectionMap';
 import { COAST, Lighthouse, type Lamp } from './Lighthouse';
 
 export interface SettingsScreenProps {
-  /** Unsent writing on this phone, which disconnecting discards. Composed by the route. */
+  /** Unsent writing, files and removals on this phone, which disconnecting discards. Composed by the route. */
   unsent?: number | undefined;
   /** Answers whether the writing is gone; if not, nothing disconnects. */
   onDiscardUnsent?: (() => Promise<boolean>) | undefined;
@@ -46,7 +46,7 @@ export function SettingsScreen({ unsent = 0, onDiscardUnsent }: SettingsScreenPr
     const discarded =
       unsent === 0
         ? ''
-        : ` ${unsent === 1 ? 'The 1 unfinished note' : `The ${String(unsent)} unfinished notes`} on this phone ${unsent === 1 ? 'is' : 'are'} discarded too.`;
+        : ` ${unsent === 1 ? 'The 1 unsent change' : `The ${String(unsent)} unsent changes`} on this phone ${unsent === 1 ? 'is' : 'are'} discarded too.`;
 
     void confirmDiscard({
       title: 'Disconnect from this server?',
@@ -113,21 +113,12 @@ export function SettingsScreen({ unsent = 0, onDiscardUnsent }: SettingsScreenPr
             accessibilityLiveRegion="assertive"
             className="font-body text-[14px] leading-[20px] text-danger"
           >
-            Raphael could not remove the unfinished notes from this phone, so it stayed connected.
+            Raphael could not remove the unsent changes from this phone, so it stayed connected.
           </Text>
         ) : null}
       </View>
 
-      {/* Temporary: files mocks for story #24. Delete with the mock routes. */}
-      <ActionRow
-        detail="How files look while writing. Invented data."
-        icon={Paperclip}
-        label="Mock: files in a note"
-        onPress={() => {
-          router.push('/mocks/editor-files');
-        }}
-        testID="mock-editor-files"
-      />
+      {/* Temporary: files mock for story #24. Delete with the mock route. */}
       <ActionRow
         detail="Home, a project, the create button and adding files."
         icon={Images}

@@ -40,6 +40,8 @@ export function SheetHeader({
         <Text
           accessibilityRole="header"
           className="font-heading text-[28px] leading-[34px] text-ink"
+          // Beside the close button, a bigger title breaks inside its words.
+          maxFontSizeMultiplier={2}
         >
           {title}
         </Text>

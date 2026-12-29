@@ -41,6 +41,95 @@ const using = async (servers, rules, body, trace = false) => {
 };
 
 export const SCRIPTED_CASES = {
+  'a pending file is replaced before anything of it was sent': async (w) => {
+    const d = await w.savedNote();
+    const old = await w.attach(d, 'plan.pdf');
+    const fresh = await w.attach(d, 'plan.pdf', null, old);
+
+    await both(w, 4);
+    await w.finish();
+    assert.equal(await serverFileCount(old), 0);
+    assert.equal(await serverFileCount(fresh), 1);
+    assert.equal(w.store.files().length, 0);
+  },
+
+  'a pending file is replaced while uploading, and never lands': async (w) => {
+    const d = await w.savedNote();
+    const old = await w.attach(d, 'plan.pdf');
+    let fresh;
+
+    w.mid = async (k, when) => {
+      if (k === 'upload' && when === 'before') fresh ??= await w.attach(d, 'plan.pdf', null, old);
+    };
+    await both(w, 4);
+    await w.finish();
+    assert.equal(old.landed.length, 0);
+    assert.equal(await serverFileCount(fresh), 1);
+  },
+
+  'a pending file is replaced as it lands, over a stored file it was replacing': async (w) => {
+    const d = await w.savedNote();
+    const stored = await w.attach(d, 'plan.pdf');
+
+    await w.finish();
+    stored.dropped = true;
+    stored.deleted = true;
+    const old = await w.attach(d, 'plan.pdf', stored.landed[0]);
+    let fresh;
+
+    w.mid = async (k, when) => {
+      if (k === 'final' && when === 'after') {
+        fresh ??= await w.attach(d, 'plan.pdf', null, old);
+        const held = w.store.files().find((f) => f.id === fresh.id);
+
+        assert.equal(held.replaces, stored.landed[0], 'it takes over what the old one replaced');
+      }
+    };
+    await both(w, 4);
+    await w.finish();
+    assert.equal(old.landed.length, 1, 'the old file did reach the server');
+    assert.equal(await serverFileCount(old), 0, 'and was removed again');
+    assert.equal(await serverFileCount(stored), 0);
+    assert.equal(await serverFileCount(fresh), 1);
+    const left = w.store.files().find((f) => f.id === fresh.id);
+
+    assert.equal(left, undefined, 'the new file was never refused for its name');
+  },
+
+  'the app restarts between a replaced file landing and the phone hearing of it': async (w) => {
+    const d = await w.savedNote();
+    const old = await w.attach(d, 'plan.pdf');
+    let fresh;
+
+    w.mid = async (k, when) => {
+      if (k === 'final' && when === 'after') fresh ??= await w.attach(d, 'plan.pdf', null, old);
+    };
+    await w.pass();
+    await w.pass();
+    assert.ok(fresh !== undefined);
+    await w.restart('app');
+    const waiting = w.store.files().find((f) => f.id === fresh.id);
+
+    assert.equal(waiting.jobId, null, 'held back until the old one is settled');
+    await w.handoff.handOff();
+    assert.equal(w.store.files().find((f) => f.id === fresh.id)?.jobId, null, 'still held back');
+    await w.finish();
+    assert.equal(await serverFileCount(old), 0);
+    assert.equal(await serverFileCount(fresh), 1);
+  },
+
+  'a draft’s file is replaced before Save': async (w) => {
+    const d = await w.draft();
+    const old = await w.attach(d, 'plan.pdf');
+    const fresh = await w.attach(d, 'plan.pdf', null, old);
+
+    await w.save(d);
+    await both(w, 4);
+    await w.finish();
+    assert.equal(await serverFileCount(old), 0);
+    assert.equal(await serverFileCount(fresh), 1);
+  },
+
   'typing while a saved note file uploads': async (w) => {
     const d = await w.savedNote();
     const f = await w.attach(d, 'a.pdf');

@@ -143,12 +143,17 @@ export function ListRow({
                   running under the trailing control. */}
               <View className="max-w-full flex-row">
                 {pending ? (
-                  <PendingLabel>{kindLabel}</PendingLabel>
+                  <>
+                    <PendingLabel>{kindLabel}</PendingLabel>
+                    {detail === undefined ? null : (
+                      <Text className={`${LABEL} shrink`}>{` · ${detail}`}</Text>
+                    )}
+                  </>
                 ) : (
-                  <Text className={LABEL}>{kindLabel}</Text>
-                )}
-                {detail === undefined ? null : (
-                  <Text className={`${LABEL} shrink`}>{` · ${detail}`}</Text>
+                  // One sentence, so large text wraps between words rather than inside one.
+                  <Text className={`${LABEL} shrink`}>
+                    {detail === undefined ? kindLabel : `${kindLabel} · ${detail}`}
+                  </Text>
                 )}
               </View>
               {status === undefined ? null : <StatePill icon={status.icon} label={status.label} />}

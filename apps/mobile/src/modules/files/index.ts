@@ -8,6 +8,7 @@
 export { startFiles } from './client/cache';
 export {
   detectNameClashes,
+  fileSlug,
   nextFreeName,
   type ClashCheckResult,
   type DetectedClash,
@@ -26,6 +27,7 @@ export {
   type ServerFileTarget,
   type StagedFileTarget,
 } from './client/open';
+export { useFilePicture, type FilePicture, type PictureSource } from './client/picture';
 export { pickFiles, type PickedFilesResult } from './client/pick';
 export {
   MAX_CONCURRENT_PREVIEWS,
@@ -38,12 +40,19 @@ export {
   DOWNLOAD_FAILED_MESSAGE,
   GENERIC_OPEN_FAILED_MESSAGE,
   MISSING_STAGED_FILE_MESSAGE,
+  NAME_TAKEN_TEXT,
   NOT_CONNECTED_OPEN_MESSAGE,
+  OPEN_FILE_HINT,
+  CANCEL_DOWNLOAD_HINT,
+  RESOLVE_NAME_HINT,
   OPEN_IN_LABEL,
   PHOTOS_PERMISSION_DENIED_MESSAGE,
   UNOPENABLE_ANDROID_MESSAGE,
   UNOPENABLE_IOS_MESSAGE,
+  UPLOAD_FAILED_TEXT,
   skippedFilesMessage,
+  uploadingText,
+  type NameTakenAction,
 } from './copy';
 export {
   formatFileSize,
@@ -53,32 +62,13 @@ export {
   type NormalizeAssetResult,
   type NormalizedPickedFile,
 } from './normalize';
-
-export type AttachmentItem =
-  | {
-      readonly kind: 'server';
-      readonly key: string;
-      readonly fileNodeId: number;
-      readonly fileName: string;
-      readonly mediaType: string;
-      readonly sizeBytes: number;
-      readonly opening: boolean;
-    }
-  | {
-      readonly kind: 'pending';
-      readonly key: string;
-      readonly fileId: string;
-      readonly stagingKey: string;
-      readonly fileName: string;
-      readonly mediaType: string;
-      readonly sizeBytes: number;
-      readonly state: 'staged' | 'uploading' | 'saving' | 'failed' | 'refused';
-      /** 0..1 while `state === 'uploading'`, null otherwise. */
-      readonly progress: number | null;
-      readonly error: string | null;
-      readonly canRetry: boolean;
-      readonly canRemove: boolean;
-      /** Offers Keep both, Replace and Skip after a late clash. */
-      readonly nameTaken: boolean;
-      readonly opening: boolean;
-    };
+export { FILE_TYPE_WORD, fileTypeOf, type FileType } from './file-type';
+export type { AttachmentItem } from './attachment';
+export { FileRows, type FileRowsProps } from './components/FileRows';
+export { FileSourceSheet, type FileSourceSheetProps } from './components/FileSourceSheet';
+export {
+  NameTakenSheet,
+  type NameTakenAnswer,
+  type NameTakenItem,
+  type NameTakenSheetProps,
+} from './components/NameTakenSheet';

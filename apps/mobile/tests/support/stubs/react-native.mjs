@@ -11,7 +11,7 @@
  * real screen reader does with the same props is device evidence and is not claimed here.
  */
 
-import { createElement } from 'react';
+import { createElement, useEffect, useRef } from 'react';
 
 const ROLES = {
   header: 'heading',
@@ -89,6 +89,7 @@ export const toDomProps = ({ style: _style, ...props }) => {
       }
       case 'accessibilityState':
         if (value.disabled === true) dom['aria-disabled'] = 'true';
+        if (value.checked !== undefined) dom['aria-checked'] = String(value.checked);
         if (value.selected !== undefined) dom['aria-selected'] = String(value.selected);
         if (value.expanded !== undefined) dom['aria-expanded'] = String(value.expanded);
         // Both states are carried, not only the true one: "this control is not busy" is a claim a
@@ -198,9 +199,24 @@ export const pullToRefresh = (container) => {
 };
 export const Image = passThrough('span', 'data-image');
 
-/** Renders inline rather than into a portal; `visible={false}` renders nothing, as it must. */
-export const Modal = ({ children, visible = true, ...rest }) =>
-  visible ? createElement('div', { 'data-modal': true, ...toDomProps(rest) }, children) : null;
+/**
+ * Renders inline rather than into a portal; `visible={false}` renders nothing, as it must. Its
+ * dismissal is reported after it has gone, the way iOS does.
+ */
+export const Modal = ({ children, visible = true, onDismiss, ...rest }) => {
+  const shown = useRef(visible);
+  const dismissed = useRef(onDismiss);
+  dismissed.current = onDismiss;
+
+  useEffect(() => {
+    if (shown.current && !visible) dismissed.current?.();
+    shown.current = visible;
+  }, [visible]);
+
+  return visible
+    ? createElement('div', { 'data-modal': true, ...toDomProps(rest) }, children)
+    : null;
+};
 
 export const Pressable = ({ children, onPress, disabled, ...rest }) =>
   createElement(

@@ -9,7 +9,12 @@ import type { MutationReceipt } from '@raphael/contracts';
 import type { CreateResponse, NodeEntity } from '@raphael/contracts/nodes';
 
 import type { TransferJob } from '../../infrastructure/background-transfer';
-import { isFileUnresolved, type PendingFile, type PendingFileReason } from './files.ts';
+import {
+  isFileUnresolved,
+  type ClashHolder,
+  type PendingFile,
+  type PendingFileReason,
+} from './files.ts';
 import { nextSlug, sameContent, slugFor, type UnsentRow } from './row.ts';
 
 export type Answer =
@@ -271,6 +276,21 @@ export type JobTransition =
 const reasonForFailure = (failure: ClientFailure): PendingFileReason =>
   failure.kind === 'http' && failure.code === 'slug_conflict' ? 'name_taken' : 'other';
 
+/** The holder the server named in a `slug_conflict`, when this build knows what it is. */
+const clashHolderOf = (failure: ClientFailure): ClashHolder | null => {
+  if (failure.kind !== 'http' || failure.code !== 'slug_conflict') return null;
+
+  const blocking = failure.details?.blocking;
+
+  if (blocking === undefined) return null;
+
+  const kind = blocking.type === 'resource' ? blocking.kind : blocking.type;
+
+  return kind === 'file' || kind === 'note' || kind === 'area' || kind === 'project'
+    ? { id: blocking.id, kind }
+    : null;
+};
+
 /**
  * Applies a finished native `TransferJob` to a draft row (create with files).
  * Covers every cell of the Draft column in program-design §4.1.
@@ -433,13 +453,17 @@ export const transitionFileJobResult = (
     jobSpec: null,
     requestSent,
     handedOff: false,
+    clashHolder: null,
     status,
     ...patch,
     unresolved: isFileUnresolved(status, patch.requestSent ?? requestSent),
   });
 
   if (result === null || result.kind === 'cancelled') {
-    return { kind: 'update_file', file: withStatus(file.status) };
+    return {
+      kind: 'update_file',
+      file: withStatus(file.status, { clashHolder: file.clashHolder }),
+    };
   }
 
   if (result.kind === 'missing_local') {
@@ -509,6 +533,7 @@ export const transitionFileJobResult = (
     kind: 'update_file',
     file: withStatus('refused', {
       reason: reasonForFailure(failure),
+      clashHolder: clashHolderOf(failure),
       error: failure.message,
     }),
   };

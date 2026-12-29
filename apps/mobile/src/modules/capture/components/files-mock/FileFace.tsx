@@ -10,7 +10,7 @@ import {
 } from 'lucide-react-native';
 import { View } from 'react-native';
 
-import { BusyRing, colors } from '../../../../ui';
+import { colors } from '../../../../ui';
 import { isProblem, type MockFile } from './mock-files.ts';
 
 const ICONS = { image: ImageIcon, pdf: FileText, slides: Presentation, other: File } as const;
@@ -58,18 +58,6 @@ export function FileFace({
           strokeWidth={2}
         />
       )}
-    </View>
-  );
-}
-
-/** A face with the turning arc around it, while the file is moving in either direction. */
-export function RingedFace({ file, busy, size }: { file: MockFile; busy: boolean; size: number }) {
-  const box = size + 8;
-
-  return (
-    <View style={{ width: box, height: box, alignItems: 'center', justifyContent: 'center' }}>
-      <FileFace file={file} height={size} iconSize={size * 0.56} radius={size / 2} width={size} />
-      {busy ? <BusyRing size={box} /> : null}
     </View>
   );
 }

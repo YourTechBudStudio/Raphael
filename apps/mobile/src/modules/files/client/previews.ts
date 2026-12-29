@@ -289,22 +289,23 @@ export const resetFailedPreviews = (): void => {
   defaultPreviewManager.resetFailedPreviews();
 };
 
-export function useFilePreview(fileId: number, mediaType: string): string | null {
-  const previewable = isPreviewableImageMediaType(mediaType);
+/** `fileId` is null for a file the server does not have yet, which has no preview. */
+export function useFilePreview(fileId: number | null, mediaType: string): string | null {
+  const id = isPreviewableImageMediaType(mediaType) ? fileId : null;
   const [uri, setUri] = useState<string | null>(() =>
-    previewable ? defaultPreviewManager.getUri(fileId) : null,
+    id === null ? null : defaultPreviewManager.getUri(id),
   );
 
   useEffect(() => {
-    if (!previewable) {
+    if (id === null) {
       setUri(null);
+
       return;
     }
-    setUri(defaultPreviewManager.getUri(fileId));
-    return defaultPreviewManager.subscribe(fileId, mediaType, (next) => {
-      setUri(next);
-    });
-  }, [fileId, mediaType, previewable]);
+    setUri(defaultPreviewManager.getUri(id));
+
+    return defaultPreviewManager.subscribe(id, mediaType, setUri);
+  }, [id, mediaType]);
 
   return uri;
 }

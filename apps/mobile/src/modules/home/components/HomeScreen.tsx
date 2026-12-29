@@ -25,7 +25,7 @@ import {
   useNoteFeed,
   useSessionMedia,
 } from '../../resources';
-import { useNotice, useUnfinished } from '../../unsent';
+import { useNotice, useUnfinished, useUnfinishedFiles } from '../../unsent';
 import { EmptyHome } from './EmptyHome';
 import { FirstSprout } from './FirstSprout';
 import { ActiveSkeleton } from './Skeletons';
@@ -46,7 +46,8 @@ export function HomeScreen() {
   const projects = hierarchy === undefined ? undefined : activeProjects(hierarchy);
   const projectsFailed = tree.isError && hierarchy === undefined;
   const sessionMedia = media.data ?? [];
-  const unfinished = useUnfinished().length;
+  // A draft counts once, whatever is attached to it: its own files are not listed apart from it.
+  const unfinished = useUnfinished().length + useUnfinishedFiles().length;
   const isCompletelyEmpty =
     !projectsFailed &&
     !tree.isStale &&

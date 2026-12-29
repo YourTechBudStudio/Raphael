@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react-native';
+import { RotateCcw, Trash2 } from 'lucide-react-native';
 import { View } from 'react-native';
 
 import {
@@ -7,6 +7,8 @@ import {
   IconButton,
   ListRow,
   StateLine,
+  TOUCH_TARGET,
+  colors,
   type MarkKind,
 } from '../../../ui';
 import {
@@ -31,6 +33,8 @@ export interface UnfinishedItem {
 export interface UnfinishedListProps {
   items: readonly UnfinishedItem[];
   onOpen: (item: UnfinishedItem) => void;
+  /** Saves it again. Only for a note that gave up. */
+  onRetry: (item: UnfinishedItem) => void;
   /** Called once the person has confirmed. */
   onDiscard: (item: UnfinishedItem) => void;
 }
@@ -40,13 +44,14 @@ export interface UnfinishedListProps {
  * mark, the title, and one plain line - the state, then where it lives. Opening a row resolves it;
  * the trash is a shortcut for rows nobody cares about, and waits while one is being sent.
  */
-export function UnfinishedList({ items, onOpen, onDiscard }: UnfinishedListProps) {
+export function UnfinishedList({ items, onOpen, onRetry, onDiscard }: UnfinishedListProps) {
   return (
     <View className="gap-4">
       <StateLine>{UNFINISHED_INTRO}</StateLine>
       <View>
         {items.map((item) => {
           const sending = item.standing === 'waiting';
+          const active = sending || item.standing === 'uploading' || item.standing === 'stopping';
 
           return (
             <ListRow
@@ -58,27 +63,42 @@ export function UnfinishedList({ items, onOpen, onDiscard }: UnfinishedListProps
               onPress={() => {
                 onOpen(item);
               }}
-              pending={sending}
+              pending={active}
               title={item.title}
               trailing={
-                <IconButton
-                  accessibilityHint={
-                    sending
-                      ? 'Available once Raphael stops sending it'
-                      : 'Asks before removing it from this phone'
-                  }
-                  disabled={sending}
-                  icon={Trash2}
-                  iconSize={20}
-                  label={`Discard ${item.title}`}
-                  onPress={() => {
-                    void confirmDiscard(unfinishedDiscardPrompt(item.standing)).then(
-                      (confirmed) => {
-                        if (confirmed) onDiscard(item);
-                      },
-                    );
-                  }}
-                />
+                <>
+                  {item.standing === 'stopped' ? (
+                    <IconButton
+                      color={colors.primary}
+                      icon={RotateCcw}
+                      iconSize={20}
+                      label={`Try ${item.title} again`}
+                      onPress={() => {
+                        onRetry(item);
+                      }}
+                      style={TOUCH_TARGET}
+                    />
+                  ) : null}
+                  <IconButton
+                    accessibilityHint={
+                      sending
+                        ? 'Available once Raphael stops sending it'
+                        : 'Asks before removing it from this phone'
+                    }
+                    disabled={sending}
+                    icon={Trash2}
+                    iconSize={20}
+                    label={`Discard ${item.title}`}
+                    style={TOUCH_TARGET}
+                    onPress={() => {
+                      void confirmDiscard(unfinishedDiscardPrompt(item.standing)).then(
+                        (confirmed) => {
+                          if (confirmed) onDiscard(item);
+                        },
+                      );
+                    }}
+                  />
+                </>
               }
             />
           );

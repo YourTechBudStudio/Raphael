@@ -28,6 +28,7 @@ export {
   useNodeUnsent,
   usePendingFiles,
   usePendingRemovals,
+  useStoredFileChanges,
   useUnfinished,
   useUnfinishedFiles,
   useUnsentCount,
@@ -40,11 +41,14 @@ export {
   type NewItem,
   type SaveResult,
   type StartUnsentOptions,
+  type StoredFileChanges,
 } from './client/unsent';
 export {
   MAX_ATTEMPTS,
   isUnfinishedFile,
+  type AddFileFailure,
   type AddFilesResult,
+  type ClashHolder,
   type FileOwner,
   type PendingFile,
   type PendingFileReason,
@@ -53,6 +57,7 @@ export {
   type StagedFileInput,
 } from './files.ts';
 export { announce, useNotice, type Notice } from './state/notice.ts';
+export { beginParentRead, type LandedFile } from './state/settled.ts';
 export {
   createProblem,
   hasWriting,

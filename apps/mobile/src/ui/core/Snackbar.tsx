@@ -29,6 +29,11 @@ export interface SnackbarProps {
   onShown?: (() => void) | undefined;
   /** Called after it has held its time and left, so the host can clear what it was showing. */
   onHidden?: (() => void) | undefined;
+  /**
+   * `window` pins it to the bottom of its screen. `inline` puts it in the flow, for a sheet or a bar
+   * whose controls it would otherwise cover, or a keyboard that would cover it.
+   */
+  placement?: 'window' | 'inline' | undefined;
   testID?: string | undefined;
 }
 
@@ -43,7 +48,16 @@ export interface SnackbarProps {
  * and it fires when the message has been rendered - not when the component mounted, and not when it
  * left - so a success nobody was shown survives to be shown later instead of being quietly spent.
  */
-export function Snackbar({ message, action, holdMs, onShown, onHidden, testID }: SnackbarProps) {
+export function Snackbar({
+  message,
+  action,
+  holdMs,
+  onShown,
+  onHidden,
+  placement = 'window',
+  testID,
+}: SnackbarProps) {
+  const inline = placement === 'inline';
   const progress = useRef(new Animated.Value(0)).current;
   const reducedMotion = useReducedMotion();
   const shown = useRef<string | null>(null);
@@ -103,23 +117,23 @@ export function Snackbar({ message, action, holdMs, onShown, onHidden, testID }:
 
   // What it would cover rises for as long as it is up.
   useEffect(() => {
-    if (!speaking) return;
+    if (!speaking || inline) return;
 
     reportSnackbar(id, height);
 
     return () => {
       reportSnackbar(id, null);
     };
-  }, [id, speaking, height]);
+  }, [id, inline, speaking, height]);
 
   const insets = useSafeAreaInsets();
   const interactive = speaking && action !== undefined;
 
   return (
     <View
-      className="absolute inset-x-0 bottom-0 px-5"
+      className={inline ? '' : 'absolute inset-x-0 bottom-0 px-5'}
       pointerEvents={interactive ? 'box-none' : 'none'}
-      style={{ paddingBottom: insets.bottom + BOTTOM_INSET }}
+      style={inline ? undefined : { paddingBottom: insets.bottom + BOTTOM_INSET }}
       testID={testID}
     >
       <Animated.View

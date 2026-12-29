@@ -139,7 +139,7 @@ describe('the editor over an existing entity', () => {
 
     try {
       assert.equal(screen.byTestId('edit-status').textContent, 'Saved');
-      assert.equal(screen.byTestId('edit-details').textContent, '3 tags');
+      assert.equal(screen.byTestId('edit-details').textContent, '3');
       const eyebrow = screen.byTestId('edit-eyebrow');
 
       assert.ok(eyebrow.textContent.includes('Raphael / Sync notes'));
@@ -277,8 +277,8 @@ describe('the editor over an existing entity', () => {
       const chip = detailsChip({ nodeType, kind, slug: 'a-thing', tagCount: 1 });
 
       assert.equal(chip.spoken, `Details: ${expected} a-thing, 1 tag`);
-      assert.equal(chip.label, '1 tag');
-      assert.ok(!`${chip.label} ${chip.spoken} ${chip.hint}`.toLowerCase().includes('slug'));
+      assert.equal(chip.count, '1');
+      assert.ok(!`${chip.spoken} ${chip.hint}`.toLowerCase().includes('slug'));
     }
   });
 });

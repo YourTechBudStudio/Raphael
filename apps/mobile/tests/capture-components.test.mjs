@@ -145,7 +145,12 @@ describe('the composer', () => {
       assert.equal(screen.byTestId('capture-status').textContent, 'Draft · on this phone');
       // The place and the tags sit together above the title, and Save is in the top bar.
       assert.equal(screen.byTestId('capture-eyebrow').textContent, 'Work / Notes');
-      assert.equal(screen.byTestId('capture-details').textContent, 'Tags');
+      // No tags: the icon alone, so the place keeps the width. What it is, is spoken.
+      assert.equal(screen.byTestId('capture-details').textContent, '');
+      assert.equal(
+        screen.byTestId('capture-details').getAttribute('aria-label'),
+        'Details: no tags',
+      );
       assert.equal(screen.byTestId('capture-action').textContent, 'Save');
       assert.equal(screen.byTestId('capture-destination'), null, 'the "Where?" chip is gone');
       assert.ok(screen.byLabel('Note title') !== null);
@@ -213,7 +218,7 @@ describe('the composer', () => {
     );
 
     try {
-      assert.equal(screen.byTestId('capture-eyebrow').textContent, 'Where does this go?');
+      assert.equal(screen.byTestId('capture-eyebrow').textContent, 'Choose a place');
       assert.ok(screen.byLabel('Choose where this note goes') !== null);
       assert.equal(screen.byTestId('capture-action').disabled, true);
       assert.equal(
@@ -239,7 +244,7 @@ describe('the composer', () => {
 
     try {
       assert.equal(screen.byTestId('capture-eyebrow').textContent, 'Chosen place');
-      assert.ok(!screen.text().includes('Where does this go?'));
+      assert.ok(!screen.text().includes('Choose a place'));
       // Spoken as what it is. Never "Filed in Chosen place", which would read as a place's name, and
       // never a sentence interpolated into another one.
       assert.ok(
@@ -255,16 +260,16 @@ describe('the composer', () => {
       detailsChip({ nodeType: 'resource', kind: 'note', slug: null, tagCount });
 
     // No ID to show, because the server derives one from the title only once the note exists.
-    assert.equal(chip(0).label, 'Tags');
+    assert.equal(chip(0).count, null);
     assert.equal(chip(0).spoken, 'Details: no tags');
-    assert.equal(chip(1).label, '1 tag');
-    assert.equal(chip(3).label, '3 tags');
+    assert.equal(chip(1).count, '1');
+    assert.equal(chip(3).count, '3');
     assert.equal(chip(3).spoken, 'Details: 3 tags');
 
     const screen = render(composer({ details: chip(2) }));
 
     try {
-      assert.equal(screen.byTestId('capture-details').textContent, '2 tags');
+      assert.equal(screen.byTestId('capture-details').textContent, '2');
     } finally {
       screen.unmount();
     }
@@ -431,7 +436,10 @@ describe('Unfinished', () => {
           item('waiting', { detail: 'Notes' }),
           item('refused', { detail: 'That slug is already used here.' }),
           item('conflict'),
+          item('uploading', { detail: 'Notes' }),
+          item('stopped', { detail: 'Notes' }),
         ],
+        onRetry: () => {},
         onOpen: () => {},
         onDiscard: () => {},
       }),
@@ -440,11 +448,17 @@ describe('Unfinished', () => {
     try {
       const text = screen.text();
 
-      assert.ok(text.includes('Writing that hasn’t reached your server yet.'));
+      assert.ok(text.includes('Writing and files that haven’t reached your server yet.'));
       assert.ok(text.includes('Draft · Notes'));
       assert.ok(text.includes('Waiting to sync · Notes'));
       assert.ok(text.includes('Not saved · That slug is already used here.'));
       assert.ok(text.includes('Changed on your server'));
+      assert.ok(text.includes('Uploading · Notes'));
+      assert.ok(text.includes('Couldn’t save · Notes'));
+      // Only what gave up is tried again by hand, and one on its way can still be thrown away.
+      assert.ok(screen.byLabel('Try A stopped note again') !== null);
+      assert.equal(screen.byLabel('Try A uploading note again'), null);
+      assert.equal(screen.byLabel('Discard A uploading note').disabled, false);
     } finally {
       screen.unmount();
     }

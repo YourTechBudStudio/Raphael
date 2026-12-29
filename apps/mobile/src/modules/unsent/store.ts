@@ -23,6 +23,7 @@ import {
   type PendingFileReason,
   type PendingFileStatus,
   type PendingRemoval,
+  type ClashHolder,
 } from './files.ts';
 import type { CancelIntent, Destination, UnsentRow, UnsentStatus } from './row.ts';
 
@@ -100,6 +101,13 @@ export const MIGRATIONS: readonly Migration[] = [
       )`,
     ],
   },
+  {
+    version: 3,
+    statements: [
+      `ALTER TABLE unsent_files ADD COLUMN clash_id INTEGER`,
+      `ALTER TABLE unsent_files ADD COLUMN clash_kind TEXT`,
+    ],
+  },
 ];
 
 interface StoredRow {
@@ -153,6 +161,8 @@ interface StoredFileRow {
   readonly job_spec: string | null;
   readonly dropped: number;
   readonly created_at: number;
+  readonly clash_id: number | null;
+  readonly clash_kind: string | null;
 }
 
 interface StoredRemovalRow {
@@ -175,6 +185,9 @@ const isDestination = (value: unknown): value is Destination => {
 
 const isParentType = (value: string | null): value is 'note' | 'area' | 'project' =>
   value === 'note' || value === 'area' || value === 'project';
+
+const isClashKind = (value: string | null): value is ClashHolder['kind'] =>
+  value === 'file' || isParentType(value);
 
 const isValidJsonObject = (raw: string | null): boolean => {
   if (raw === null) return true;
@@ -327,6 +340,10 @@ const decodeFile = (stored: StoredFileRow): DecodedFileResult | null => {
       jobSpec: corruptFrozen ? null : stored.job_spec,
       dropped: stored.dropped === 1,
       createdAt: stored.created_at,
+      clashHolder:
+        stored.clash_id !== null && isClashKind(stored.clash_kind)
+          ? { id: stored.clash_id, kind: stored.clash_kind }
+          : null,
       handedOff: jobId !== null,
       unresolved: isFileUnresolved(status, requestSent),
     },
@@ -433,6 +450,8 @@ const FILE_COLUMNS = [
   'job_spec',
   'dropped',
   'created_at',
+  'clash_id',
+  'clash_kind',
 ] as const;
 
 const FILE_COLUMN_LIST = FILE_COLUMNS.join(', ');
@@ -459,6 +478,8 @@ const fileValuesOf = (file: PendingFile): SqlParam[] => [
   file.jobSpec,
   file.dropped ? 1 : 0,
   file.createdAt,
+  file.clashHolder?.id ?? null,
+  file.clashHolder?.kind ?? null,
 ];
 
 export type Select = { readonly id: string } | { readonly nodeId: number };

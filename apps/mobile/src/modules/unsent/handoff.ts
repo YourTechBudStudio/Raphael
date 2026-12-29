@@ -26,6 +26,7 @@ import type {
 import { storageKeyId } from '../../infrastructure/files/mime.ts';
 import type { StagingDirectoryPort } from '../../infrastructure/files/port.ts';
 import {
+  hasDroppedFileForSlug,
   hasPendingRemovalForSlug,
   isFileUnresolved,
   MAX_ATTEMPTS,
@@ -59,6 +60,14 @@ export interface FileLandedEvent {
   readonly dropped: boolean;
 }
 
+/** A file that landed under something the server already held, as it was on this phone. */
+export interface FileLandingEvent {
+  readonly file: PendingFile;
+  readonly parentId: number;
+  readonly nodeId: number;
+  readonly slug: string;
+}
+
 export interface HandoffPorts {
   readonly store: UnsentStore;
   readonly transfer: BackgroundTransferPort;
@@ -90,6 +99,11 @@ export interface HandoffPorts {
     readonly body: string;
   }) => ClientResult<CreateResponse>;
   readonly onNoteLanded: (event: NoteLandedEvent) => void;
+  /**
+   * Called inside the transaction that deletes the landed file's row, so what replaces the row on
+   * screen is there before the row goes.
+   */
+  readonly onFileLanding?: (event: FileLandingEvent) => void;
   readonly onFileLanded: (event: FileLandedEvent) => void;
   /** Called when reconcile or a landing leaves work for the JS runner (cleared jobs, pending edits, drops, or removals). */
   readonly onRunnerWork?: () => void;
@@ -384,6 +398,14 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
           dropped: file.dropped,
         };
       }
+      if ('parent' in file.owner && !file.dropped) {
+        ports.onFileLanding?.({
+          file,
+          parentId: file.owner.parent.id,
+          nodeId: receipt.id,
+          slug: receipt.slug,
+        });
+      }
       await tx.deleteFile(fileId);
     });
 
@@ -454,6 +476,7 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
                 ...blamed,
                 status: 'refused',
                 reason: latestNext.blamedFile.reason,
+                clashHolder: null,
                 error: latestNext.blamedFile.error,
                 unresolved: isFileUnresolved('refused', blamed.requestSent),
               });
@@ -797,6 +820,7 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
               ...blamed,
               status: 'refused',
               reason: 'other',
+              clashHolder: null,
               error: built.refusedMessage,
               unresolved: isFileUnresolved('refused', blamed.requestSent),
             });
@@ -976,6 +1000,7 @@ export const createHandoff = (ports: HandoffPorts): Handoff => {
       if (hasPendingRemovalForSlug(store.removals(), file.owner.parent.id, file.fileName)) {
         continue;
       }
+      if (hasDroppedFileForSlug(store.files(), file)) continue;
 
       const settled = await settleFileRequest(file, false);
 

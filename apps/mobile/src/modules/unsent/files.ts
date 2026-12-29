@@ -28,6 +28,12 @@ export type PendingFileStatus = 'waiting' | 'failed' | 'refused';
 
 export type PendingFileReason = 'name_taken' | 'missing_local' | 'other';
 
+/** What holds a name the server refused. Only a file can be replaced. */
+export interface ClashHolder {
+  readonly id: number;
+  readonly kind: 'file' | 'note' | 'area' | 'project';
+}
+
 export interface PendingFile {
   readonly id: string;
   readonly owner: FileOwner;
@@ -39,6 +45,11 @@ export interface PendingFile {
   readonly uploadId: number | null;
   readonly status: PendingFileStatus;
   readonly reason: PendingFileReason | null;
+  /**
+   * Who has the name, while `reason` is `name_taken` and the server said. Never set for a draft's
+   * file: its note was rolled back, so what clashed does not exist.
+   */
+  readonly clashHolder: ClashHolder | null;
   readonly error: string | null;
   readonly requestId: string | null;
   readonly requestSent: boolean;
@@ -65,11 +76,25 @@ export interface StagedFileInput {
   readonly fileName: string;
   readonly mediaType: string;
   readonly replaces?: number | null | undefined;
+  /**
+   * A pending file this one takes the place of. It is dropped in the transaction that adds this one,
+   * and hands over what it was replacing itself.
+   */
+  readonly replacesPending?: string | undefined;
+}
+
+export interface AddFileFailure {
+  /** Where it was in what was asked for. */
+  readonly index: number;
+  readonly fileName: string;
+  readonly error: string;
+  /** The pending file it was to replace was sent or locked meanwhile: ask about the name again. */
+  readonly holderChanged: boolean;
 }
 
 export interface AddFilesResult {
   readonly added: readonly PendingFile[];
-  readonly failed: readonly { readonly fileName: string; readonly error: string }[];
+  readonly failed: readonly AddFileFailure[];
 }
 
 export const sameOwner = (a: FileOwner, b: FileOwner): boolean => {
@@ -103,6 +128,27 @@ export const hasPendingRemovalForSlug = (
   const slug = derived.right;
 
   return removals.some((removal) => removal.parentId === parentId && removal.slug === slug);
+};
+
+/**
+ * Rule 12, for a pending file: whether one the person dropped still holds this name under the same
+ * parent. It may be uploading and can yet land, so a new file with its name waits until it is settled.
+ */
+export const hasDroppedFileForSlug = (
+  files: readonly PendingFile[],
+  file: Pick<PendingFile, 'id' | 'owner' | 'fileName'>,
+): boolean => {
+  const slug = deriveSlug(file.fileName);
+
+  if (Either.isLeft(slug)) return false;
+
+  return files.some((other) => {
+    if (!other.dropped || other.id === file.id || !sameOwner(other.owner, file.owner)) return false;
+
+    const held = deriveSlug(other.fileName);
+
+    return Either.isRight(held) && held.right === slug.right;
+  });
 };
 
 /**

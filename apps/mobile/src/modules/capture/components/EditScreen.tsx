@@ -37,15 +37,19 @@ import {
   discardUnsent,
   keepMine,
   outboxWrites,
+  settleBeforeOpen,
   useNodeUnsent,
+  useNotice,
   writeEdit,
   type UnsentRow,
 } from '../../unsent';
 import { useMoveNode, useNode } from '../client/node.ts';
+import { useNoteFiles } from '../client/note-files.ts';
 import { useRowWriting } from '../client/writing.ts';
 import {
   MOVE_EYEBROW_HINT,
   NOT_KEPT_STATUS,
+  UNAVAILABLE_UNTIL_FILES_HINT,
   UNAVAILABLE_UNTIL_SAVED_HINT,
   detailsChip,
   editKindWord,
@@ -58,6 +62,7 @@ import { DetailsSheet } from './DetailsSheet';
 import { EditView } from './EditView';
 import { EntityUnavailable } from './EntityUnavailable';
 import { MoveSheet } from './MoveSheet';
+import { AttachTrigger, FilesChip, FilesNoticeBar, NoteFilesSheets } from './NoteFiles';
 
 export interface EditScreenProps {
   /** Null when the route parameter did not name an entity. */
@@ -71,6 +76,49 @@ export interface EditScreenProps {
  * the editor opens instead. Every change goes to that `unsent` row and the runner sends it.
  */
 export function EditScreen({ id }: EditScreenProps) {
+  return id === null ? (
+    <EntityUnavailable onClose={openHome} reason="missing" />
+  ) : (
+    <SettledFirst id={id} key={id} />
+  );
+}
+
+/**
+ * A new note whose save was never answered may already be on the server, and this may be it. Opening
+ * it before that is known would let writing here race the save, so every unanswered save is settled
+ * before the node is read, and one that cannot be settled opens nothing.
+ *
+ * A node with writing of its own on this phone skips that: it has been here before, so it is not what
+ * an unanswered save made, and its writing must open offline too.
+ */
+function SettledFirst({ id }: { id: number }) {
+  const row = useNodeUnsent(id);
+  const [gate, setGate] = useState<'settling' | 'open' | 'closed'>(
+    row === undefined ? 'settling' : 'open',
+  );
+  const started = useRef(false);
+
+  useEffect(() => {
+    if (gate !== 'settling' || started.current) return;
+    started.current = true;
+
+    void settleBeforeOpen().then(
+      (settled) => {
+        setGate(settled ? 'open' : 'closed');
+      },
+      () => {
+        setGate('closed');
+      },
+    );
+  }, [gate]);
+
+  if (gate === 'settling') return <Opening />;
+  if (gate === 'closed') return <EntityUnavailable onClose={openHome} reason="retryable" />;
+
+  return <OpenedNode id={id} />;
+}
+
+function OpenedNode({ id }: { id: number }) {
   const node = useNode(id);
   const row = useNodeUnsent(id);
   /** Bumped to remount the editor over what the server holds now. */
@@ -83,8 +131,6 @@ export function EditScreen({ id }: EditScreenProps) {
       setEpoch((value) => value + 1);
     });
   }, [refetch]);
-
-  if (id === null) return <EntityUnavailable onClose={openHome} reason="missing" />;
 
   const entity = node.data;
 
@@ -107,8 +153,8 @@ export function EditScreen({ id }: EditScreenProps) {
     );
   }
 
-  // A file has no text to edit, and the editor's close would queue a body the server refuses. Files
-  // get their own screen with mobile file support (#24); until then an old link to one opens nothing.
+  // A file has no text to edit, and the editor's close would queue a body the server refuses. A file
+  // opens where it is listed instead, so an old link to one opens nothing.
   if (!outboxWrites(entity)) return <EntityUnavailable onClose={openHome} reason="unopenable" />;
 
   // Wait for the fresh read unless the phone's own writing is what opens.
@@ -220,7 +266,32 @@ function Editor({
 
   const view = lifecycleView(entity.id, entity.archiveCauses);
   const readOnly = view.standing !== 'active';
+  const files = useNoteFiles({
+    owner: { parent: { id: entity.id, type: 'note' } },
+    stored: entity.attachments,
+    readOnly,
+  });
+  // Only a note holds files. Their state never changes what the status line says about the text.
+  const isNote = entity.type === 'resource';
+  const said = useNotice();
+  const heard = said.message;
+
+  // A removal the server refused is said with the note's other file news, in the files sheet while that
+  // is up. It is taken over at once, because Home is still there underneath and would use it up.
+  useEffect(() => {
+    if (!isNote || heard === null) return;
+    files.onProblem(heard);
+    said.onHidden();
+  });
+
   const saved = row === undefined;
+  const unavailable = !saved
+    ? UNAVAILABLE_UNTIL_SAVED_HINT
+    : files.unsent
+      ? UNAVAILABLE_UNTIL_FILES_HINT
+      : undefined;
+  // Restoring waits for the text alone: a file refused because the note is archived needs exactly that.
+  const archiveUnavailable = saved && view.canRestore ? undefined : unavailable;
   const standing = standingOf(row, online);
   const pendingVerb: LifecycleVerb | null = lifecycle.pending
     ? view.canRestore
@@ -289,7 +360,7 @@ function Editor({
         archive={{
           view,
           busy: lifecycle.pending,
-          unavailable: saved ? undefined : UNAVAILABLE_UNTIL_SAVED_HINT,
+          unavailable: archiveUnavailable,
           noun: editKindWord(entity.type, entity.kind).toLowerCase(),
           onArchive: () => {
             runLifecycle('archive');
@@ -321,9 +392,11 @@ function Editor({
           slug,
           tagCount: tags.length,
         })}
+        attachTrigger={isNote ? <AttachTrigger files={files} /> : undefined}
         document={document}
         documentId={String(entity.id)}
         editorRef={port}
+        filesChip={isNote ? <FilesChip files={files} /> : undefined}
         location={location}
         locationMark={locationMark}
         // Archived by a cause of its own, it cannot move until that is restored.
@@ -331,14 +404,15 @@ function Editor({
           view.standing === 'direct'
             ? null
             : {
-                disabled: !saved,
-                hint: saved ? MOVE_EYEBROW_HINT : UNAVAILABLE_UNTIL_SAVED_HINT,
+                disabled: unavailable !== undefined,
+                hint: unavailable ?? MOVE_EYEBROW_HINT,
                 onPress: () => {
                   setSheetSession((value) => value + 1);
                   setSheet('move');
                 },
               }
         }
+        notice={isNote ? <FilesNoticeBar files={files} inSheet={false} /> : undefined}
         onClose={close}
         onCommand={(command) => {
           port.current?.send(command);
@@ -402,10 +476,13 @@ function Editor({
         visible={sheet === 'move'}
       />
 
+      {isNote ? <NoteFilesSheets files={files} /> : null}
+
       <Snackbar
-        message={snack}
+        message={snack ?? (isNote ? null : heard)}
         onHidden={() => {
-          setSnack(null);
+          if (snack === null) said.onHidden();
+          else setSnack(null);
         }}
       />
     </View>

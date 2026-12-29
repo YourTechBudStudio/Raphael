@@ -1,5 +1,12 @@
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Modal,
+  Platform,
+  Pressable,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import {
@@ -47,6 +54,13 @@ export interface SheetProps {
   /** The host owns the open state; the sheet animates itself in and out around it. */
   visible: boolean;
   onClose: () => void;
+  /**
+   * The sheet has left the screen and its window is gone, however it was closed.
+   *
+   * iOS presents one modal at a time, so whatever comes after a sheet - another sheet, a system
+   * picker, the file viewer - starts from here rather than from `onClose`, which only asks.
+   */
+  onClosed?: (() => void) | undefined;
   children: ReactNode;
   /** Fixed height in logical pixels. Left out, the sheet sizes to its content. */
   snapHeight?: number | undefined;
@@ -77,6 +91,7 @@ export interface SheetProps {
 export function Sheet({
   visible,
   onClose,
+  onClosed,
   children,
   snapHeight,
   className,
@@ -89,6 +104,18 @@ export function Sheet({
   const { height: windowHeight } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const [mounted, setMounted] = useState(visible);
+  const closed = useRef(onClosed);
+  closed.current = onClosed;
+  const wasMounted = useRef(visible);
+
+  // iOS reports its own dismissal, which finishes after this unmounts; elsewhere the window goes with
+  // the content.
+  useEffect(() => {
+    const left = wasMounted.current && !mounted;
+
+    wasMounted.current = mounted;
+    if (left && Platform.OS !== 'ios') closed.current?.();
+  }, [mounted]);
 
   const translateY = useSharedValue(windowHeight);
   const opacity = useSharedValue(0);
@@ -223,6 +250,9 @@ export function Sheet({
     <Modal
       animationType="none"
       navigationBarTranslucent
+      onDismiss={() => {
+        if (Platform.OS === 'ios') closed.current?.();
+      }}
       onRequestClose={() => {
         if (closable) onClose();
       }}

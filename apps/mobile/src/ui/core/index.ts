@@ -28,6 +28,7 @@ export { useWaitingPulse } from './waiting-pulse';
 export { StatePill, type StatePillProps } from './StatePill';
 export { TagField, type TagFieldProps } from './TagField';
 export { TextAction, type TextActionProps } from './TextAction';
+export { TOUCH_TARGET } from './touch-target';
 export { ToggleLabel, type ToggleLabelProps } from './ToggleLabel';
 export { ACTIVE_MARK, ARCHIVE_MARK, FAVORITE_MARK, type ToggleMark } from './toggle-marks';
 export { IconButton, type IconButtonProps } from './IconButton';

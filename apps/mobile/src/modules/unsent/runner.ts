@@ -62,6 +62,8 @@ export interface RunnerPorts {
   readonly unlinkStaging?: (stagingKey: string) => Promise<void>;
   /** Something was saved: refresh the lists that may show it. */
   readonly refresh: (activation: number) => void;
+  /** Called inside the transaction that deletes a finished removal, before its row goes. */
+  readonly onRemovalLanding?: (removal: PendingRemoval) => void;
   /** A stored attachment was removed or refused: refresh only `attachments` on the cached note. */
   readonly refreshNoteAttachments?: (parentId: number, activation: number) => void;
   readonly beginGracePeriod?: (name?: string) => Promise<string | null>;
@@ -359,7 +361,8 @@ export const createRunner = (ports: RunnerPorts): Runner => {
 
   const processDropsAndRemovals = async (session: RunnerSession): Promise<boolean> => {
     let hitRetryable = false;
-    let removalCleared = false;
+    /** Something that held a name is settled, so a file waiting for the name can go (rule 12). */
+    let nameFreed = false;
 
     for (const file of store.files()) {
       if (!file.dropped || file.jobId !== null) continue;
@@ -388,6 +391,7 @@ export const createRunner = (ports: RunnerPorts): Runner => {
           await tx.deleteFile(latest.id);
         }
       });
+      nameFreed = true;
 
       if (unlinkKey !== null) {
         await ports.unlinkStaging?.(unlinkKey).catch(() => undefined);
@@ -402,9 +406,10 @@ export const createRunner = (ports: RunnerPorts): Runner => {
       cp('js:delete:after-commit');
       if (answer.ok) {
         await store.transact(async (tx) => {
+          ports.onRemovalLanding?.(removal);
           await tx.deleteRemoval(removal.fileNodeId);
         });
-        removalCleared = true;
+        nameFreed = true;
         ports.refresh(session.activation);
         ports.refreshNoteAttachments?.(removal.parentId, session.activation);
         continue;
@@ -414,7 +419,7 @@ export const createRunner = (ports: RunnerPorts): Runner => {
         await store.transact(async (tx) => {
           await tx.deleteRemoval(removal.fileNodeId);
         });
-        removalCleared = true;
+        nameFreed = true;
         ports.refresh(session.activation);
         ports.refreshNoteAttachments?.(removal.parentId, session.activation);
         ports.onRemovalRefused?.(removal, answer.failure);
@@ -429,7 +434,7 @@ export const createRunner = (ports: RunnerPorts): Runner => {
       }
     }
 
-    if (removalCleared) ports.onWorkReady?.();
+    if (nameFreed) ports.onWorkReady?.();
 
     return hitRetryable;
   };

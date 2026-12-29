@@ -27,6 +27,9 @@ export { toNoteSummaryItem, type NoteSummaryItem } from './summary';
 export { NoteArt } from './components/note-art/NoteArt';
 export { NoteCard, type NoteCardProps } from './components/NoteCard';
 export { NoteCardShell, type NoteCardShellProps } from './components/NoteCardShell';
+export { FileCard, type FileCardProps, type FileCardState } from './components/FileCard';
+/** Whether two columns become one, for any page that lays out these cards itself. */
+export { shouldCollapseColumns } from './components/layout';
 export { NoteGrid, type NoteGridProps } from './components/NoteGrid';
 export { NoteSection, type NoteSectionProps } from './components/NoteSection';
 export {

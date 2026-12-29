@@ -32,6 +32,7 @@ import { deriveSlug } from '@raphael/contracts/nodes';
 import { storageKey, storageKeyId } from '../../src/infrastructure/files/mime.ts';
 import { migrate } from '../../src/infrastructure/sqlite/migrate.ts';
 import { createHandoff } from '../../src/modules/unsent/handoff.ts';
+import { displacePendingFile } from '../../src/modules/unsent/replace-pending.ts';
 import { slugFor } from '../../src/modules/unsent/row.ts';
 import { createRunner } from '../../src/modules/unsent/runner.ts';
 import { MIGRATIONS, openUnsentStore } from '../../src/modules/unsent/store.ts';
@@ -1025,7 +1026,8 @@ export class HandoffWorld {
     this.say(`person: types "${token}"${viaList ? ' in the note opened from a list' : ''}`);
   }
 
-  async attach(d, name, replaces = null) {
+  /** `takes` is an attached file still on the phone, which this one takes the place of. */
+  async attach(d, name, replaces = null, takes = null) {
     if (d.discarded || d.server !== this.server) return null;
     const row = this.store.rows().find((r) => r.id === d.id);
     const nodeId = d.nodes[0];
@@ -1037,6 +1039,8 @@ export class HandoffWorld {
     const bytes = new TextEncoder().encode(`bytes of ${tag}`);
     const intent = { tag, id, doc: d, name, landed: [], dropped: false, deleted: false };
 
+    let cancelJob = null;
+
     this.picking.add(key);
     this.staging.set(key, bytes);
     const inserted = await this.store.transact(async (tx) => {
@@ -1047,6 +1051,16 @@ export class HandoffWorld {
       const owner = targetNodeId
         ? { parent: { id: targetNodeId, type: 'note' } }
         : { draftId: d.id };
+      let inherited = null;
+
+      if (takes !== null) {
+        const old = await displacePendingFile(tx, takes.id, owner);
+
+        if (old.kind === 'changed') return false;
+        takes.dropped = true;
+        inherited = old.replaces;
+        cancelJob = old.jobId;
+      }
 
       await tx.putFile({
         id,
@@ -1055,7 +1069,7 @@ export class HandoffWorld {
         fileName: name,
         mediaType: tag,
         sizeBytes: bytes.byteLength,
-        replaces,
+        replaces: replaces ?? inherited,
         uploadId: null,
         status: 'waiting',
         reason: null,
@@ -1081,6 +1095,8 @@ export class HandoffWorld {
       return null;
     }
     this.intents.set(tag, intent);
+    if (takes !== null) this.cp('js:cancel:after-intent');
+    if (cancelJob !== null) await this.native.cancel(cancelJob);
     this.say(`person: attaches ${name} (${tag}) to ${d.marker}`);
 
     return intent;
