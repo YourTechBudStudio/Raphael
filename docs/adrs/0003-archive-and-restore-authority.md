@@ -12,7 +12,7 @@ Extensions may also identify independent external reasons for archiving while an
 
 ## Decision
 
-Raphael archives areas, projects, and resources rather than deleting them, retaining their data, relationships, and reserved sibling slugs.
+Raphael archives areas, projects, and resources rather than deleting them, retaining their data, relationships, and reserved sibling slugs, with the narrow file-node deletion exceptions defined in [ADR 0008](./0008-file-resources-and-stored-bytes.md).
 
 Core stores explicit user or extension-owned causes on their originating entities. Effective archive status is derived from causes on the entity and its current ancestors; inherited causes are not duplicated onto descendants. Any applicable cause keeps the entity archived.
 

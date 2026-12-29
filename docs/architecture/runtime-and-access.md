@@ -2,7 +2,7 @@
 
 ## Server and clients
 
-The backend owns canonical records and exposes operation-oriented HTTP APIs. Selectors and inputs belong in request bodies rather than separate path/query addressing schemes. Read operations remain read-only regardless of transport.
+The backend owns canonical records and exposes operation-oriented HTTP APIs. Selectors and inputs belong in request bodies rather than separate path/query addressing schemes, except for binary file and preview reads (`GET` with query selectors) so native clients can download straight to disk. Read operations remain read-only regardless of transport.
 
 One Raphael CLI has two roles: local server administration, including startup and AI provider login, and remote client operations against a configured endpoint. Server administration works on the backend machine's files and credentials; it is not exposed as remote administration.
 
