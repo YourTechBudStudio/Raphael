@@ -22,6 +22,7 @@
     "plugins": [
       "expo-router",
       "./plugins/dev-variant.ts",
+      "./modules/background-transfer/plugin/withBackgroundTransfer.ts",
       [
         "expo-image-picker",
         {

@@ -202,6 +202,62 @@ test('native file packages are named only by the native file driver', () => {
 });
 
 /**
+ * The local background-transfer native module lives behind one platform-split driver.
+ *
+ * Isolating `expo-modules-core` / `RaphaelBackgroundTransfer` to
+ * `infrastructure/background-transfer/driver.ts` with a companion `driver.web.ts` keeps the web
+ * export green and confines native uploader calls to `modules/unsent/` and `modules/connection/`.
+ */
+test('the native background-transfer module is named only by its native driver', () => {
+  const native = path.join('infrastructure', 'background-transfer', 'driver.ts');
+
+  for (const file of files) {
+    for (const specifier of imports(file)) {
+      if (specifier !== 'expo-modules-core' && specifier !== 'expo') continue;
+      assert.equal(file, native, `${file}: imports ${specifier} directly`);
+    }
+    const source = readFileSync(path.join(root, file), 'utf8');
+    if (source.includes('RaphaelBackgroundTransfer')) {
+      assert.equal(file, native, `${file}: references RaphaelBackgroundTransfer directly`);
+    }
+  }
+
+  for (const half of ['driver.ts', 'driver.web.ts']) {
+    assert.ok(
+      files.includes(path.join('infrastructure', 'background-transfer', half)),
+      `the background-transfer driver is missing its ${half} half`,
+    );
+  }
+});
+
+/**
+ * Only `unsent` and `connection` may use the background-transfer port.
+ *
+ * `connection` sets and clears the uploader's credential; `unsent` hands off, cancels, reconciles,
+ * and acknowledges jobs. Screens and other capabilities never reach the uploader directly.
+ */
+test('only unsent and connection use the background-transfer port', () => {
+  const bgPrefix = path.join('infrastructure', 'background-transfer');
+  const allowedModules = new Set(['unsent', 'connection']);
+
+  for (const file of files) {
+    if (file.startsWith(bgPrefix + path.sep)) continue;
+    for (const specifier of imports(file)) {
+      if (!specifier.startsWith('.')) continue;
+      const resolved = resolveImport(file, specifier);
+      if (resolved === undefined) continue;
+      const target = path.relative(root, resolved);
+      if (!target.startsWith(bgPrefix + path.sep)) continue;
+      const [layer, module] = file.split(path.sep);
+      assert.ok(
+        layer === 'modules' && allowedModules.has(module),
+        `${file}: imports background-transfer, which only unsent and connection may use`,
+      );
+    }
+  }
+});
+
+/**
  * `files` sits below every screen capability and beside `unsent` without importing either.
  *
  * Search, capture, and resources all build on `modules/files/`; if `files` reached any screen
@@ -257,6 +313,9 @@ test('production code cannot reach the test backend or the Node database adapter
 test('the credential does not leak out of the connection capability', () => {
   const allowed = new Set([
     path.join('infrastructure', 'api', 'transport.ts'),
+    path.join('infrastructure', 'background-transfer', 'port.ts'),
+    path.join('infrastructure', 'background-transfer', 'driver.ts'),
+    path.join('infrastructure', 'background-transfer', 'driver.web.ts'),
     path.join('modules', 'connection', 'client', 'ports.ts'),
     path.join('modules', 'connection', 'client', 'verify.ts'),
     path.join('modules', 'connection', 'state', 'record.ts'),
@@ -276,6 +335,21 @@ test('the credential does not leak out of the connection capability', () => {
       !/\bapiKey\b/.test(source),
       `${file}: names an API key outside the connection capability`,
     );
+  }
+
+  for (const bgFile of [
+    path.join('infrastructure', 'background-transfer', 'port.ts'),
+    path.join('infrastructure', 'background-transfer', 'driver.ts'),
+    path.join('infrastructure', 'background-transfer', 'driver.web.ts'),
+  ]) {
+    const lines = readFileSync(path.join(root, bgFile), 'utf8').split('\n');
+    for (const [index, line] of lines.entries()) {
+      if (!/\bapiKey\b/.test(line)) continue;
+      assert.ok(
+        line.includes('setCredential'),
+        `${bgFile}:${index + 1}: names apiKey outside setCredential`,
+      );
+    }
   }
 });
 

@@ -42,10 +42,12 @@ const SUBSTITUTES = new Map(
     'expo-file-system',
     'expo-image-picker',
     'expo-document-picker',
+    'expo-modules-core',
   ]
     .map((specifier) => [specifier, new URL(`./stubs/${specifier}.mjs`, import.meta.url).href])
     // Subpath and scoped specifiers cannot name a file directly, so they are listed with their own file.
     .concat([
+      ['expo', new URL('./stubs/expo-modules-core.mjs', import.meta.url).href],
       ['expo/fetch', new URL('./stubs/expo-fetch.mjs', import.meta.url).href],
       [
         '@react-native-documents/viewer',
