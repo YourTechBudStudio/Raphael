@@ -3,15 +3,28 @@ import { Animated, Easing, Text, View, type LayoutChangeEvent } from 'react-nati
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PressableFeedback } from './PressableFeedback';
 import { reportSnackbar } from './snackbar-lift';
 import { SNACKBAR_HOLD_MS, SNACKBAR_IN_MS, SNACKBAR_OUT_MS } from './snackbar-motion';
 
 /** How far above the safe-area edge it sits. */
 const BOTTOM_INSET = 16;
 
+/** Default hold time when the snackbar offers an action button. */
+const SNACKBAR_ACTION_HOLD_MS = 5_000;
+
+export interface SnackbarAction {
+  readonly label: string;
+  readonly onPress: () => void;
+}
+
 export interface SnackbarProps {
   /** The sentence, or null when there is nothing to say. Changing it restarts the appearance. */
   message: string | null;
+  /** Optional ghost-button action (e.g. "Open in…"). Makes the snackbar accept touches and stay longer. */
+  action?: SnackbarAction | undefined;
+  /** How long the snackbar stays visible before leaving. Defaults to 2 s, or 5 s with an action. */
+  holdMs?: number | undefined;
   /** Called once the message has actually been on screen. Never on mount or on dismissal. */
   onShown?: (() => void) | undefined;
   /** Called after it has held its time and left, so the host can clear what it was showing. */
@@ -22,21 +35,24 @@ export interface SnackbarProps {
 /**
  * A deep ink notice that says one thing and leaves.
  *
- * No action, no dismiss control, gone after two seconds. It is a statement about something that has
- * already happened, which is why there is nothing on it to press: the note is on the server whether
- * or not anyone reads this.
+ * Without an action it ignores touches and leaves after two seconds. When an `action` is provided,
+ * the snackbar accepts touches on its bar (passing touches through everywhere else) and holds
+ * longer so someone has time to press the action.
  *
  * `onShown` is the important seam. The caller uses it to spend the receipt that made this appear,
  * and it fires when the message has been rendered - not when the component mounted, and not when it
  * left - so a success nobody was shown survives to be shown later instead of being quietly spent.
  */
-export function Snackbar({ message, onShown, onHidden, testID }: SnackbarProps) {
+export function Snackbar({ message, action, holdMs, onShown, onHidden, testID }: SnackbarProps) {
   const progress = useRef(new Animated.Value(0)).current;
   const reducedMotion = useReducedMotion();
   const shown = useRef<string | null>(null);
   // Read fresh, so a host that re-creates its callbacks cannot strand a stale one inside a timer.
   const callbacks = useRef({ onShown, onHidden });
   callbacks.current = { onShown, onHidden };
+
+  const effectiveHoldMs =
+    holdMs ?? (action === undefined ? SNACKBAR_HOLD_MS : SNACKBAR_ACTION_HOLD_MS);
 
   useEffect(() => {
     if (message === null) {
@@ -65,8 +81,6 @@ export function Snackbar({ message, onShown, onHidden, testID }: SnackbarProps) 
       callbacks.current.onShown?.();
     }
 
-    // It holds its time and leaves on its own. There is nothing to press, because it is a
-    // statement about something that has already happened.
     const timer = setTimeout(() => {
       Animated.timing(progress, {
         toValue: 0,
@@ -76,12 +90,12 @@ export function Snackbar({ message, onShown, onHidden, testID }: SnackbarProps) 
       }).start(() => {
         callbacks.current.onHidden?.();
       });
-    }, SNACKBAR_HOLD_MS);
+    }, effectiveHoldMs);
 
     return () => {
       clearTimeout(timer);
     };
-  }, [message, progress, reducedMotion]);
+  }, [effectiveHoldMs, message, progress, reducedMotion]);
 
   const id = useId();
   const [height, setHeight] = useState(0);
@@ -99,19 +113,21 @@ export function Snackbar({ message, onShown, onHidden, testID }: SnackbarProps) 
   }, [id, speaking, height]);
 
   const insets = useSafeAreaInsets();
+  const interactive = speaking && action !== undefined;
 
   return (
     <View
       className="absolute inset-x-0 bottom-0 px-5"
-      pointerEvents="none"
+      pointerEvents={interactive ? 'box-none' : 'none'}
       style={{ paddingBottom: insets.bottom + BOTTOM_INSET }}
       testID={testID}
     >
       <Animated.View
-        className="rounded-card bg-ink px-4 py-3"
+        className="flex-row items-center justify-between gap-3 rounded-card bg-ink px-4 py-3"
         onLayout={(event: LayoutChangeEvent) => {
           setHeight(event.nativeEvent.layout.height);
         }}
+        pointerEvents={interactive ? 'auto' : 'none'}
         style={{
           opacity: progress,
           transform: [
@@ -119,14 +135,27 @@ export function Snackbar({ message, onShown, onHidden, testID }: SnackbarProps) 
           ],
         }}
       >
-        {/* Assertive, because it is the only report of something that has finished happening and
-            it is gone in two seconds. */}
+        {/* Assertive, because it is the only report of something that has finished happening. */}
         <Text
           accessibilityLiveRegion="assertive"
-          className="font-body text-[15px] leading-[22px] text-canvas"
+          className="flex-1 font-body text-[15px] leading-[22px] text-canvas"
         >
           {message ?? ''}
         </Text>
+        {action === undefined || !speaking ? null : (
+          <PressableFeedback
+            accessibilityLabel={action.label}
+            accessibilityRole="button"
+            className="min-h-11 justify-center rounded-pill px-2.5"
+            onPress={action.onPress}
+            testID="snackbar-action"
+            treatment="button"
+          >
+            <Text className="font-body-semibold text-[15px] leading-[22px] text-canvas">
+              {action.label}
+            </Text>
+          </PressableFeedback>
+        )}
       </Animated.View>
     </View>
   );

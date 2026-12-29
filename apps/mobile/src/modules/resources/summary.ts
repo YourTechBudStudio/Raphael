@@ -18,4 +18,9 @@
  * same reason the file is: Node resolves this path for real when a unit test reaches through it.
  */
 
-export { toNoteSummaryItem, type NoteSummaryItem } from './client/summary.ts';
+export {
+  toFileSummaryItem,
+  toNoteSummaryItem,
+  type FileSummaryItem,
+  type NoteSummaryItem,
+} from './client/summary.ts';

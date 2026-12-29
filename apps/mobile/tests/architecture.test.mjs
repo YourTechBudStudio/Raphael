@@ -170,6 +170,57 @@ test('expo-sqlite is named only by the native driver', () => {
 });
 
 /**
+ * Native file, picker, and viewer packages live behind one platform-split driver.
+ *
+ * `@react-native-documents/viewer` crashes the web bundle when imported, and the pickers and
+ * filesystem packages are native capabilities. Isolating all four to `infrastructure/files/driver.ts`
+ * with a companion `driver.web.ts` keeps the web export green and keeps native APIs out of product
+ * modules.
+ */
+test('native file packages are named only by the native file driver', () => {
+  const native = path.join('infrastructure', 'files', 'driver.ts');
+  const nativeFilePackages = new Set([
+    'expo-file-system',
+    'expo-image-picker',
+    'expo-document-picker',
+    '@react-native-documents/viewer',
+  ]);
+
+  for (const file of files) {
+    for (const specifier of imports(file)) {
+      if (!nativeFilePackages.has(specifier)) continue;
+      assert.equal(file, native, `${file}: imports ${specifier} directly`);
+    }
+  }
+
+  for (const half of ['driver.ts', 'driver.web.ts']) {
+    assert.ok(
+      files.includes(path.join('infrastructure', 'files', half)),
+      `the file driver is missing its ${half} half`,
+    );
+  }
+});
+
+/**
+ * `files` sits below every screen capability and beside `unsent` without importing either.
+ *
+ * Search, capture, and resources all build on `modules/files/`; if `files` reached any screen
+ * capability or `unsent`, it would introduce import cycles or tangle local-outbox ownership with
+ * picking and opening.
+ */
+test('files depends on no screen capability and never reaches unsent', () => {
+  const allowed = ['files', 'connection', 'navigation'].map(
+    (module) => path.join('modules', module) + path.sep,
+  );
+  const reached = [...reachable(path.join('modules', 'files', 'index.ts'))].filter(
+    (file) =>
+      file.startsWith('modules' + path.sep) && !allowed.some((prefix) => file.startsWith(prefix)),
+  );
+
+  assert.deepEqual(reached, [], 'files reaches a capability it may not depend on');
+});
+
+/**
  * Test-only implementations never reach a build.
  *
  * A `node:sqlite` adapter and a real backend are both test dependencies, and both are entirely

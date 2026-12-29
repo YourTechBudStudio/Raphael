@@ -15,7 +15,12 @@ export { GithubMark, type GithubMarkProps } from './GithubMark';
 export { EmptyCanvas, type EmptyCanvasProps } from './EmptyCanvas';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { useKeyboardClearance } from './keyboard-clearance';
-export { ListRow, type ListRowProps, type ListRowStatus } from './ListRow';
+export {
+  ListRow,
+  type ListRowFailureAction,
+  type ListRowProps,
+  type ListRowStatus,
+} from './ListRow';
 export { ParentPill, type ListRowParent, type ParentPillProps } from './ParentPill';
 export { FavoriteButton, type FavoriteButtonProps } from './FavoriteButton';
 export { StateLine, WaitingLine, type StateLineProps } from './StateLine';
@@ -31,7 +36,7 @@ export { PressableFeedback, type PressableFeedbackProps } from './PressableFeedb
 export { PrimaryButton, type PrimaryButtonProps } from './PrimaryButton';
 export { SavePill, type SavePillProps } from './SavePill';
 export { SectionError, type SectionErrorProps } from './SectionError';
-export { Snackbar, type SnackbarProps } from './Snackbar';
+export { Snackbar, type SnackbarAction, type SnackbarProps } from './Snackbar';
 export { useSnackbarLift } from './snackbar-lift';
 export { SNACKBAR_HOLD_MS, SNACKBAR_IN_MS, SNACKBAR_OUT_MS } from './snackbar-motion';
 export { SectionHeading, type SectionHeadingProps } from './SectionHeading';

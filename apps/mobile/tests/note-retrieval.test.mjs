@@ -183,6 +183,7 @@ describe('notes on a real server, read back by the real queries', () => {
         revision: note.revision,
         parentId: area.id,
         archived: false,
+        attachmentCount: 0,
       });
       // A summary carries only a bounded excerpt, never a full body or timestamp.
       assert.equal('body' in card, false);

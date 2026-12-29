@@ -32,6 +32,12 @@ export interface ListRowStatus {
   readonly label: string;
 }
 
+/** A control beside a row's failure message (e.g. "Open in…"), kept outside the row press target. */
+export interface ListRowFailureAction {
+  readonly label: string;
+  readonly onPress: () => void;
+}
+
 export interface ListRowProps {
   mark: { kind: MarkKind; id: number };
   /** Sora 16, at most two lines. */
@@ -50,6 +56,8 @@ export interface ListRowProps {
   trailing?: ReactNode;
   /** A danger sentence under the row, for an action on it that did not go through. */
   failure?: string | null | undefined;
+  /** Optional action button below the failure sentence, as its own accessible touch target. */
+  failureAction?: ListRowFailureAction | undefined;
   onPress: () => void;
   accessibilityHint?: string | undefined;
   testID?: string | undefined;
@@ -92,6 +100,7 @@ export function ListRow({
   parent,
   trailing,
   failure,
+  failureAction,
   onPress,
   accessibilityHint,
   testID,
@@ -150,13 +159,25 @@ export function ListRow({
         {trailing}
       </View>
       {failure ? (
-        <Text
-          accessibilityLiveRegion="polite"
-          className="pb-2 font-body text-[14px] text-danger"
-          style={{ marginLeft: FAILURE_INDENT }}
-        >
-          {failure}
-        </Text>
+        <View style={{ marginLeft: FAILURE_INDENT }}>
+          <Text accessibilityLiveRegion="polite" className="pb-2 font-body text-[14px] text-danger">
+            {failure}
+          </Text>
+          {failureAction === undefined ? null : (
+            <PressableFeedback
+              accessibilityLabel={failureAction.label}
+              accessibilityRole="button"
+              className="min-h-11 self-start justify-center pr-2"
+              onPress={failureAction.onPress}
+              testID="list-row-failure-action"
+              treatment="button"
+            >
+              <Text className="font-body-semibold text-[15px] text-primary">
+                {failureAction.label}
+              </Text>
+            </PressableFeedback>
+          )}
+        </View>
       ) : null}
     </Animated.View>
   );

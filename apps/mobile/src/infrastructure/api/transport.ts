@@ -10,6 +10,7 @@
 import { createTransport, isTransportRejection } from '@raphael/client';
 import type { Transport, TransportRejection } from '@raphael/client';
 
+import { nativeFileDownloadSender } from '../files';
 import { appFetch } from './fetch';
 
 export type { Transport, TransportRejection };
@@ -24,4 +25,9 @@ export { isTransportRejection };
  * or a cache key can reach it.
  */
 export const buildTransport = (endpoint: string, apiKey: string): Transport | TransportRejection =>
-  createTransport({ endpoint, apiKey, fetch: appFetch });
+  createTransport({
+    endpoint,
+    apiKey,
+    fetch: appFetch,
+    fileDownload: nativeFileDownloadSender,
+  });

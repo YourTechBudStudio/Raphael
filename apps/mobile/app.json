@@ -23,6 +23,14 @@
       "expo-router",
       "./plugins/dev-variant.ts",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Raphael lets you attach photos and videos to your notes and folders.",
+          "cameraPermission": "Raphael uses the camera to attach photos to your notes and folders.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-navigation-bar",
         {
           "enforceContrast": false,

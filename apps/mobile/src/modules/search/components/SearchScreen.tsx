@@ -6,6 +6,7 @@ import { Text, View } from 'react-native';
 
 import type { ContainerRef } from '../../../infrastructure/api/contracts';
 import {
+  BusyRing,
   Chip,
   IconButton,
   ListRow,
@@ -18,6 +19,7 @@ import {
   type ListRowParent,
 } from '../../../ui';
 import { containerLookup, useHierarchy } from '../../collections';
+import { formatFileSize, OPEN_IN_LABEL, serverFileKey, useFileOpener } from '../../files';
 import {
   ARCHIVED_LABEL,
   ARCHIVED_LEFT_OUT_SENTENCE,
@@ -44,6 +46,7 @@ const KIND_LABELS: Record<SearchResultItem['type'], string> = {
   area: 'Area',
   project: 'Project',
   note: 'Note',
+  file: 'File',
 };
 
 /** What pressing a row does, said once for each kind. */
@@ -51,6 +54,12 @@ const OPEN_HINTS: Record<SearchResultItem['type'], string> = {
   area: 'Opens this area',
   project: 'Opens this project',
   note: 'Opens this note',
+  file: 'Opens this file',
+};
+
+const attachmentHint = (count: number | undefined): string | undefined => {
+  if (count === undefined || count <= 0) return undefined;
+  return count === 1 ? '1 file' : `${count} files`;
 };
 
 export interface SearchScreenProps {
@@ -59,7 +68,8 @@ export interface SearchScreenProps {
 }
 
 /** Leaves search for the row's own screen: a container where it lives, a note in the editor. */
-const openResult = (item: SearchResultItem): void => {
+const openNonFileResult = (item: SearchResultItem): void => {
+  if (item.type === 'file') return;
   if (item.type === 'note') {
     leaveSearchForNote(item.id);
 
@@ -208,6 +218,7 @@ export function SearchScreen({ scope = null }: SearchScreenProps) {
   );
 
   const { view, refresh, isRefreshing, loadMore, retryMore } = useSearchResults(descriptor);
+  const opener = useFileOpener();
 
   const tree = useHierarchy();
   const containerOf = containerLookup(tree);
@@ -361,21 +372,72 @@ export function SearchScreen({ scope = null }: SearchScreenProps) {
         ) : view.items.length > 0 ? (
           <View className="gap-4">
             <View className="gap-0.5">
-              {view.items.map((item) => (
-                <ListRow
-                  accessibilityHint={OPEN_HINTS[item.type]}
-                  key={item.id}
-                  kindLabel={KIND_LABELS[item.type]}
-                  mark={{ kind: item.type, id: item.id }}
-                  onPress={() => {
-                    openResult(item);
-                  }}
-                  parent={parentOf(item.parentId)}
-                  status={item.archived ? { icon: Archive, label: ARCHIVED_LABEL } : undefined}
-                  testID="search-result"
-                  title={item.title}
-                />
-              ))}
+              {view.items.map((item) => {
+                if (item.type === 'file' && item.file !== undefined) {
+                  const file = item.file;
+                  const fileKey = serverFileKey(item.id);
+                  const busy = opener.isBusy(fileKey);
+                  const rowError = opener.error?.key === fileKey ? opener.error : null;
+
+                  return (
+                    <ListRow
+                      accessibilityHint={busy ? 'Cancels download' : OPEN_HINTS.file}
+                      detail={formatFileSize(file.sizeBytes)}
+                      failure={rowError?.message ?? null}
+                      failureAction={
+                        rowError?.canOpenIn === true
+                          ? {
+                              label: OPEN_IN_LABEL,
+                              onPress: () => {
+                                opener.openIn(fileKey);
+                              },
+                            }
+                          : undefined
+                      }
+                      key={item.id}
+                      kindLabel={KIND_LABELS.file}
+                      mark={{ kind: 'file', id: item.id }}
+                      onPress={() => {
+                        opener.openServerFile({
+                          id: item.id,
+                          fileName: file.fileName,
+                          mediaType: file.mediaType,
+                          sizeBytes: file.sizeBytes,
+                        });
+                      }}
+                      parent={parentOf(item.parentId)}
+                      pending={busy}
+                      status={item.archived ? { icon: Archive, label: ARCHIVED_LABEL } : undefined}
+                      testID="search-result"
+                      title={item.title}
+                      trailing={
+                        busy ? (
+                          <View className="pr-2">
+                            <BusyRing size={20} />
+                          </View>
+                        ) : undefined
+                      }
+                    />
+                  );
+                }
+
+                return (
+                  <ListRow
+                    accessibilityHint={OPEN_HINTS[item.type]}
+                    detail={item.type === 'note' ? attachmentHint(item.attachmentCount) : undefined}
+                    key={item.id}
+                    kindLabel={KIND_LABELS[item.type]}
+                    mark={{ kind: item.type, id: item.id }}
+                    onPress={() => {
+                      openNonFileResult(item);
+                    }}
+                    parent={parentOf(item.parentId)}
+                    status={item.archived ? { icon: Archive, label: ARCHIVED_LABEL } : undefined}
+                    testID="search-result"
+                    title={item.title}
+                  />
+                );
+              })}
             </View>
             <MoreFooter
               isLoadingMore={view.isLoadingMore}

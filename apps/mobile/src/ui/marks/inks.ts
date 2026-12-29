@@ -47,3 +47,13 @@ const paired = (sets: readonly (readonly [Tones, Tones])[], id: number): Tones =
 
 export const projectInk = (id: number): Tones => paired(PROJECT_INKS, id);
 export const noteInk = (id: number): Tones => paired(NOTE_INKS, id);
+
+const FILE_INKS = [
+  [orchid, violet],
+  [periwinkle, orchid],
+  [rose, violet],
+  [apricot, periwinkle],
+  [violet, rose],
+] as const;
+
+export const fileInk = (id: number): Tones => paired(FILE_INKS, id);

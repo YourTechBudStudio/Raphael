@@ -79,6 +79,7 @@ const note = (
     slug: String(id),
     revision: 1,
     archived: false,
+    attachmentCount: attachments,
   },
 });
 const file = (seed: Seed, parentId: number, state: FileState = 'saved'): HomeItem => ({

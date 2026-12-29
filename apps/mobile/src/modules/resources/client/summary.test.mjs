@@ -38,6 +38,7 @@ describe('a note summary', () => {
       revision: 2,
       parentId: 3,
       archived: false,
+      attachmentCount: 0,
     });
   });
 

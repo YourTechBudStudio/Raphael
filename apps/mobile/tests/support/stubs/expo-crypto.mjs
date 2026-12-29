@@ -11,5 +11,5 @@ let issued = 0;
 export const randomUUID = () => {
   issued += 1;
 
-  return `test-id-${String(issued)}`;
+  return `00000000-0000-4000-8000-${String(issued).padStart(12, '0')}`;
 };

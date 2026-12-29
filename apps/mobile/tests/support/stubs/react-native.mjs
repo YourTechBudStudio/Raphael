@@ -353,3 +353,9 @@ export const StyleSheet = {
   create: (styles) => styles,
   flatten: (style) => (Array.isArray(style) ? Object.assign({}, ...style.flat()) : style),
 };
+
+export const Share = {
+  sharedAction: 'sharedAction',
+  dismissedAction: 'dismissedAction',
+  share: async () => ({ action: 'sharedAction' }),
+};
