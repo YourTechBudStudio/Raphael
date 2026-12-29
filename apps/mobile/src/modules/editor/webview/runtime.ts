@@ -10,7 +10,8 @@
  */
 
 import { CONTENT_SCHEMA_VERSION } from '@raphael/content';
-import { canonicalizeDocument, contentExtensions } from '@raphael/content/schema';
+import { editingExtensions } from '@raphael/content/editing';
+import { canonicalizeDocument } from '@raphael/content/schema';
 import { Editor, type JSONContent } from '@tiptap/core';
 import { UndoRedo } from '@tiptap/extensions';
 import * as Either from 'effect/Either';
@@ -66,16 +67,16 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * The canonical allowlist, plus history.
+ * The canonical allowlist as an editor needs it, plus history.
  *
  * `UndoRedo` is added here and only here. TipTap 3 installs no history by default and
- * `contentExtensions()` is the canonical *schema* allowlist, which must not gain nodes or marks; a
+ * `editingExtensions()` holds the canonical *schema* allowlist, which must not gain nodes or marks; a
  * history plugin contributes neither, so this widens editing without widening what can be stored.
  * The link extension is reconfigured rather than replaced, so the allowlist stays single-sourced —
- * `contentExtensions()` returns a fresh array per call, so nothing shared is mutated.
+ * `editingExtensions()` returns a fresh array per call, so nothing shared is mutated.
  */
 const editorExtensions = () => [
-  ...contentExtensions().map((extension) =>
+  ...editingExtensions().map((extension) =>
     extension.name === 'link' ? extension.configure({ openOnClick: false }) : extension,
   ),
   UndoRedo,

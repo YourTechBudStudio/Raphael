@@ -247,7 +247,7 @@ test('the browser half of the editor stays inside the browser half', () => {
         `${file}: imports ${specifier}, which belongs to the WebView bundle`,
       );
       assert.ok(
-        specifier !== '@raphael/content/schema',
+        specifier !== '@raphael/content/schema' && specifier !== '@raphael/content/editing',
         `${file}: imports the ProseMirror schema, which native must never hold`,
       );
     }
