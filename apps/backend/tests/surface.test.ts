@@ -21,6 +21,7 @@ const OPERATIONS = [
   'addFavorite',
   'archiveNode',
   'createNode',
+  'deleteFile',
   'getNode',
   'getNodePath',
   'listFavorites',
@@ -30,6 +31,7 @@ const OPERATIONS = [
   'removeFavorite',
   'restoreNode',
   'searchNodes',
+  'settleRequest',
   'updateNode',
   'uploadFile',
 ] as const;
@@ -42,6 +44,7 @@ const ERROR_CONTRACT = [
   'InvalidParent',
   'NodeArchived',
   'NodeNotFound',
+  'RequestSettled',
   'RevisionConflict',
   'SlugConflict',
   'UnsupportedContent',

@@ -54,7 +54,12 @@ export interface WithServerOptions {
   /** Test knobs passed straight to `serve`: timers, and a storage double. */
   readonly serve?: Pick<
     ServeConfiguration,
-    'drainMs' | 'finalizeWindowMs' | 'socketTimeoutMs' | 'keepAliveTimeoutMs' | 'storageLayer'
+    | 'drainMs'
+    | 'finalizeWindowMs'
+    | 'heartbeatIntervalMs'
+    | 'socketTimeoutMs'
+    | 'keepAliveTimeoutMs'
+    | 'storageLayer'
   >;
 }
 
@@ -192,12 +197,13 @@ export const openRequest = (
   path: string,
   headers: Record<string, string>,
   agent?: Agent,
+  method: 'POST' | 'GET' = 'POST',
 ): OpenUpload => {
   const request = httpRequest({
     host: server.host,
     port: server.port,
     path,
-    method: 'POST',
+    method,
     headers,
     ...(agent === undefined ? { agent: false } : { agent }),
   });
@@ -250,18 +256,20 @@ export const upload = (
   return open.answer;
 };
 
-/** Downloads a file, over `node:http`. A truncated body rejects. */
+/** Downloads a file over GET, over `node:http`. A truncated body rejects. */
 export const download = (
   server: Pick<TestServer, 'host' | 'port' | 'key'>,
-  target: unknown,
+  target: { readonly id: number } | { readonly path: string },
 ): Promise<Answer> => {
-  const body = JSON.stringify({ target });
-  const open = openRequest(server, FILE_ROUTES.download.path, {
-    authorization: `Bearer ${server.key}`,
-    'content-type': 'application/json',
-    'content-length': String(Buffer.byteLength(body)),
-  });
-  open.request.end(body);
+  const query = 'id' in target ? `id=${target.id}` : `path=${encodeURIComponent(target.path)}`;
+  const open = openRequest(
+    server,
+    `${FILE_ROUTES.download.path}?${query}`,
+    { authorization: `Bearer ${server.key}` },
+    undefined,
+    'GET',
+  );
+  open.request.end();
   return open.answer;
 };
 

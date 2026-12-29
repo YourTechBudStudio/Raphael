@@ -189,3 +189,29 @@ export const files = sqliteTable(
     check('files_link_or_mark', sql`node_id IS NULL OR marked_at IS NULL`),
   ],
 );
+
+/**
+ * One row per settled client request ID. Written in the same transaction as a landed mutation or
+ * permanently closed by `settle`, and kept indefinitely so a late retry can never duplicate or
+ * overwrite newer state. `requests.ts` is the only module that names this table.
+ */
+export const mutationRequests = sqliteTable(
+  'mutation_requests',
+  {
+    id: text('id').primaryKey(),
+    /** `'landed'` (with a compact receipt) or `'closed'` (with no receipt). */
+    state: text('state').notNull(),
+    /** JSON-encoded compact `MutationReceipt`, present iff `state = 'landed'`. */
+    receipt: text('receipt'),
+    createdAt: integer('created_at').notNull(),
+  },
+  () => [
+    check('mutation_requests_id_present', sql`length(id) > 0`),
+    check('mutation_requests_state_valid', sql`state IN ('landed', 'closed')`),
+    check(
+      'mutation_requests_receipt_matches_state',
+      sql`(state = 'landed' AND receipt IS NOT NULL AND json_valid(receipt) AND json_type(receipt) = 'object') OR (state = 'closed' AND receipt IS NULL)`,
+    ),
+    check('mutation_requests_created_at_safe', safeEpochMillis('created_at')),
+  ],
+);

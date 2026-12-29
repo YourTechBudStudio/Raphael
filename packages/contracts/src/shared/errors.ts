@@ -1,6 +1,7 @@
 import { Schema } from 'effect';
 
 import { responseDecoder } from './decode.ts';
+import { PositiveSafeInt } from './numbers.ts';
 
 /**
  * Every error this release can produce. Unused provider codes are deliberately absent: a code exists
@@ -25,6 +26,7 @@ export const API_ERROR_CODES = [
   'method_not_allowed',
   'slug_conflict',
   'revision_conflict',
+  'request_settled',
   'node_archived',
   'payload_too_large',
   'unsupported_media_type',
@@ -48,6 +50,7 @@ export const API_ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   method_not_allowed: 405,
   slug_conflict: 409,
   revision_conflict: 409,
+  request_settled: 409,
   node_archived: 409,
   payload_too_large: 413,
   unsupported_media_type: 415,
@@ -127,6 +130,25 @@ export const UNSUPPORTED_MEDIA_REASONS = [
 
 export type UnsupportedMediaReason = (typeof UNSUPPORTED_MEDIA_REASONS)[number];
 
+/** One attachment created by a settled request, in the order sent. */
+export const MutationReceiptAttachment = Schema.Struct({
+  id: PositiveSafeInt,
+  slug: Schema.String,
+});
+export type MutationReceiptAttachment = Schema.Schema.Type<typeof MutationReceiptAttachment>;
+
+/** Compact proof of a request that took effect, returned by settle and by `409 request_settled`. */
+export const MutationReceipt = Schema.Struct({
+  id: PositiveSafeInt,
+  slug: Schema.String,
+  revision: PositiveSafeInt,
+  attachments: Schema.Array(MutationReceiptAttachment),
+});
+export type MutationReceipt = Schema.Schema.Type<typeof MutationReceipt>;
+
+export const SettledRequestState = Schema.Literal('landed', 'closed');
+export type SettledRequestState = Schema.Schema.Type<typeof SettledRequestState>;
+
 /**
  * Structured facts about a failure, for a client to word it itself.
  *
@@ -139,6 +161,8 @@ export type UnsupportedMediaReason = (typeof UNSUPPORTED_MEDIA_REASONS)[number];
  *   `INVALID_PARENT_REASONS`, `SLUG_CONFLICT_REASONS` or `NODE_ARCHIVED_REASONS`.
  * - `limit` is the bound that was exceeded.
  * - `currentRevision` is the revision the target holds now.
+ * - `state` and `receipt` belong to `request_settled`: whether the request ID `'landed'` (with its
+ *   compact `receipt`) or was `'closed'`.
  * - `blocking` is the item in the way: the archived container or note, or the holder of a slug. Its
  *   `kind` is present exactly when its `type` is `resource`, and omitted for a container.
  * - `parentType` and `childType` are the two sides of a containment refusal, and `parentKind` and
@@ -155,6 +179,8 @@ export const ApiErrorDetails = Schema.Struct({
   reason: Schema.optional(Schema.String),
   limit: Schema.optional(Schema.Number),
   currentRevision: Schema.optional(Schema.Number),
+  state: Schema.optional(SettledRequestState),
+  receipt: Schema.optional(MutationReceipt),
   blocking: Schema.optional(
     Schema.Struct({
       id: Schema.Number,

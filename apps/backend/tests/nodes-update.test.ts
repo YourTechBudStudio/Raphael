@@ -885,7 +885,7 @@ test('explicit empty lists on a note change nothing, and on anything else are re
   });
 });
 
-test('attaching advances the note once and places each file inside it', () => {
+test('attaching places each file inside the note without advancing its revision', () => {
   withMigrated('update-attach', (connection) => {
     const created = note(connection, 'Draft');
     const [a, b] = seedUploads(connection.db, 'a.pdf', 'b.png');
@@ -898,7 +898,8 @@ test('attaching advances the note once and places each file inside it', () => {
       }),
     );
     assert.equal(answer.changed, true);
-    assert.equal(answer.entity.revision, created.revision + 1);
+    assert.equal(answer.entity.revision, created.revision);
+    assert.equal(answer.entity.updatedAt, created.updatedAt);
     assert.deepEqual(
       answer.entity.attachments?.map((file) => [file.slug, file.path, file.file?.fileName]),
       [
@@ -909,7 +910,7 @@ test('attaching advances the note once and places each file inside it', () => {
   });
 });
 
-test('removing archives each file, advances the note once, and drops it from the attachments', () => {
+test('removing permanently deletes each file without advancing the note revision', () => {
   withMigrated('update-remove', (connection) => {
     const [a, b] = seedUploads(connection.db, 'a.pdf', 'b.pdf');
     const created = note(connection, 'Draft', { attach: [a, b] });
@@ -922,24 +923,25 @@ test('removing archives each file, advances the note once, and drops it from the
       }),
     );
     assert.equal(answer.changed, true);
-    assert.equal(answer.entity.revision, created.revision + 1);
+    assert.equal(answer.entity.revision, created.revision);
+    assert.equal(answer.entity.updatedAt, created.updatedAt);
     assert.deepEqual(answer.entity.attachments, []);
-    // Both were archived, each with its own revision advanced: the second entry was not skipped.
+    // Both were permanently deleted (not archived), and removing an already-gone file refuses as not_attachment.
     for (const file of [first!, second!]) {
-      assert.equal(ownCauses(connection, file.id), 1);
-      assert.equal(read(connection, file.id).revision, file.revision + 1);
+      const missing = runNodes(connection, getNode({ target: { id: file.id } }));
+      assert.equal(missing._tag, 'Left');
     }
-
-    // Removing what already has its own cause is no change: the revision is kept.
-    const again = expectRight(
-      update(connection, {
-        target: { id: created.id },
-        revision: answer.entity.revision,
-        removeAttachments: [first!.id],
-      }),
-    );
-    assert.equal(again.changed, false);
-    assert.equal(again.entity.revision, answer.entity.revision);
+    const again = refusal(connection, {
+      target: { id: created.id },
+      revision: answer.entity.revision,
+      removeAttachments: [first!.id],
+    });
+    assert.equal(again.code, 'invalid_input');
+    assert.deepEqual(again.details, {
+      field: 'removeAttachments',
+      index: 0,
+      reason: 'not_attachment',
+    });
   });
 });
 
@@ -1041,25 +1043,30 @@ test('refusals come in order: revision, archive, guards, removals, attachments, 
     });
     assert.equal(slug.code, 'slug_conflict');
 
-    // Removing a.pdf and attaching another a.pdf clashes: the archived file keeps its slug.
-    const reserved = refusal(connection, {
-      target: { id: created.id },
-      revision: created.revision,
-      removeAttachments: [created.attachments![0]!.id],
-      attach: [clash],
-    });
-    assert.equal(reserved.code, 'slug_conflict');
-    assert.deepEqual(reserved.details?.field, 'attach');
-    assert.equal(ownCauses(connection, created.attachments![0]!.id), 0, 'the removal rolled back');
+    // Removing a.pdf and attaching another a.pdf in the same update succeeds: permanent deletion
+    // frees the slug before the new attachment is inserted.
+    const replaced = expectRight(
+      update(connection, {
+        target: { id: created.id },
+        revision: created.revision,
+        removeAttachments: [created.attachments![0]!.id],
+        attach: [clash],
+      }),
+    );
+    assert.equal(replaced.changed, true);
+    assert.equal(replaced.entity.revision, created.revision);
+    assert.equal(replaced.entity.attachments?.length, 1);
+    assert.notEqual(replaced.entity.attachments![0]!.id, created.attachments![0]!.id);
 
     // An archived note refuses attachments as it refuses any change.
+    const [extra] = seedUploads(connection.db, 'extra.pdf');
     expectRight(
       runNodes(connection, archiveNode({ target: { id: created.id }, revision: created.revision })),
     );
     const archived = refusal(connection, {
       target: { id: created.id },
       revision: created.revision + 1,
-      attach: [clash],
+      attach: [extra],
     });
     assert.equal(archived.code, 'node_archived');
   });

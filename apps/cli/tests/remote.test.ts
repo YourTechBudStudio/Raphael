@@ -2931,7 +2931,7 @@ describe('files', () => {
       const attached = await run(['update', '/work/ac3', '--attach', A, '--attach', C, '--json']);
       assert.equal(attached.code, 0, attached.stderr);
       const afterAttach = jsonOf(attached).entity;
-      assert.equal(afterAttach.revision, note.revision + 1);
+      assert.equal(afterAttach.revision, note.revision);
       assert.equal(afterAttach.attachments.length, 2);
 
       const [first] = afterAttach.attachments;
@@ -2944,13 +2944,14 @@ describe('files', () => {
       ]);
       assert.equal(removed.code, 0, removed.stderr);
       const afterRemove = jsonOf(removed).entity;
-      assert.equal(afterRemove.revision, afterAttach.revision + 1);
+      assert.equal(afterRemove.revision, afterAttach.revision);
       assert.deepEqual(
         afterRemove.attachments.map((file: any) => file.id),
         [afterAttach.attachments[1].id],
       );
-      const file = jsonOf(await run(['get', '--id', String(first.id), '--json'])).entity;
-      assert.equal(file.archived, true);
+      const gone = await run(['get', '--id', String(first.id), '--json']);
+      assert.equal(gone.code, 3);
+      assert.equal(errorOf(gone).code, 'node_not_found');
     });
 
     it('attaches and removes with the --revision read, and refuses a stale one with exit 4', async () => {
@@ -2981,7 +2982,20 @@ describe('files', () => {
         '--json',
       ]);
       assert.equal(both.code, 0, both.stderr);
-      assert.equal(jsonOf(both).entity.revision, current.revision + 1);
+      assert.equal(jsonOf(both).entity.revision, current.revision);
+
+      // Advance the note's own fields so the old revision is now stale.
+      const bumped = await run([
+        'update',
+        '/work/ac3-rev',
+        '--title',
+        'Rev 2',
+        '--revision',
+        String(current.revision),
+        '--json',
+      ]);
+      assert.equal(bumped.code, 0, bumped.stderr);
+      assert.equal(jsonOf(bumped).entity.revision, current.revision + 1);
 
       const descriptors = openDescriptors();
       const stale = await run([

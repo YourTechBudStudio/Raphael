@@ -18,10 +18,17 @@ import { Writable } from 'node:stream';
 import { after, afterEach, before, describe, it, mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { ApiCredential, serve, silentLogger } from '@raphael/backend';
+import {
+  ApiCredential,
+  FileStorage,
+  ObjectMissing,
+  serve,
+  silentLogger,
+  type FileStorageService,
+} from '@raphael/backend';
 import { createTransport, isTransportRejection, type FetchLike } from '@raphael/client';
 import { FILE_ROUTES } from '@raphael/contracts/nodes';
-import { Effect, Exit, Scope } from 'effect';
+import { Effect, Exit, Layer, Scope } from 'effect';
 
 import { version } from '../src/distribution.ts';
 import { run } from '../src/main.ts';
@@ -541,5 +548,73 @@ describe('file get to a real pipe', () => {
     assert.equal(code, 130, stderr);
     assert.match(stderr, /Interrupted by SIGINT\./);
     child.stdout.destroy();
+  });
+});
+
+describe('CLI upload against a slow store sending 102 Processing heartbeats', () => {
+  it('completes a real CLI file add while the server emits interim 102 responses', async () => {
+    const dir = temporary('raphael-cli-102-');
+    const localFile = join(dir, 'slow-upload.txt');
+    writeFileSync(localFile, 'heartbeat-cli-body');
+
+    const slowStorage: FileStorageService = {
+      put: (_key, body) =>
+        Effect.tryPromise({
+          try: async () => {
+            for await (const chunk of body) {
+              void chunk;
+            }
+            await new Promise((done) => setTimeout(done, 150));
+          },
+          catch: (cause) => cause as never,
+        }),
+      open: () => Effect.fail(new ObjectMissing()),
+      remove: () => Effect.void,
+    };
+
+    const slowScope = Effect.runSync(Scope.make());
+    try {
+      const running = await Effect.runPromise(
+        Scope.extend(
+          serve({
+            options: {
+              server: { host: '127.0.0.1', port: 0 },
+              database: { databasePath: join(dir, 'raphael.db') },
+              storage: { backend: 'disk' },
+            },
+            credential: ApiCredential.fromKey(KEY),
+            release: version(),
+            logger: silentLogger,
+            heartbeatIntervalMs: 35,
+            storageLayer: Layer.succeed(FileStorage, slowStorage),
+          }),
+          slowScope,
+        ),
+      );
+      const slowEndpoint = `http://${running.host}:${running.port}`;
+      const child = spawn(process.execPath, [binary, 'file', 'add', '/work', localFile, '--json'], {
+        env: {
+          PATH: process.env.PATH ?? '',
+          RAPHAEL_ENDPOINT: slowEndpoint,
+          RAPHAEL_API_KEY: KEY,
+        },
+        cwd: dir,
+        timeout: 20_000,
+        killSignal: 'SIGKILL',
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
+      child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
+      const code = await new Promise<number | null>((resolveExit) =>
+        child.on('close', resolveExit),
+      );
+      assert.equal(code, 0, stderr);
+      const parsed = JSON.parse(stdout) as { ok: boolean; entity: { slug: string } };
+      assert.equal(parsed.ok, true);
+      assert.equal(parsed.entity.slug, 'slow-upload.txt');
+    } finally {
+      await Effect.runPromise(Scope.close(slowScope, Exit.void));
+    }
   });
 });

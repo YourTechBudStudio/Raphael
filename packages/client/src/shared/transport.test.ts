@@ -927,8 +927,8 @@ describe('transport upload', () => {
 });
 
 const downloadCall = (signal?: AbortSignal) => ({
-  route: { method: 'POST' as const, path: '/api/files/get' },
-  body: { target: { id: 3 } },
+  route: { method: 'GET' as const, path: '/api/files/get' },
+  query: 'id=3',
   ...(signal === undefined ? {} : { signal }),
 });
 
@@ -971,11 +971,13 @@ const bodyFailureOf = async (promise: Promise<unknown>) => {
 };
 
 describe('transport download', () => {
-  it('sends the request as JSON and returns an unread 200', async () => {
+  it('sends the request as GET with query and returns an unread 200', async () => {
     const body = upstream();
     const { transport, sent } = downloading(body);
     const answer = await opened(transport);
-    assert.equal(sent[0]?.init.body, JSON.stringify({ target: { id: 3 } }));
+    assert.equal(sent[0]?.url, 'http://raphael.invalid/api/files/get?id=3');
+    assert.equal(sent[0]?.init.method, 'GET');
+    assert.equal(sent[0]?.init.body, undefined);
     assert.equal(sent[0]?.init.redirect, 'manual');
     assert.equal(sent[0]?.init.credentials, 'omit');
     const reading = readAll(answer.body(5));

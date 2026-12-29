@@ -21,6 +21,7 @@ import {
   SlugConflict,
   type NodeError,
 } from './errors.ts';
+import { deleteFileNode, validateReplacedFile } from './file-nodes.ts';
 import { requireActive, requireMovable } from './lifecycle.ts';
 import { pathOf } from './paths.ts';
 import { summaryProjection } from './projection.ts';
@@ -83,6 +84,7 @@ interface PreparedMove {
   readonly target: Selector;
   readonly revision: number;
   readonly destination: PreparedDestination;
+  readonly replaces?: number;
   readonly includePaths: boolean;
 }
 
@@ -98,6 +100,7 @@ const prepareMove = (request: MoveRequest): PreparedMove => {
       'path' in destination
         ? { kind: 'path', path: destination.path }
         : { kind: 'parent', parent: selector(destination.parent), slug: destination.slug },
+    ...(request.replaces === undefined ? {} : { replaces: request.replaces }),
     includePaths: request.includePaths,
   };
 };
@@ -113,6 +116,7 @@ const resolveDestination = (
   handle: Orm,
   destination: PreparedDestination,
   target: StoredSummary,
+  replaces: number | undefined,
 ): { readonly parentScope: ResolvedScope; readonly slug: string } => {
   if (destination.kind === 'parent') {
     return {
@@ -154,6 +158,15 @@ const resolveDestination = (
           childKind: placeableOf(target).kind,
         }),
       );
+    }
+    if (replaces !== undefined && found.node.id === replaces && found.node.kind === 'file') {
+      return {
+        parentScope:
+          found.node.parentId === null
+            ? { kind: 'root' }
+            : resolveScope(handle, { id: found.node.parentId }, 'destination', OPERATION),
+        slug: found.node.slug,
+      };
     }
     return raise(
       new SlugConflict({
@@ -208,7 +221,12 @@ const commit = (
     return raise(new RevisionConflict({ current: target.revision }));
   }
 
-  const { parentScope, slug } = resolveDestination(handle, prepared.destination, target);
+  const { parentScope, slug } = resolveDestination(
+    handle,
+    prepared.destination,
+    target,
+    prepared.replaces,
+  );
 
   const nextParent = parentScope.kind === 'root' ? null : parentScope.node;
   const placed = placeableOf(target);
@@ -232,6 +250,22 @@ const commit = (
   requireActive(handle, nextParent, 'destination', OPERATION);
 
   const nextParentId = nextParent?.id ?? null;
+  // Validate `replaces` before the no-op check so an invalid `replaces` is always refused, while
+  // a move to the item's current location answers `changed: false` and deletes nothing.
+  let shouldDeleteReplaced = false;
+  if (prepared.replaces !== undefined) {
+    if (target.type !== 'resource' || target.kind !== 'file') {
+      return raise(new InvalidInput({ field: 'replaces', reason: 'invalid' }));
+    }
+    shouldDeleteReplaced = validateReplacedFile(
+      handle,
+      prepared.replaces,
+      nextParentId,
+      OPERATION,
+      target.id,
+    );
+  }
+
   const changed = nextParentId !== target.parentId || slug !== target.slug;
   const revision = changed ? target.revision + 1 : target.revision;
   const updatedAt = changed ? sampleNow(clock, OPERATION) : target.updatedAt;
@@ -249,6 +283,10 @@ const commit = (
     ...(previousPath === undefined ? {} : { previousPath }),
   });
   if (!changed) return response();
+
+  if (shouldDeleteReplaced && prepared.replaces !== undefined) {
+    deleteFileNode(handle, prepared.replaces, updatedAt);
+  }
 
   try {
     handle

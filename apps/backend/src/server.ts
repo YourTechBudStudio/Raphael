@@ -97,6 +97,8 @@ export interface ServeConfiguration {
   readonly drainMs?: number;
   /** How long an upload may finalize after its body arrived. Tests shorten it. */
   readonly finalizeWindowMs?: number;
+  /** @internal Tests only: interim `102 Processing` heartbeat interval during upload finalization. */
+  readonly heartbeatIntervalMs?: number;
   /** @internal Tests only: the socket inactivity timeout, 60 s by default. */
   readonly socketTimeoutMs?: number;
   /** @internal Tests only: the idle keep-alive timeout, 5 s by default. */
@@ -192,6 +194,9 @@ export const serve = (
       ...(configuration.finalizeWindowMs === undefined
         ? {}
         : { finalizeWindowMs: configuration.finalizeWindowMs }),
+      ...(configuration.heartbeatIntervalMs === undefined
+        ? {}
+        : { heartbeatIntervalMs: configuration.heartbeatIntervalMs }),
       runOperation: (effect) => {
         // Admission is checked first, so an operation never runs before storage exists.
         if (runtime === undefined) throw new Error('storage is not open');

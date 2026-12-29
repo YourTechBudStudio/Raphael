@@ -50,20 +50,24 @@ const boundList = (values: readonly (string | number)[]): SQL =>
 const anyOf = (conditions: readonly SQL[]): SQL =>
   conditions.length === 1 ? (conditions[0] as SQL) : sql`(${sql.join([...conditions], sql` OR `)})`;
 
-/** Membership for the scopes, with archived rows excluded (default) or marked. */
+/** Membership for the scopes, with archived rows and optional attachments excluded or included. */
 export const pageFragments = (
   scopes: ResolvedScopes,
   recursive: boolean,
   includeArchived: boolean,
+  includeAttachments = true,
 ): PageFragments => {
   const membership = membershipFragments(scopes, recursive);
+  // A file whose parent is a resource is always a note's attachment (`nodes_allowed_parentage`).
+  // `IS NOT` is required because root areas have NULL `kind` and `parent_type`, where `NOT (... = ...)` would evaluate to NULL.
+  const baseConditions = includeAttachments
+    ? membership.conditions
+    : [...membership.conditions, sql`(n.kind IS NOT 'file' OR n.parent_type IS NOT 'resource')`];
   return {
     with: sql`WITH RECURSIVE ${sql.join([ARCHIVED_CONTAINERS, ...membership.ctes], sql`, `)}`,
     join: membership.join,
-    membershipConditions: membership.conditions,
-    conditions: includeArchived
-      ? membership.conditions
-      : [...membership.conditions, sql`NOT ${IS_ARCHIVED}`],
+    membershipConditions: baseConditions,
+    conditions: includeArchived ? baseConditions : [...baseConditions, sql`NOT ${IS_ARCHIVED}`],
     archivedColumn: includeArchived ? sql`${IS_ARCHIVED} AS archived` : sql`0 AS archived`,
     archivedCondition: IS_ARCHIVED,
   };

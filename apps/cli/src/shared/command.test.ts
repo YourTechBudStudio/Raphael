@@ -35,6 +35,7 @@ const recording = () => {
       asked.download += 1;
       return failed({ ...UNREADABLE, effect: 'read' });
     },
+    downloadToFile: () => failed({ ...UNREADABLE, effect: 'read' }),
   };
   return { transport, asked };
 };
@@ -63,7 +64,7 @@ describe('observedTransport for file transfers', () => {
     await observed.upload(uploadCall);
     assert.equal(asked.invoke, 1, 'the server was asked what it is');
     assert.notEqual(session.diagnosis, undefined);
-    await observed.download({ route: { method: 'POST', path: '/api/files/get' }, body: {} });
+    await observed.download({ route: { method: 'GET', path: '/api/files/get' }, query: 'id=1' });
     await observed.upload(uploadCall);
     assert.equal(asked.invoke, 1, 'only once per session');
     assert.deepEqual([asked.upload, asked.download], [2, 1]);
@@ -73,8 +74,8 @@ describe('observedTransport for file transfers', () => {
     const session = newSession({ command: 'file get', json: false, writes: false });
     const { transport, asked } = recording();
     await observedTransport(session, transport).download({
-      route: { method: 'POST', path: '/api/files/get' },
-      body: {},
+      route: { method: 'GET', path: '/api/files/get' },
+      query: 'id=1',
     });
     assert.equal(asked.invoke, 1);
     assert.equal(session.writeSent, false);

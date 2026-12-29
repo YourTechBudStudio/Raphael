@@ -370,7 +370,7 @@ export const UPDATE_DEFINITION: CommandDefinition = {
   behavior: [
     'Give at least one change. Tags replace the complete tag list; --no-tags clears it. A renamed title does not change the path.',
     'A body replacement requires the revision you read. Other changes may read and pin the current id and revision for you. Conflicts are never retried automatically.',
-    "--attach and --attach-upload place files in a note, and --remove-attachment archives one of its files by id. Each advances the note's revision; changing one of its files directly does not.",
+    "--attach and --attach-upload place files in a note, and --remove-attachment permanently deletes one of its files by id. Adding or removing attachments does not advance the note's revision.",
   ],
   constraints: [
     'Metadata is set once, at create. --active and --inactive apply only to projects.',
@@ -388,7 +388,7 @@ export const UPDATE_DEFINITION: CommandDefinition = {
     flagOption('active', 'Mark the project active.', { changes: true }),
     flagOption('inactive', 'Mark the project inactive.', { changes: true }),
     ...attachOptions('update'),
-    textOption('remove-attachment', 'id', 'Archive this file of the note.', {
+    textOption('remove-attachment', 'id', 'Permanently delete this file of the note.', {
       multiple: true,
       changes: true,
       whole: POSITIVE,

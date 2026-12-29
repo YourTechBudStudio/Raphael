@@ -102,6 +102,14 @@ export const contentOf = (orm: Orm, nodeId: number): StoredContent | undefined =
   orm.select(CONTENT_COLUMNS).from(files).where(eq(files.nodeId, nodeId)).get();
 
 /**
+ * Unlinks a file node's stored object and marks it for collection in one statement so the
+ * `files_link_or_mark` CHECK is preserved and the upload can never be claimed again.
+ */
+export const unlinkAndMarkForNode = (orm: Orm, nodeId: number, now: number): void => {
+  orm.update(files).set({ nodeId: null, markedAt: now }).where(eq(files.nodeId, nodeId)).run();
+};
+
+/**
  * Correlated scalar subqueries over the unique `node_id`, for both projection spellings.
  *
  * `outerNodeId` must be a qualified SQL fragment naming the outer row, never a Drizzle column: Drizzle

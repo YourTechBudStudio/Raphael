@@ -19,6 +19,7 @@ import {
   finalizeExpired,
   incompleteRequest,
   internalError,
+  invalidQuery,
   methodNotAllowed,
   notAdmitting,
   payloadTooLarge,
@@ -95,7 +96,65 @@ export interface AppDependencies {
    * UPLOAD_FINALIZE_WINDOW_MS; tests shorten it.
    */
   readonly finalizeWindowMs?: number;
+  /**
+   * How often an upload sends an interim `102 Processing` while storage finishes after the last
+   * byte arrived. Defaults to 20 s; tests shorten it.
+   */
+  readonly heartbeatIntervalMs?: number;
 }
+
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 20_000;
+
+/**
+ * Strictly decodes a `GET` download query string (`?id=<positive-int>` or `?path=<entity-path>`).
+ * Rejects missing queries, unknown keys, duplicate keys, both `id` and `path`, malformed percent
+ * encoding, and non-positive-safe-integer `id` values.
+ */
+const decodeDownloadQuery = (
+  rawUrl: string,
+):
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly error: TransportError } => {
+  const question = rawUrl.indexOf('?');
+  if (question < 0) return { ok: false, error: invalidQuery() };
+  const query = rawUrl.slice(question + 1);
+  if (query.length === 0) return { ok: false, error: invalidQuery() };
+
+  let idRaw: string | undefined;
+  let pathRaw: string | undefined;
+  for (const part of query.split('&')) {
+    const equals = part.indexOf('=');
+    if (equals <= 0) return { ok: false, error: invalidQuery() };
+    let key: string;
+    let value: string;
+    try {
+      key = decodeURIComponent(part.slice(0, equals));
+      value = decodeURIComponent(part.slice(equals + 1));
+    } catch {
+      return { ok: false, error: invalidQuery() };
+    }
+    if (key === 'id') {
+      if (idRaw !== undefined) return { ok: false, error: invalidQuery() };
+      idRaw = value;
+    } else if (key === 'path') {
+      if (pathRaw !== undefined) return { ok: false, error: invalidQuery() };
+      pathRaw = value;
+    } else {
+      return { ok: false, error: invalidQuery() };
+    }
+  }
+
+  if ((idRaw === undefined) === (pathRaw === undefined)) {
+    return { ok: false, error: invalidQuery() };
+  }
+  if (idRaw !== undefined) {
+    if (!/^[1-9][0-9]*$/u.test(idRaw)) return { ok: false, error: invalidQuery() };
+    const id = Number(idRaw);
+    if (!Number.isSafeInteger(id)) return { ok: false, error: invalidQuery() };
+    return { ok: true, value: { target: { id } } };
+  }
+  return { ok: true, value: { target: { path: pathRaw } } };
+};
 
 const STATE = new WeakMap<Request, RequestState>();
 
@@ -224,6 +283,7 @@ const uploadHeaderRefusal = (req: Request): TransportError | undefined => {
 export const buildApp = (dependencies: AppDependencies): Express => {
   const { routes, credential, logger } = dependencies;
   const finalizeWindowMs = dependencies.finalizeWindowMs ?? UPLOAD_FINALIZE_WINDOW_MS;
+  const heartbeatIntervalMs = dependencies.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
 
   const app = express();
   app.disable('x-powered-by');
@@ -263,17 +323,23 @@ export const buildApp = (dependencies: AppDependencies): Express => {
       // HEAD reaches here like any other method and is answered like any other: 405 with `Allow`.
       // The response carries no body, which Node enforces for HEAD; there is no HEAD-shaped
       // exception in this server, only HEAD's own wire semantics.
-      rejectWith(res, methodNotAllowed(), { closeConnection: true });
+      rejectWith(res, methodNotAllowed(route.descriptor.method), { closeConnection: true });
       return;
     }
     stateOf(req).route = route;
     next();
   });
 
-  // 3. Check the representation before a byte of body is read. JSON and download requests carry
-  //    JSON; an upload carries any media type, uncompressed, with an exact length.
+  // 3. Check the representation before a byte of body is read. `GET` routes carry no request body;
+  //    JSON routes carry application/json; an upload carries any media type, uncompressed, with an
+  //    exact length.
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (stateOf(req).route?.kind === 'upload') {
+    const route = stateOf(req).route;
+    if (route?.descriptor.method === 'GET') {
+      next();
+      return;
+    }
+    if (route?.kind === 'upload') {
       const refusal = uploadHeaderRefusal(req);
       if (refusal === undefined) {
         next();
@@ -293,12 +359,15 @@ export const buildApp = (dependencies: AppDependencies): Express => {
     rejectWith(res, unsupportedMedia(outcome.reason), { closeConnection: true });
   });
 
-  // 4. Read a bounded body. `type` accepts everything step 3 accepted, except an upload, whose body
-  //    is never buffered: it streams to the operation. `inflate` is off so a compressed body is
-  //    refused rather than expanded past the budget.
+  // 4. Read a bounded body. `type` accepts everything step 3 accepted, except uploads (streamed)
+  //    and GET routes (no body). `inflate` is off so a compressed body is refused rather than
+  //    expanded past the budget.
   app.use(
     express.raw({
-      type: (req) => STATE.get(req as Request)?.route?.kind !== 'upload',
+      type: (req) => {
+        const route = STATE.get(req as Request)?.route;
+        return route?.kind !== 'upload' && route?.descriptor.method !== 'GET';
+      },
       limit: REQUEST_MAX_BYTES,
       inflate: false,
     }),
@@ -395,17 +464,39 @@ export const buildApp = (dependencies: AppDependencies): Express => {
 
     // Once the whole body has arrived, no byte moves while storage finishes. The connection counts
     // this upload's response as finalizing, so an inactivity timeout keeps it while that response
-    // owns the socket (see `socketTimedOut`); the finalize window bounds the wait instead.
+    // owns the socket (see `socketTimedOut`); the finalize window bounds the wait instead. An
+    // interim `102 Processing` heartbeat keeps iOS background sessions from re-sending after ~65 s
+    // of silence.
     const connection = connectionOf(socket);
     let expired = false;
     let finalizeTimer: NodeJS.Timeout | undefined;
+    let heartbeatTimer: NodeJS.Timeout | undefined;
+    const stopHeartbeat = (): void => {
+      if (heartbeatTimer !== undefined) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = undefined;
+      }
+    };
+    res.once('close', stopHeartbeat);
     const onEnd = (): void => {
       connection.finalizing.add(res);
       finalizeTimer = setTimeout(() => {
         expired = true;
+        stopHeartbeat();
         controller.abort();
       }, finalizeWindowMs);
       finalizeTimer.unref();
+      heartbeatTimer = setInterval(() => {
+        if (res.headersSent || res.writableEnded || gone()) {
+          stopHeartbeat();
+          return;
+        }
+        // A pipelined response queued behind an earlier one does not own the socket yet; skip this
+        // tick instead of stopping so heartbeats begin once it owns the socket.
+        if (res.socket === null) return;
+        res.writeProcessing();
+      }, heartbeatIntervalMs);
+      heartbeatTimer.unref();
     };
     req.once('end', onEnd);
 
@@ -415,7 +506,9 @@ export const buildApp = (dependencies: AppDependencies): Express => {
      */
     const answer = (write: (close: boolean) => void): void => {
       req.removeListener('end', onEnd);
+      res.removeListener('close', stopHeartbeat);
       clearTimeout(finalizeTimer);
+      stopHeartbeat();
       connection.finalizing.delete(res);
       if (gone()) return;
       // A refusal before the whole body arrived closes the connection, so the caller stops sending.
@@ -476,10 +569,11 @@ export const buildApp = (dependencies: AppDependencies): Express => {
   };
 
   /**
-   * A download: a JSON request answered with bytes. The flushed `writeHead` is the commitment point.
-   * Before it, every failure is a JSON error; after it, a failure destroys the response with at least
-   * one byte missing, because `exactLength` holds the final byte until the source ended cleanly.
-   * Tracked until the stream ends, so shutdown never releases storage under a transfer.
+   * A download: a `GET` query request answered with bytes. The flushed `writeHead` is the
+   * commitment point. Before it, every failure is a JSON error; after it, a failure destroys the
+   * response with at least one byte missing, because `exactLength` holds the final byte until the
+   * source ended cleanly. Tracked until the stream ends, so shutdown never releases storage under a
+   * transfer.
    */
   const runDownload = (
     req: Request,
@@ -487,7 +581,7 @@ export const buildApp = (dependencies: AppDependencies): Express => {
     state: RequestState,
     route: DownloadRoute,
   ): void => {
-    const parsed = readJsonBody(req.body);
+    const parsed = decodeDownloadQuery(req.url);
     if (!parsed.ok) {
       rejectWith(res, parsed.error);
       return;

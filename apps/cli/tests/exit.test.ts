@@ -41,6 +41,7 @@ describe('the exit-code table', () => {
       node_not_found: 3,
       slug_conflict: 4,
       revision_conflict: 4,
+      request_settled: 4,
       node_archived: 4,
       invalid_parent: 4,
       unauthorized: 5,

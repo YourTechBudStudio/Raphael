@@ -1,6 +1,7 @@
 import { Schema } from 'effect';
 
 import { requestDecoder, responseDecoder, type DecodeResult } from '../shared/decode.ts';
+import { MutationReceipt } from '../shared/errors.ts';
 import { NonNegativeSafeInt, PositiveSafeInt } from '../shared/numbers.ts';
 import type { RouteDescriptor } from '../shared/route.ts';
 import { ArchiveCause } from './archive.ts';
@@ -118,6 +119,26 @@ export const IncludePathsField = Schema.optionalWith(Schema.Boolean, {
   exact: true,
 });
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/**
+ * A client-generated random UUID identifying one logical mutation. Normalized to lowercase on decode
+ * so case variants cannot split one ID across create, update, and settle.
+ */
+export const RequestId = Schema.transform(
+  Schema.String.pipe(
+    Schema.filter((value) => UUID_PATTERN.test(value) || 'a request ID must be a UUID'),
+  ),
+  Schema.String,
+  {
+    strict: true,
+    decode: (value) => value.toLowerCase(),
+    encode: (value) => value,
+  },
+);
+
+export type RequestId = Schema.Schema.Type<typeof RequestId>;
+
 /**
  * Everything both members of the creation union accept, spelled once. The caller names the node: a
  * retry after a lost reply resubmits the same slug and meets its own first attempt as a slug conflict.
@@ -136,6 +157,7 @@ const CreateCommon = {
     exact: true,
   }),
   includePaths: IncludePathsField,
+  requestId: Schema.optionalWith(RequestId, { exact: true }),
 };
 
 /** A container has no kind: a kind says what a leaf is. */
@@ -167,7 +189,7 @@ const attachmentList = <Entry extends Schema.Schema.Any>(
 
 /** Uploads to place as files of the note, in order. */
 const AttachList = attachmentList(UploadId, 'attach');
-/** Files of the note to remove, which archives them. Bounded on its own, independent of `attach`. */
+/** Files of the note to remove permanently. Bounded on its own, independent of `attach`. */
 const RemoveList = attachmentList(NodeId, 'removeAttachments');
 
 /**
@@ -191,11 +213,14 @@ export const FileCreateRequest = Schema.Struct({
   kind: Schema.Literal('file'),
   parent: ScopeSelector,
   upload: UploadId,
+  /** Optional existing file under the same parent to permanently delete in the same transaction. */
+  replaces: Schema.optionalWith(NodeId, { exact: true }),
   description: Schema.optional(DescriptionInput),
   tags: Schema.optional(TagsInput),
   metadata: Schema.optional(MetadataInput),
   format: CreateCommon.format,
   includePaths: IncludePathsField,
+  requestId: Schema.optionalWith(RequestId, { exact: true }),
 });
 
 /**
@@ -272,6 +297,11 @@ const ScopePageFields = {
    * whether it is archived.
    */
   includeArchived: Schema.optionalWith(Schema.Boolean, { default: () => false, exact: true }),
+  /**
+   * Whether files whose parent is a note are included in the answer. On by default; `false` leaves
+   * them out in SQL before paging so page sizes, `skip`, and `archivedLeftOut` stay accurate.
+   */
+  includeAttachments: Schema.optionalWith(Schema.Boolean, { default: () => true, exact: true }),
   includePaths: IncludePathsField,
 };
 
@@ -352,7 +382,7 @@ export const UpdateRequestFields = Schema.Struct({
    * an explicit empty list counts as given.
    */
   attach: Schema.optionalWith(AttachList, { exact: true }),
-  /** Files of the note to remove. Removing a file archives it, so it can still be restored. */
+  /** Files of the note to remove permanently, unlinking their stored bytes for collection. */
   removeAttachments: Schema.optionalWith(RemoveList, { exact: true }),
   /** The format the returned body is rendered in. `body.format` describes the submitted body. */
   format: Schema.optionalWith(BodyFormatSchema, {
@@ -360,6 +390,7 @@ export const UpdateRequestFields = Schema.Struct({
     exact: true,
   }),
   includePaths: IncludePathsField,
+  requestId: Schema.optionalWith(RequestId, { exact: true }),
 });
 
 /**
@@ -397,6 +428,8 @@ export const MoveRequest = Schema.Struct({
   target: EntitySelector,
   revision: NodeRevision,
   destination: MoveDestination,
+  /** Optional existing file under the destination parent to permanently delete in the same transaction. */
+  replaces: Schema.optionalWith(NodeId, { exact: true }),
   includePaths: IncludePathsField,
 });
 
@@ -595,17 +628,33 @@ const archivedMatchesCauses = (value: {
   value.archived === value.archiveCauses.length > 0 ||
   'archived must agree with the archive causes';
 
-export const NodeSummary = Schema.Struct(NodeSummaryFields).pipe(
+/**
+ * A note summary carries the count of attachments it currently holds, and nothing else does.
+ * Entities already carry `attachments` directly, so `attachmentCount` belongs only on summaries.
+ */
+const attachmentCountMatchesKind = (value: {
+  readonly kind: ResourceKind | null;
+  readonly attachmentCount?: number | undefined;
+}): true | string =>
+  (value.kind === 'note') === (value.attachmentCount !== undefined) ||
+  'a note summary must carry its attachment count and nothing else may';
+
+export const NodeSummary = Schema.Struct({
+  ...NodeSummaryFields,
+  /** Number of attachments a note currently holds. Present on note summaries only. */
+  attachmentCount: Schema.optionalWith(NonNegativeSafeInt, { exact: true }),
+}).pipe(
   Schema.filter(kindMatchesType),
   Schema.filter(activeMatchesType),
   Schema.filter(fileMatchesKind),
+  Schema.filter(attachmentCountMatchesKind),
 );
 
 export const NodeEntity = Schema.Struct({
   ...NodeSummaryFields,
   /**
-   * The current revision. A note's revision covers its own fields and the attach and remove operations
-   * of a note update, not direct changes to its files: read the note again for its current files.
+   * The current revision. A note's revision covers only its own fields, never adding or removing
+   * attachments through any route: read the note again for its current files.
    */
   revision: NodeRevision,
   body: BodyOutput,
@@ -631,9 +680,9 @@ export type NodeEntity = Schema.Schema.Type<typeof NodeEntity>;
 export const CreateResponse = Schema.Struct({ entity: NodeEntity });
 export const GetResponse = Schema.Struct({ entity: NodeEntity });
 /**
- * `changed` is false when every submitted value equals the stored one (the body compared in its stored
- * canonical form). Nothing is written then: the revision and update time stay as they were, and the
- * entity is the current one.
+ * `changed` is false when nothing was written: every submitted field equals the stored one and no
+ * file was attached or removed. When only attachments changed, `changed` is true while the note's
+ * `revision` and `updatedAt` stay as they were.
  */
 export const UpdateResponse = Schema.Struct({
   entity: NodeEntity,
@@ -820,19 +869,37 @@ export const NODE_ROUTES = {
   addFavorite: { method: 'POST', path: '/api/favorites/add' },
   removeFavorite: { method: 'POST', path: '/api/favorites/remove' },
   listFavorites: { method: 'POST', path: '/api/favorites/list' },
+  settle: { method: 'POST', path: '/api/requests/settle' },
 } as const satisfies Record<string, RouteDescriptor>;
 
 /**
- * The two byte-carrying routes. Their bodies are not JSON envelopes: an upload streams the file's
- * bytes with its name and type in headers, and a download answers with the bytes.
+ * File routes. Upload streams bytes in the request body, download serves bytes over GET, and delete
+ * permanently removes one attachment.
  */
 export const FILE_ROUTES = {
   upload: { method: 'POST', path: '/api/files/upload' },
-  download: { method: 'POST', path: '/api/files/get' },
+  download: { method: 'GET', path: '/api/files/get' },
+  delete: { method: 'POST', path: '/api/files/delete' },
 } as const satisfies Record<string, RouteDescriptor>;
 
 /** Which file to download. */
 export const DownloadRequest = Schema.Struct({ target: EntitySelector });
+
+/** Permanently delete one attachment by node ID. */
+export const FileDeleteRequest = Schema.Struct({ target: Schema.Struct({ id: NodeId }) });
+export const FileDeleteResponse = Schema.Struct({ deleted: Schema.Boolean });
+
+/** Ask whether a request ID landed, optionally closing it permanently if it has not. */
+export const SettleRequest = Schema.Struct({
+  requestId: RequestId,
+  close: Schema.optionalWith(Schema.Boolean, { default: () => false, exact: true }),
+});
+
+export const SettleResponse = Schema.Union(
+  Schema.Struct({ state: Schema.Literal('landed'), receipt: MutationReceipt }),
+  Schema.Struct({ state: Schema.Literal('closed') }),
+  Schema.Struct({ state: Schema.Literal('absent') }),
+);
 
 /** What an upload answers: the upload to attach, and what was stored. */
 export const UploadResponse = Schema.Struct({
@@ -841,8 +908,18 @@ export const UploadResponse = Schema.Struct({
 
 export type DownloadRequest = Schema.Schema.Type<typeof DownloadRequest>;
 export type DownloadRequestInput = Schema.Schema.Encoded<typeof DownloadRequest>;
+export type FileDeleteRequest = Schema.Schema.Type<typeof FileDeleteRequest>;
+export type FileDeleteRequestInput = Schema.Schema.Encoded<typeof FileDeleteRequest>;
+export type FileDeleteResponse = Schema.Schema.Type<typeof FileDeleteResponse>;
+export type SettleRequest = Schema.Schema.Type<typeof SettleRequest>;
+export type SettleRequestInput = Schema.Schema.Encoded<typeof SettleRequest>;
+export type SettleResponse = Schema.Schema.Type<typeof SettleResponse>;
 export type UploadResponse = Schema.Schema.Type<typeof UploadResponse>;
 export type UploadResponseInput = Schema.Schema.Encoded<typeof UploadResponse>;
 
 export const decodeDownloadRequest = requestDecoder(DownloadRequest);
+export const decodeFileDeleteRequest = requestDecoder(FileDeleteRequest);
+export const decodeFileDeleteResponse = responseDecoder(FileDeleteResponse);
+export const decodeSettleRequest = requestDecoder(SettleRequest);
+export const decodeSettleResponse = responseDecoder(SettleResponse);
 export const decodeUploadResponse = responseDecoder(UploadResponse);

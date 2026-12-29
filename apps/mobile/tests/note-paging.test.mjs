@@ -31,22 +31,26 @@ import {
 } from '../src/modules/resources/client/requests.ts';
 
 /** One server summary for a note. */
-const summary = (id, over = {}) => ({
-  id,
-  type: 'resource',
-  kind: 'note',
-  parentId: 3,
-  slug: `note-${String(id)}`,
-  revision: 1,
-  title: `Note ${String(id)}`,
-  description: '',
-  tags: [],
-  active: false,
-  archived: false,
-  isFavorite: false,
-  updatedAt: '2026-10-19T10:42:07.123Z',
-  ...over,
-});
+const summary = (id, over = {}) => {
+  const kind = 'kind' in over ? over.kind : 'note';
+  return {
+    id,
+    type: 'resource',
+    kind: 'note',
+    parentId: 3,
+    slug: `note-${String(id)}`,
+    revision: 1,
+    title: `Note ${String(id)}`,
+    description: '',
+    tags: [],
+    active: false,
+    archived: false,
+    isFavorite: false,
+    updatedAt: '2026-10-19T10:42:07.123Z',
+    ...(kind === 'note' ? { attachmentCount: 0 } : {}),
+    ...over,
+  };
+};
 
 /**
  * A transport that answers List from a script, recording what it was asked.
@@ -148,7 +152,7 @@ describe('paging a container list', () => {
     // in `toNoteSummaryItem` is the layer behind that, and a container is what can actually reach it.
     const { transport, requests } = stubTransport([
       {
-        items: [summary(1), { ...summary(2), type: 'area', kind: null }],
+        items: [summary(1), summary(2, { type: 'area', kind: null })],
         skip: 0,
         limit: 50,
         hasMore: true,
@@ -334,6 +338,7 @@ describe('the request that actually goes out', () => {
       limit: 50,
       // The decoded request is what travels, so the read flags' defaults are spelled out on the wire.
       includeArchived: false,
+      includeAttachments: true,
       includePaths: false,
     });
     handle.stop();

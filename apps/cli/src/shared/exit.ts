@@ -103,6 +103,7 @@ export const SERVER_CODE_EXIT: Readonly<Record<ApiErrorCode, ExitCode | 'server_
   node_not_found: EXIT_NOT_FOUND,
   slug_conflict: EXIT_CONFLICT,
   revision_conflict: EXIT_CONFLICT,
+  request_settled: EXIT_CONFLICT,
   node_archived: EXIT_CONFLICT,
   invalid_parent: EXIT_CONFLICT,
   unauthorized: EXIT_NOT_CONFIGURED,

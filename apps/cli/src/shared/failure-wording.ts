@@ -905,6 +905,22 @@ const SERVER_CODES: Readonly<Record<ApiErrorCode, CodeWording>> = {
     };
   },
 
+  request_settled: (details) =>
+    details.state === 'closed'
+      ? {
+          code: 'request_settled',
+          message: 'That request ID was closed and cannot be applied.',
+          hint: 'Use a new request ID if you still intend to make this change.',
+        }
+      : {
+          code: 'request_settled',
+          message: 'That request ID has already been applied; nothing changed now.',
+          hint:
+            details.receipt === undefined
+              ? 'Read the item to see its current state.'
+              : `${run(`raphael get --id ${details.receipt.id}`)} to see its current state.`,
+        },
+
   unsupported_content: (details) => {
     const reason = details.reason;
     const known = (CONTENT_FAILURE_REASONS as readonly (string | undefined)[]).includes(reason);

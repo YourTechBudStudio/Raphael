@@ -41,6 +41,8 @@ export interface StoredSummary extends NodeIdentity {
   readonly fileName: string | null;
   readonly mediaType: string | null;
   readonly sizeBytes: number | null;
+  /** Number of held file children, from `projection.ts::attachmentCountExpression`. Projected on note summaries only. */
+  readonly attachmentCount: number;
 }
 
 /** A page row, with the `archived` flag only the page statement can compute. */

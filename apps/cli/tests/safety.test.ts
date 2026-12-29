@@ -397,6 +397,9 @@ describe('a failure of our own, with nothing to say about it', () => {
       download: () => {
         throw new Error('');
       },
+      downloadToFile: () => {
+        throw new Error('');
+      },
     },
   });
   const cases: ReadonlyArray<readonly [string, readonly string[], boolean]> = [

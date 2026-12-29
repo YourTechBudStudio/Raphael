@@ -4,7 +4,9 @@ import type {
   ApiErrorDetails,
   InvalidInputReason as ApiInvalidInputReason,
   InvalidParentReason,
+  MutationReceipt,
   NodeArchivedReason,
+  SettledRequestState,
   SlugConflictReason,
 } from '@raphael/contracts';
 import {
@@ -115,6 +117,12 @@ export class RevisionConflict extends Data.TaggedError('RevisionConflict')<{
   readonly current: number;
 }> {}
 
+/** A request ID that already landed or was permanently closed. */
+export class RequestSettled extends Data.TaggedError('RequestSettled')<{
+  readonly state: SettledRequestState;
+  readonly receipt?: MutationReceipt;
+}> {}
+
 /**
  * A mutation that would change something archived, or put something under an archived container.
  * `standing` says whether it is archived itself (`direct`) or only through a container above it.
@@ -170,6 +178,7 @@ export type NodeError =
   | InvalidParent
   | SlugConflict
   | RevisionConflict
+  | RequestSettled
   | NodeArchived
   | UploadUnavailable
   | FileMissing
@@ -315,6 +324,18 @@ export const toPublicError = (error: NodeError): PublicApiError => {
         code: 'revision_conflict',
         message: `This changed on the server. It is now at revision ${error.current}.`,
         details: { currentRevision: error.current },
+      };
+    case 'RequestSettled':
+      return {
+        code: 'request_settled',
+        message:
+          error.state === 'landed'
+            ? 'That request has already been applied.'
+            : 'That request was closed and cannot be applied.',
+        details: detailsOf({
+          state: error.state,
+          receipt: error.receipt,
+        }),
       };
     case 'NodeArchived':
       return {

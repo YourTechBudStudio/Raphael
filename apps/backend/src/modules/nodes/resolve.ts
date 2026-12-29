@@ -18,7 +18,11 @@ import {
   type SelectorField,
 } from './errors.ts';
 import { fileDescriptorColumns } from './file-store.ts';
-import { bodyPreviewExpression, favoriteExpression } from './projection.ts';
+import {
+  attachmentCountExpression,
+  bodyPreviewExpression,
+  favoriteExpression,
+} from './projection.ts';
 import { nodes } from './schema.ts';
 import { raise } from './storage-failures.ts';
 import type { Orm } from './store.ts';
@@ -210,6 +214,7 @@ export const SUMMARY_COLUMNS_OF_NODES = {
   updatedAt: nodes.updatedAt,
   isFavorite: favoriteExpression(nodes.id),
   ...fileDescriptorColumns(sql`"nodes"."id"`),
+  attachmentCount: attachmentCountExpression(sql`"nodes"."id"`),
 } as const;
 
 const ENTITY_COLUMNS = {

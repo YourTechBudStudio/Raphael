@@ -24,7 +24,9 @@ import {
   type LifecycleRequestInput,
   type ListRequestInput,
   type MoveRequestInput,
+  type NoteCreateRequestInput,
   type SearchRequestInput,
+  type SettleResponse,
   type UpdateRequestInput,
   decodeAddFavoriteResponse,
   decodeCreateRequest,
@@ -44,6 +46,8 @@ import {
   decodeRemoveFavoriteResponse,
   decodeSearchRequest,
   decodeSearchResponse,
+  decodeSettleRequest,
+  decodeSettleResponse,
   decodeUpdateRequest,
   decodeUpdateResponse,
   type CreateResponse,
@@ -59,7 +63,13 @@ import {
 import { Either } from 'effect';
 
 import { fail, type ClientResult, type OperationEffect } from '../shared/failure.ts';
-import type { Transport } from '../shared/transport.ts';
+import {
+  classifyResponse,
+  parsePreparedEndpoint,
+  preparedJsonPost,
+  type PreparedRequest,
+  type Transport,
+} from '../shared/transport.ts';
 
 const run = async <A>(
   transport: Transport,
@@ -313,6 +323,82 @@ export const getPath = (
     decodeGetPathRequest as Decoder<unknown>,
     decodeGetPathResponse,
     request,
+    200,
+    signal,
+  );
+
+/** Input to `prepareNoteCreate`: `attach` is filled in by the native uploader; `requestId` is required. */
+export type PreparedNoteCreateInput = Omit<NoteCreateRequestInput, 'attach' | 'requestId'> & {
+  readonly requestId: string;
+};
+
+/**
+ * Prepares a note-create request for the native background uploader. Validates every field against
+ * the shared contract, requires `requestId`, omits `attach` from `body` (the native uploader fills
+ * it in), and never includes `Authorization`.
+ */
+const refusedWrite = <A>(issue: ReturnType<typeof invalidRequestIssueFrom>): ClientResult<A> =>
+  fail({
+    kind: 'invalid_request',
+    effect: 'write',
+    delivery: 'not_sent',
+    message: 'The request is not valid.',
+    issues: [issue],
+  });
+
+export const prepareNoteCreate = (
+  endpoint: string,
+  request: PreparedNoteCreateInput,
+): ClientResult<PreparedRequest & { readonly body: string }> => {
+  const parsed = parsePreparedEndpoint(endpoint);
+  if (!parsed.ok) return parsed;
+  if (typeof request !== 'object' || request === null || 'attach' in request) {
+    return refusedWrite({ field: 'attach', reason: 'invalid' });
+  }
+  if (!('requestId' in request) || request.requestId === undefined) {
+    return refusedWrite({ field: 'requestId', reason: 'invalid' });
+  }
+  const decoded = decodeCreateRequest(request);
+  if (Either.isLeft(decoded)) {
+    return refusedWrite(invalidRequestIssueFrom(decoded.left, request));
+  }
+  if (decoded.right.type !== 'resource' || decoded.right.kind !== 'note') {
+    return refusedWrite({ field: 'kind', reason: 'invalid' });
+  }
+  return preparedJsonPost(parsed.value, NODE_ROUTES.create.path, decoded.right);
+};
+
+/**
+ * Decodes and classifies a raw create answer journaled by the native background uploader, sharing
+ * the exact same path as `invoke`.
+ */
+export const readCreateAnswer = (raw: {
+  readonly status: number;
+  readonly body: string;
+}): ClientResult<CreateResponse> =>
+  classifyResponse(raw, {
+    effect: 'write',
+    decode: decodeCreateResponse,
+    successStatus: 201,
+  });
+
+/**
+ * Ask the server whether a request ID landed, optionally closing it permanently if it has not.
+ * Answers 200 with `{ state: 'landed', receipt }`, `{ state: 'closed' }`, or `{ state: 'absent' }`.
+ */
+export const settleRequest = (
+  transport: Transport,
+  requestId: string,
+  options: { readonly close: boolean },
+  signal?: AbortSignal,
+): Promise<ClientResult<SettleResponse>> =>
+  run(
+    transport,
+    options.close ? 'write' : 'read',
+    NODE_ROUTES.settle,
+    decodeSettleRequest as Decoder<unknown>,
+    decodeSettleResponse,
+    { requestId, close: options.close },
     200,
     signal,
   );

@@ -17,10 +17,11 @@ import { embedded, loadAttachments } from './attachments.ts';
 import { convertBody, type PreparedBody } from './content.ts';
 import { invalidInputFrom } from './diagnostics.ts';
 import { InternalFailure, type NodeError } from './errors.ts';
-import { createFileNode } from './file-nodes.ts';
+import { createFileNode, deleteFileNode, validateReplacedFile } from './file-nodes.ts';
 import { requireActive } from './lifecycle.ts';
 import { pathOf } from './paths.ts';
 import { bodyProjection, entityProjection } from './projection.ts';
+import { checkRequestId, recordLandedRequest } from './requests.ts';
 import { loadEntity, resolveScope, validatePlacement, withSlugHolder } from './resolve.ts';
 import { nodes } from './schema.ts';
 import { classifyFailure, raise, unwrapFailure } from './storage-failures.ts';
@@ -101,6 +102,7 @@ interface PreparedAuthored {
   readonly metadata: JsonObject;
   readonly format: BodyFormat;
   readonly includePaths: boolean;
+  readonly requestId?: string;
   /** Present exactly when the request carried it, so an explicit empty list is kept. */
   readonly attach?: readonly number[];
 }
@@ -110,11 +112,13 @@ interface PreparedFile {
   readonly member: 'file';
   readonly parent: CreateRequest['parent'];
   readonly upload: number;
+  readonly replaces?: number;
   readonly description?: string;
   readonly tags?: readonly string[];
   readonly metadata?: JsonObject;
   readonly format: BodyFormat;
   readonly includePaths: boolean;
+  readonly requestId?: string;
 }
 
 type PreparedCreate = PreparedAuthored | PreparedFile;
@@ -132,11 +136,13 @@ const prepareCreate = (request: CreateRequest): PreparedCreate => {
       member: 'file',
       parent: request.parent,
       upload: request.upload,
+      ...(request.replaces === undefined ? {} : { replaces: request.replaces }),
       ...(request.description === undefined ? {} : { description: request.description }),
       ...(request.tags === undefined ? {} : { tags: request.tags }),
       ...(metadata === undefined ? {} : { metadata }),
       format: request.format,
       includePaths: request.includePaths,
+      ...(request.requestId === undefined ? {} : { requestId: request.requestId }),
     };
   }
   const body: PreparedBody =
@@ -160,6 +166,7 @@ const prepareCreate = (request: CreateRequest): PreparedCreate => {
     metadata: metadata ?? {},
     format: request.format,
     includePaths: request.includePaths,
+    ...(request.requestId === undefined ? {} : { requestId: request.requestId }),
     ...(request.type === 'resource' && request.attach !== undefined
       ? { attach: request.attach }
       : {}),
@@ -193,6 +200,7 @@ const commit = (
 ): CreateResponse => {
   const { prepared, storedBody, body, derivedText } = context;
   const handle = orm(db);
+  checkRequestId(handle, prepared.requestId, OPERATION);
   const now = sampleNow(context.clock, OPERATION);
 
   const parent = activeParent(db, prepared.parent, prepared.node);
@@ -233,8 +241,15 @@ const commit = (
   const id = safeRowId(inserted.lastInsertRowid, OPERATION);
   const created = { id, parentId, slug: prepared.slug, ...prepared.node } as StoredNode;
 
-  (prepared.attach ?? []).forEach((uploadId, index) =>
+  const attached = (prepared.attach ?? []).map((uploadId, index) =>
     createFileNode(handle, { parent: created, uploadId, now, field: 'attach', index }, OPERATION),
+  );
+
+  recordLandedRequest(
+    handle,
+    prepared.requestId,
+    { id, slug: prepared.slug, revision: 1, attachments: attached },
+    now,
   );
 
   const path = prepared.includePaths ? pathOf(handle, created, OPERATION) : undefined;
@@ -272,6 +287,7 @@ const commitFile = (
   clock: Clock.Clock,
 ): CreateResponse => {
   const handle = orm(db);
+  checkRequestId(handle, prepared.requestId, OPERATION);
   const now = sampleNow(clock, OPERATION);
 
   const parent = activeParent(db, prepared.parent, { type: 'resource', kind: 'file' });
@@ -284,7 +300,13 @@ const commitFile = (
       }),
     );
   }
-  const id = createFileNode(
+  if (
+    prepared.replaces !== undefined &&
+    validateReplacedFile(handle, prepared.replaces, parent.id, OPERATION)
+  ) {
+    deleteFileNode(handle, prepared.replaces, now);
+  }
+  const { id, slug } = createFileNode(
     handle,
     {
       parent,
@@ -297,6 +319,7 @@ const commitFile = (
     },
     OPERATION,
   );
+  recordLandedRequest(handle, prepared.requestId, { id, slug, revision: 1, attachments: [] }, now);
   const row = loadEntity(handle, { id }, 'target', OPERATION);
   const path = prepared.includePaths ? pathOf(handle, row, OPERATION) : undefined;
   return { entity: entityProjection(row, body, [], path) };

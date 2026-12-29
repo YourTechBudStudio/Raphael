@@ -43,8 +43,17 @@ export const searchNodes = (input: unknown): Effect.Effect<SearchResponse, NodeE
         if (Either.isLeft(request)) {
           return raise(invalidInputFrom(request.left, input));
         }
-        const { scopes, recursive, filter, queries, skip, limit, includeArchived, includePaths } =
-          request.right;
+        const {
+          scopes,
+          recursive,
+          filter,
+          queries,
+          skip,
+          limit,
+          includeArchived,
+          includeAttachments,
+          includePaths,
+        } = request.right;
 
         // The decoder already accepted each query, so a parse failure here is our bug.
         const parsed: SearchQuery[] = [];
@@ -65,7 +74,7 @@ export const searchNodes = (input: unknown): Effect.Effect<SearchResponse, NodeE
         const page = readTransaction(db, () => {
           const handle = orm(db);
           const resolved = resolveScopes(handle, scopes, OPERATION);
-          const fragments = pageFragments(resolved, recursive, includeArchived);
+          const fragments = pageFragments(resolved, recursive, includeArchived, includeAttachments);
           const matchCondition = sql`nodes_fts MATCH ${match}`;
           const filterConditions = predicateConditions(filter);
 

@@ -736,6 +736,8 @@ describe('the migrated schema, stated explicitly', () => {
         'table:favorites',
         // Upload rows: where a file's bytes are stored and what they are.
         'table:files',
+        // Settled client request IDs and their compact receipts.
+        'table:mutation_requests',
         'table:nodes',
         // One virtual table and the four shadow tables FTS5 creates to back it. They are the storage
         // an external-content index needs and are not addressed directly by anything we write.
