@@ -13,6 +13,7 @@ export {
   discardUnsent,
   keepMine,
   leaveDraft,
+  localFilesIn,
   removePendingFile,
   removeStoredAttachment,
   renameFile,
@@ -26,18 +27,22 @@ export {
   startUnsent,
   stopSaving,
   useNodeUnsent,
+  useNotesWithLocalWork,
+  usePendingContainerFiles,
   usePendingFiles,
   usePendingRemovals,
   useStoredFileChanges,
   useUnfinished,
   useUnfinishedFiles,
   useUnsentCount,
+  useUnsentFile,
   useUnsentRow,
   useUnsentStatus,
   useUploadProgress,
   writeDraft,
   writeEdit,
   type CreatePatch,
+  type LocalFiles,
   type NewItem,
   type SaveResult,
   type StartUnsentOptions,
@@ -57,7 +62,13 @@ export {
   type StagedFileInput,
 } from './files.ts';
 export { announce, useNotice, type Notice } from './state/notice.ts';
-export { beginParentRead, type LandedFile } from './state/settled.ts';
+export {
+  beginParentRead,
+  settledClock,
+  useSettledState,
+  type LandedFile,
+  type RemovedFile,
+} from './state/settled.ts';
 export {
   createProblem,
   hasWriting,

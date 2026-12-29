@@ -44,6 +44,7 @@ export {
   type ContainerSaveOutcome,
   type Fields,
 } from './client/container-creation';
+export { useHomeResources, usePull, type ResourcePage } from './client/resource-page';
 export { ActiveVerdict } from './components/ActiveVerdict';
 export { AreaScreen, type AreaScreenProps } from './components/AreaScreen';
 export { Campsite } from './components/Campsite';

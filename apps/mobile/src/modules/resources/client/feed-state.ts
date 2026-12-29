@@ -1,5 +1,5 @@
 /**
- * Six states a note feed can be in, told apart once.
+ * Six states a feed can be in, told apart once.
  *
  * They are genuinely different things and a screen that collapses any two of them lies. "Nothing has
  * arrived yet" is not "there are no notes". "There are no notes" is not "the notes could not be
@@ -11,12 +11,11 @@
  * version of the same six questions.
  */
 
-import type { NotePage } from './requests.ts';
-import type { NoteSummaryItem } from './summary.ts';
+import type { ResourceItem, ResourcePage } from './requests.ts';
 
 /** What the query observed. A narrow structural subset of the infinite-query result. */
-export interface NoteQueryObservation {
-  readonly pages: readonly NotePage[] | undefined;
+export interface ResourceQueryObservation {
+  readonly pages: readonly ResourcePage[] | undefined;
   /** Nothing has ever arrived for this key. */
   readonly isPending: boolean;
   /** The most recent read failed, whether or not earlier ones succeeded. */
@@ -27,9 +26,17 @@ export interface NoteQueryObservation {
   readonly hasNextPage: boolean;
 }
 
-export interface NoteFeedView {
-  /** Every note across the pages fetched so far, in the server's sequence. */
-  readonly items: readonly NoteSummaryItem[];
+/** An item, and when the read of the page it is on started. */
+export type FeedItem = ResourceItem & { readonly readAt: number };
+
+export interface ResourceFeedView {
+  /**
+   * Everything across the pages fetched so far, in the server's sequence. Once each: newest first, a
+   * change made between two pages pushes a row onto the next one as well.
+   */
+  readonly items: readonly FeedItem[];
+  /** When the read of the first page started, which is where anything new would be. */
+  readonly firstReadAt: number | null;
   /** Nothing has arrived and nothing has failed: show the skeleton, say nothing. */
   readonly isLoading: boolean;
   /** Nothing arrived and the read failed. There are no cards, so the line stands alone. */
@@ -49,8 +56,16 @@ export interface NoteFeedView {
   readonly canLoadMore: boolean;
 }
 
-export const deriveNoteFeed = (observation: NoteQueryObservation): NoteFeedView => {
-  const items = (observation.pages ?? []).flatMap((page) => page.items);
+export const deriveResourceFeed = (observation: ResourceQueryObservation): ResourceFeedView => {
+  const seen = new Set<number>();
+  const items = (observation.pages ?? []).flatMap((page) =>
+    page.items.flatMap((item) => {
+      if (seen.has(item.id)) return [];
+      seen.add(item.id);
+
+      return [{ ...item, readAt: page.readAt }];
+    }),
+  );
   const arrived = observation.pages !== undefined;
 
   // A failed *next page* is not a failed feed. It is the only failure that leaves `hasNextPage`
@@ -61,6 +76,7 @@ export const deriveNoteFeed = (observation: NoteQueryObservation): NoteFeedView 
 
   return {
     items,
+    firstReadAt: observation.pages?.[0]?.readAt ?? null,
     isLoading: observation.isPending && !observation.isError,
     isUnavailable: !arrived && observation.isError,
     isEmpty: arrived && !observation.isError && items.length === 0,

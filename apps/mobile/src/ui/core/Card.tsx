@@ -22,9 +22,9 @@ export interface CardProps {
   waveHeight?: number | undefined;
   waveSeed?: number | undefined;
   onPress?: (() => void) | undefined;
-  /** Temporary: files mock for story #24. Holding it selects it. */
+  /** Holding it, such as to select it. */
   onLongPress?: (() => void) | undefined;
-  /** Temporary: files mock for story #24. Said of a card while cards are being selected. */
+  /** Said of a card while cards are being selected. */
   selected?: boolean | undefined;
   className?: string | undefined;
   /** Layout for the stable outer hit area; only the inner surface gently compresses. */

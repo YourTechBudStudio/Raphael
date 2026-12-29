@@ -4,7 +4,6 @@ import type { MarkKind } from '../../../ui';
 import { Screen, ScenePage, Snackbar } from '../../../ui';
 import { periwinkle } from '../../../ui/illustration';
 import { TOP_LEVEL } from '../../collections/hierarchy';
-import { NameTakenSheet } from '../../files';
 import { goBack, openCapture, openEditor, BackTopBar, useSheetsStore } from '../../navigation';
 import { discardUnsent, saveDraft, titleFor, useUnfinished, type UnsentRow } from '../../unsent';
 import { useDestinationName } from '../client/destinations.ts';
@@ -98,7 +97,6 @@ export function UnfinishedScreen() {
           </View>
         </ScenePage>
       )}
-      <NameTakenSheet {...toFix.names} />
       <Snackbar {...toFix.notice} />
     </View>
   );

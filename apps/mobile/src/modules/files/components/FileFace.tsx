@@ -30,12 +30,20 @@ export interface FileFaceProps {
   file: PictureSource;
   size: number;
   radius: number;
+  /** Left out, the icon grows with the face. */
+  iconSize?: number | undefined;
   /** Something is wrong with it: a warning takes the picture's place, so color is not the only cue. */
   problem?: boolean | undefined;
 }
 
 /** What a file looks like before its name is read: the photo itself, or its type's icon on a tint. */
-export function FileFace({ file, size, radius, problem = false }: FileFaceProps) {
+export function FileFace({
+  file,
+  size,
+  radius,
+  iconSize = size * 0.55,
+  problem = false,
+}: FileFaceProps) {
   const type = fileTypeOf(file.mediaType);
   const { uri, onError } = useFilePicture(file);
   const Icon = problem ? TriangleAlert : ICONS[type];
@@ -61,7 +69,7 @@ export function FileFace({ file, size, radius, problem = false }: FileFaceProps)
           style={{ width: '100%', height: '100%' }}
         />
       ) : (
-        <Icon color={problem ? colors.danger : colors.primary} size={size * 0.55} strokeWidth={2} />
+        <Icon color={problem ? colors.danger : colors.primary} size={iconSize} strokeWidth={2} />
       )}
     </View>
   );

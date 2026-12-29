@@ -13,6 +13,8 @@ export interface LandedFile {
   readonly fileId: string;
   readonly nodeId: number;
   readonly parentId: number;
+  /** Home leaves out what landed on a note: that is the note's own list to show. */
+  readonly parentType: 'note' | 'area' | 'project';
   readonly slug: string;
   readonly fileName: string;
   readonly mediaType: string;
@@ -44,6 +46,12 @@ export const useSettledState = create<SettledState>(() => EMPTY);
 
 /** Orders landings, removals and the starts of reads. A counter, because clocks can go backwards. */
 let clock = 0;
+
+/**
+ * The moment a read starts, for a list of many parents or many pages. What landed or was removed
+ * later than this is not in that read's answer.
+ */
+export const settledClock = (): number => clock;
 
 export const recordLanded = (file: Omit<LandedFile, 'at'>): void => {
   clock += 1;

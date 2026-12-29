@@ -29,6 +29,7 @@ export const withTiming = (value, _config, finished) => {
 
   return value;
 };
+export const withDelay = (_delay, value) => value;
 export const withSequence = (...values) => values[values.length - 1];
 export const withRepeat = (value) => value;
 export const cancelAnimation = () => undefined;
@@ -55,6 +56,7 @@ export const FadeOut = descriptor();
 export const useReducedMotion = () => true;
 export const Easing = {
   bezier: () => (t) => t,
+  cubic: (t) => t,
   out: (fn) => fn,
   in: (fn) => fn,
   inOut: (fn) => fn,

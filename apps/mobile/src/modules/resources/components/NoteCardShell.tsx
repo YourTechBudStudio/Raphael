@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
 import { Card, colors, type CardVariant } from '../../../ui';
+import { selectAction } from './select-action';
 
 /** The `p-4` around the content, which the artwork runs underneath. */
 const CARD_PADDING = 16;
@@ -24,8 +25,9 @@ export interface NoteCardShellProps {
   className?: string | undefined;
   variant?: CardVariant | undefined;
   onPress?: (() => void) | undefined;
-  /** Temporary: files mock for story #24. Holding it selects it. */
+  /** Holding it selects it. */
   onLongPress?: (() => void) | undefined;
+  /** Said while cards are being selected. */
   selected?: boolean | undefined;
   testID?: string | undefined;
 }
@@ -51,6 +53,7 @@ export function NoteCardShell({
 }: NoteCardShellProps) {
   return (
     <Card
+      {...selectAction(onLongPress, selected)}
       accessibilityLabel={accessibilityLabel}
       className={className}
       onLongPress={onLongPress}

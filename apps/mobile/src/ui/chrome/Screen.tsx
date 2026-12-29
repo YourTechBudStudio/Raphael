@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, gutter } from '../theme';
+import { useViewport, ViewportContext } from './use-near-viewport';
 
 /**
  * Clearance under the scroll content so the create dock never covers the last card:
@@ -19,6 +20,8 @@ import { colors, gutter } from '../theme';
 const CREATE_DOCK_CLEARANCE = 120;
 /** Enough for a scene to stay whole, with the create dock over its foreground. */
 const FOOT_MIN_HEIGHT = 320;
+/** How far the page moves before what is near the screen is worked out again. */
+const NEAR_STEP = 160;
 /** How close to the bottom, in logical pixels, counts as reaching the end. */
 const END_THRESHOLD = 480;
 
@@ -73,7 +76,8 @@ export function Screen({
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
   const wasPast = useRef(false);
-  const watches = onEndReached !== undefined || onPassMark !== undefined;
+  const viewport = useViewport();
+  const lastNear = useRef(0);
   const bottomClearance = createDock ? CREATE_DOCK_CLEARANCE : 24;
 
   return (
@@ -94,25 +98,23 @@ export function Screen({
         ]}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
-        onScroll={
-          watches
-            ? (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-                const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-                const past = contentOffset.y > scrollMark;
+        onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => {
+          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+          const past = contentOffset.y > scrollMark;
 
-                if (past !== wasPast.current) {
-                  wasPast.current = past;
-                  onPassMark?.(past);
-                }
-                if (
-                  contentOffset.y + layoutMeasurement.height >=
-                  contentSize.height - END_THRESHOLD
-                ) {
-                  onEndReached?.();
-                }
-              }
-            : undefined
-        }
+          if (past !== wasPast.current) {
+            wasPast.current = past;
+            onPassMark?.(past);
+          }
+          if (Math.abs(contentOffset.y - lastNear.current) >= NEAR_STEP) {
+            lastNear.current = contentOffset.y;
+            viewport.moved();
+          }
+          if (contentOffset.y + layoutMeasurement.height >= contentSize.height - END_THRESHOLD) {
+            onEndReached?.();
+          }
+        }}
+        onContentSizeChange={viewport.moved}
         refreshControl={
           onRefresh === undefined ? undefined : (
             <RefreshControl
@@ -123,10 +125,10 @@ export function Screen({
             />
           )
         }
-        scrollEventThrottle={watches ? 64 : undefined}
+        scrollEventThrottle={64}
         showsVerticalScrollIndicator={false}
       >
-        {children}
+        <ViewportContext value={viewport}>{children}</ViewportContext>
         {foot === undefined ? null : (
           <View style={{ flex: 1, minHeight: FOOT_MIN_HEIGHT, marginHorizontal: -gutter }}>
             {foot}

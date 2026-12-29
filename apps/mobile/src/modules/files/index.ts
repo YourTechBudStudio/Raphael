@@ -64,6 +64,7 @@ export {
 } from './normalize';
 export { FILE_TYPE_WORD, fileTypeOf, type FileType } from './file-type';
 export type { AttachmentItem } from './attachment';
+export { FileFace, type FileFaceProps } from './components/FileFace';
 export { FileRows, type FileRowsProps } from './components/FileRows';
 export { FileSourceSheet, type FileSourceSheetProps } from './components/FileSourceSheet';
 export {

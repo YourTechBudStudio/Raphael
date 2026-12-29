@@ -26,6 +26,7 @@ const { SNAPSHOT_TIMEOUT_MS } = await import('../src/modules/editor/index.ts');
 const { EDITOR_DOCUMENT_STAMP } = await import('../src/modules/editor/generated/document.ts');
 const { CaptureScreen } = await import('../src/modules/capture/components/CaptureScreen.tsx');
 const { EditScreen } = await import('../src/modules/capture/components/EditScreen.tsx');
+const { RequestHost } = await import('../src/modules/capture/components/RequestHost.tsx');
 const { UnfinishedScreen } = await import('../src/modules/capture/components/UnfinishedScreen.tsx');
 const { fileSlug } = await import('../src/modules/files/index.ts');
 const unsent = await import('../src/modules/unsent/client/unsent.ts');
@@ -647,7 +648,9 @@ describe('files in notes', () => {
       const [file] = await addTo(NOTE, 'plan.pdf');
 
       await refuseName(await handedOff(file.id), { id: 99, type: 'resource', kind: 'file' });
-      mount(createElement(UnfinishedScreen));
+      mount(
+        createElement(Fragment, null, createElement(UnfinishedScreen), createElement(RequestHost)),
+      );
       await until(() => screen.text().includes('Note 10'), 'the note’s name');
       assert.ok(screen.text().includes('Name taken'));
       assert.equal(screen.labelled('Try plan.pdf again'), null, 'trying again cannot help');

@@ -168,7 +168,7 @@ describe('names that are taken', () => {
   it('speaks of moving where files are being moved', () => {
     const sheet = open([item('1', 'a.pdf', stored(5))], { action: 'move' });
 
-    assert.ok(sheet.text().includes('Moves it as a-2.pdf'));
+    assert.ok(sheet.text().includes('Both stay. This one’s ID becomes a-2.pdf'));
     assert.equal(sheet.at('name-taken-done').textContent, 'Move 1 file');
   });
 });

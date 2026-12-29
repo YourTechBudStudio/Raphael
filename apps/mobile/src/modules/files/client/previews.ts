@@ -39,6 +39,8 @@ export interface PreviewManager {
     listener: (uri: string | null) => void,
   ) => () => void;
   readonly getUri: (fileId: number) => string | null;
+  /** Asked for and not to be had, until failures are reset. */
+  readonly hasFailed: (fileId: number) => boolean;
   readonly resetFailedPreviews: () => void;
   readonly cancelAllAndReset: () => void;
 }
@@ -264,6 +266,7 @@ export const createPreviewManager = (deps: PreviewManagerDeps): PreviewManager =
   return {
     subscribe,
     getUri: (fileId) => cachedUris.get(fileId) ?? null,
+    hasFailed: (fileId) => failedIds.has(fileId),
     resetFailedPreviews,
     cancelAllAndReset,
   };
@@ -289,23 +292,39 @@ export const resetFailedPreviews = (): void => {
   defaultPreviewManager.resetFailedPreviews();
 };
 
-/** `fileId` is null for a file the server does not have yet, which has no preview. */
-export function useFilePreview(fileId: number | null, mediaType: string): string | null {
+export interface FilePreview {
+  readonly uri: string | null;
+  /** On its way, as opposed to not to be had. */
+  readonly loading: boolean;
+}
+
+const NO_PREVIEW: FilePreview = { uri: null, loading: false };
+
+const previewOf = (id: number | null, uri: string | null): FilePreview =>
+  id === null ? NO_PREVIEW : { uri, loading: uri === null && !defaultPreviewManager.hasFailed(id) };
+
+/**
+ * `fileId` is null for a file the server does not have yet, which has no preview. While `wanted` is
+ * false it is neither asked for nor held.
+ */
+export function useFilePreview(
+  fileId: number | null,
+  mediaType: string,
+  wanted = true,
+): FilePreview {
   const id = isPreviewableImageMediaType(mediaType) ? fileId : null;
-  const [uri, setUri] = useState<string | null>(() =>
-    id === null ? null : defaultPreviewManager.getUri(id),
+  const [preview, setPreview] = useState<FilePreview>(() =>
+    previewOf(id, id === null || !wanted ? null : defaultPreviewManager.getUri(id)),
   );
 
   useEffect(() => {
-    if (id === null) {
-      setUri(null);
+    setPreview(previewOf(id, id === null || !wanted ? null : defaultPreviewManager.getUri(id)));
+    if (id === null || !wanted) return;
 
-      return;
-    }
-    setUri(defaultPreviewManager.getUri(id));
+    return defaultPreviewManager.subscribe(id, mediaType, (uri) => {
+      setPreview(previewOf(id, uri));
+    });
+  }, [id, mediaType, wanted]);
 
-    return defaultPreviewManager.subscribe(id, mediaType, setUri);
-  }, [id, mediaType]);
-
-  return uri;
+  return preview;
 }

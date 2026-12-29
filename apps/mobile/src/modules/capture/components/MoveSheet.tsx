@@ -26,6 +26,8 @@ import {
   MOVE_TREE_NO_MATCH,
   moveBusySubtitle,
   moveRowCopy,
+  moveSeveralRowCopy,
+  moveSeveralSubtitle,
   moveSheetSubtitle,
 } from '../copy.ts';
 import { eligibleDestinations, offersRoot } from '../move-eligibility.ts';
@@ -47,6 +49,9 @@ export interface MoveSheetProps {
   /** Issues the move. The composition closes the sheet when it answers, whichever way. */
   onMove: (destination: { readonly parentId: number | null }) => Promise<void>;
   onClose: () => void;
+  onClosed?: (() => void) | undefined;
+  /** Several notes and files at once, from anywhere. `parentId` is then where they all are, or null. */
+  count?: number | undefined;
 }
 
 /** A move that is out, and what the place it is going to is called. */
@@ -71,6 +76,8 @@ export function MoveSheet({
   currentName,
   onMove,
   onClose,
+  onClosed,
+  count,
 }: MoveSheetProps) {
   const tree = useHierarchy();
   const [query, setQuery] = useState('');
@@ -119,7 +126,10 @@ export function MoveSheet({
 
   const busy = pending !== null;
   const word = editKindWord(entity.type, entity.kind).toLowerCase();
-  const rowCopy = useMemo(() => moveRowCopy(word), [word]);
+  const rowCopy = useMemo(
+    () => (count === undefined ? moveRowCopy(word) : moveSeveralRowCopy(count)),
+    [count, word],
+  );
 
   const moveTo = (target: number | null, place: string) => {
     if (busy) return;
@@ -155,7 +165,11 @@ export function MoveSheet({
     return node === undefined ? null : { type: node.type, id: node.id };
   };
 
-  const subtitle = busy ? moveBusySubtitle(pending.place) : moveSheetSubtitle(currentName);
+  const subtitle = busy
+    ? moveBusySubtitle(pending.place)
+    : count === undefined
+      ? moveSheetSubtitle(currentName)
+      : moveSeveralSubtitle(count);
 
   const treeRows = (
     <SelectableTree
@@ -197,6 +211,7 @@ export function MoveSheet({
       closeUnavailable={busy ? MOVE_CLOSE_WAITING_HINT : undefined}
       label="the move sheet"
       onClose={close}
+      onClosed={onClosed}
       snapHeight={560}
       testID="move-sheet"
       visible={visible}

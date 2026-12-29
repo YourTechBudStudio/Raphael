@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AppState,
   Modal,
   Platform,
   Pressable,
@@ -177,6 +178,26 @@ export function Sheet({
     sheetHeight,
     translateY,
   ]);
+
+  // Android stops the animation where it is when something covers the app, such as a permission
+  // question, and afterwards takes taps where the sheet was rather than where it is drawn.
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !mounted || !visible) return undefined;
+
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      // From just short of the end, because an animation to the value it already holds draws nothing.
+      scrimOpacity.value = 0.9;
+      scrimOpacity.value = withTiming(1, { duration: SCRIM_DURATION });
+      opacity.value = 1;
+      translateY.value = 1;
+      translateY.value = withTiming(0, { duration: REDUCED_MOTION_DURATION });
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [mounted, visible, opacity, scrimOpacity, translateY]);
 
   const dragGesture = useMemo(
     () =>

@@ -13,16 +13,23 @@
  * itself. Cards open by id; what they open is `/edit/[id]`.
  */
 
-export { deriveNoteFeed, type NoteFeedView, type NoteQueryObservation } from './client/feed-state';
-export { invalidateResources, invalidateSessionMedia } from './client/cache';
-export { useNoteFeed, useNotePages, type NoteFeed } from './client/notes';
+export {
+  deriveResourceFeed,
+  type FeedItem,
+  type ResourceFeedView,
+  type ResourceQueryObservation,
+} from './client/feed-state';
+export { invalidateResources, knownItemsIn, invalidateSessionMedia } from './client/cache';
+export { useResourceFeed, useResourcePages, type ResourceFeed } from './client/pages';
+export type { ResourceItem } from './client/requests';
+export { useSelection, type Selection } from './client/selection';
 export type { NoteEntity } from './client/entity';
 export { useKnownTags } from './client/known-tags';
 export { useSessionMedia } from './client/media';
 // The summary projection is published by `summary.ts` as well, so a capability that only maps a
 // server summary can take it without depending on the components this file also publishes.
 // Re-exported here rather than declared twice: one definition, two doors.
-export { toNoteSummaryItem, type NoteSummaryItem } from './summary';
+export { toNoteSummaryItem, type FileSummaryItem, type NoteSummaryItem } from './summary';
 /** A note's landscape, for its card and for the screen it is written on. */
 export { NoteArt } from './components/note-art/NoteArt';
 export { NoteCard, type NoteCardProps } from './components/NoteCard';
@@ -30,12 +37,14 @@ export { NoteCardShell, type NoteCardShellProps } from './components/NoteCardShe
 export { FileCard, type FileCardProps, type FileCardState } from './components/FileCard';
 /** Whether two columns become one, for any page that lays out these cards itself. */
 export { shouldCollapseColumns } from './components/layout';
-export { NoteGrid, type NoteGridProps } from './components/NoteGrid';
-export { NoteSection, type NoteSectionProps } from './components/NoteSection';
 export {
-  CONTAINER_NOTES_COPY,
-  HOME_NOTES_COPY,
-  type NoteSectionCopy,
-} from './components/notes-copy';
+  ResourceGrid,
+  type GridSelection,
+  type ResourceGridProps,
+} from './components/ResourceGrid';
+export { ResourceSection, type ResourceSectionProps } from './components/ResourceSection';
+export { SelectionBar, type SelectionBarProps } from './components/SelectionBar';
+export { CONTAINER_COPY, HOME_COPY, type SectionCopy } from './components/files-copy';
 export { SessionMediaSection } from './components/SessionMediaSection';
-export { ResourceGrid, type ResourceGridItem } from './components/ResourceGrid';
+export { MediaGrid, type MediaGridItem } from './components/MediaGrid';
+export { isSelectable, type ResourceCell } from './cells';

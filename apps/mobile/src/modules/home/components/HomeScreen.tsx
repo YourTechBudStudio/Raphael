@@ -8,40 +8,34 @@ import {
   HierarchyStale,
   ProjectShelf,
   useHierarchy,
+  useHomeResources,
+  usePull,
 } from '../../collections';
 import { RejectionNotice } from '../../connection';
+import { openBrowse, openSearch, openSettings, openUnfinished, HomeTopBar } from '../../navigation';
 import {
-  openBrowse,
-  openEditor,
-  openSearch,
-  openSettings,
-  openUnfinished,
-  HomeTopBar,
-} from '../../navigation';
-import {
-  HOME_NOTES_COPY,
-  NoteSection,
+  HOME_COPY,
+  ResourceSection,
+  SelectionBar,
   SessionMediaSection,
-  useNoteFeed,
   useSessionMedia,
 } from '../../resources';
-import { useNotice, useUnfinished, useUnfinishedFiles } from '../../unsent';
+import { useUnfinished, useUnfinishedFiles } from '../../unsent';
 import { EmptyHome } from './EmptyHome';
 import { FirstSprout } from './FirstSprout';
 import { ActiveSkeleton } from './Skeletons';
 
 /**
  * Home orients first: deliberately active projects in a horizontal shelf when any exist, then every
- * note on the server in a 2-column illustrated board. When both are empty and the hierarchy reading
+ * note and file on the server in a 2-column illustrated board. When both are empty and the hierarchy reading
  * is current, Home drops both section headings and renders one centered empty canvas.
  *
  * What is local is counted first, in a warm pill that is only there when there is something to count.
  */
 export function HomeScreen() {
   const tree = useHierarchy();
-  const feed = useNoteFeed();
+  const feed = useHomeResources();
   const media = useSessionMedia();
-  const notice = useNotice();
   const hierarchy = tree.hierarchy;
   const projects = hierarchy === undefined ? undefined : activeProjects(hierarchy);
   const projectsFailed = tree.isError && hierarchy === undefined;
@@ -53,8 +47,16 @@ export function HomeScreen() {
     !tree.isStale &&
     projects !== undefined &&
     projects.length === 0 &&
-    feed.view.isEmpty &&
+    feed.isEmpty &&
     sessionMedia.length === 0;
+  // Pull down reloads everything Home shows: the hierarchy the project shelf is named and selected
+  // from, and the notes and files from their first page, not by re-reading every page that happens to
+  // be held. It is not a way to confirm a save; Retry is.
+  const pull = usePull(feed.isFetching || tree.isFetching, () => {
+    tree.refetch();
+    feed.refresh();
+    void media.refetch();
+  });
   const showActiveProjectsSection = projectsFailed || projects === undefined || projects.length > 0;
 
   return (
@@ -64,23 +66,19 @@ export function HomeScreen() {
         contentContainerStyle={isCompletelyEmpty ? { flexGrow: 1 } : undefined}
         extraBottomPadding={isCompletelyEmpty ? -32 : 0}
         onEndReached={feed.loadMore}
-        // Pull down reloads everything Home shows: the hierarchy the project shelf is named and
-        // selected from, and the notes - the notes from their first page, not by re-reading every
-        // page that happens to be held. It is not a way to confirm a save; Retry is.
-        onRefresh={() => {
-          tree.refetch();
-          feed.refresh();
-          void media.refetch();
-        }}
-        refreshing={feed.isRefreshing || tree.isFetching}
+        {...pull}
         header={
-          <HomeTopBar
-            onBrowse={openBrowse}
-            onSearch={() => {
-              openSearch(null);
-            }}
-            onSettings={openSettings}
-          />
+          feed.selection !== null ? (
+            <SelectionBar {...feed.selection} />
+          ) : (
+            <HomeTopBar
+              onBrowse={openBrowse}
+              onSearch={() => {
+                openSearch(null);
+              }}
+              onSettings={openSettings}
+            />
+          )
         }
       >
         <View className={isCompletelyEmpty ? 'flex-1' : 'gap-7'}>
@@ -121,12 +119,11 @@ export function HomeScreen() {
                 </View>
               ) : null}
 
-              <NoteSection
-                copy={HOME_NOTES_COPY}
+              <ResourceSection
+                {...feed.section}
+                copy={HOME_COPY}
                 locationFor={containerLookup(tree)}
-                onOpen={openEditor}
-                testID="home-notes"
-                view={feed.view}
+                testID="home-resources"
               />
 
               <SessionMediaSection items={sessionMedia} testID="home-session-media" />
@@ -135,7 +132,7 @@ export function HomeScreen() {
         </View>
       </Screen>
 
-      <Snackbar message={notice.message} onHidden={notice.onHidden} testID="home-snackbar" />
+      <Snackbar {...feed.notice} />
     </View>
   );
 }

@@ -93,7 +93,7 @@ export interface AttachmentItemsInput extends NoteFilesSource {
   readonly isOpening: (item: { readonly nodeId: number } | { readonly fileId: string }) => boolean;
 }
 
-const pendingState = (
+export const pendingState = (
   file: PendingFile,
   saving: boolean,
   progress: number | null,
@@ -147,7 +147,7 @@ export const isProblem = (item: AttachmentItem): boolean =>
 
 const slugOf = (file: PendingFile): string => fileSlug(file.fileName) ?? '';
 
-const pendingHolder = (file: PendingFile): NameHolder => ({
+export const pendingHolder = (file: PendingFile): NameHolder => ({
   kind: 'pending',
   id: file.id,
   stagingKey: file.stagingKey,

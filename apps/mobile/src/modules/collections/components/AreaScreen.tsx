@@ -5,13 +5,12 @@ import type { ContainerRef } from '../../../infrastructure/api/contracts';
 import { asClientFailure, isNotFound } from '../../../infrastructure/query/failure';
 import { Chip, SectionError, SectionHeading, WaitingLine } from '../../../ui';
 import { lifecycleView } from '../../lifecycle';
-import { openArea, openEditor } from '../../navigation';
+import { openArea } from '../../navigation';
 import {
-  CONTAINER_NOTES_COPY,
-  NoteSection,
   SessionMediaSection,
-  useNotePages,
   useSessionMedia,
+  CONTAINER_COPY,
+  ResourceSection,
 } from '../../resources';
 import {
   childrenOf,
@@ -20,6 +19,7 @@ import {
   useHierarchy,
   type ContainerChildren,
 } from '../client/queries';
+import { useContainerResources, usePull } from '../client/resource-page';
 import { useLocation } from '../client/use-location';
 import { ContainerFailed, ContainerMissing, ContainerPage } from './ContainerPage';
 import { EmptyContainer } from './EmptyContainer';
@@ -42,8 +42,8 @@ export interface AreaScreenProps {
  * List of its own: two reads of the same fact can disagree, and someone with the tree and this
  * screen both in front of them would see the disagreement.
  *
- * Notes are the server's: the ones filed directly in this area, in its default order, paged as the
- * scroll reaches the end. Not everything underneath it - a project's notes belong to the project.
+ * Notes and files are the server's: the ones filed directly in this area, newest first, paged as the
+ * scroll reaches the end, led by files still on their way here. Not everything underneath it - a project's notes belong to the project.
  * Media recorded in this session has no server operation and sits under its own heading, so one
  * word never covers two different promises.
  *
@@ -63,7 +63,7 @@ export function AreaScreen({ areaId }: AreaScreenProps) {
   // and a second read of the same fact could disagree with it.
   const archivedRead = areaQuery.data?.entity.archived === true;
   const childrenQuery = useContainerChildren(archivedRead ? areaId : null);
-  const notes = useNotePages(target, { includeArchived: archivedRead });
+  const notes = useContainerResources(target, archivedRead);
   const media = useSessionMedia();
 
   const entity = areaQuery.data?.entity;
@@ -76,6 +76,22 @@ export function AreaScreen({ areaId }: AreaScreenProps) {
   const gone = areaQuery.isError && isNotFound(asClientFailure(areaQuery.error) ?? NO_FAILURE);
   const missing = areaId === null || target === null || wrongType || gone;
   const location = useLocation(missing ? null : target, tree);
+  // Everything this screen shows, reloaded together; the notes and files from their first page.
+  const pull = usePull(
+    tree.isFetching ||
+      areaQuery.isFetching ||
+      (archivedRead && childrenQuery.isFetching) ||
+      notes.isFetching,
+    () => {
+      tree.refetch();
+      void areaQuery.refetch();
+      // Only when this screen asked for them: TanStack refetches a disabled query too, and an
+      // active area must make no children request.
+      if (archivedRead) childrenQuery.refetch();
+      notes.refresh();
+      void media.refetch();
+    },
+  );
 
   if (missing) {
     return (
@@ -117,12 +133,12 @@ export function AreaScreen({ areaId }: AreaScreenProps) {
   const holdsSomething =
     subareas.length > 0 ||
     projects.length > 0 ||
-    notes.view.items.length > 0 ||
+    notes.section.cells.length > 0 ||
     sessionMedia.length > 0;
   // Only an area that is known to hold nothing and can still be filled: a hierarchy or a list that
   // has not answered is not an empty one.
   const isEmpty =
-    view?.standing === 'active' && children !== undefined && notes.view.isEmpty && !holdsSomething;
+    view?.standing === 'active' && children !== undefined && notes.isEmpty && !holdsSomething;
 
   // Subareas and projects appear only when there are some: the create dock is always there, so
   // an empty section has nothing left to say. Drawn the same from either read.
@@ -163,22 +179,9 @@ export function AreaScreen({ areaId }: AreaScreenProps) {
       entity={entity}
       location={location}
       onEndReached={notes.loadMore}
-      // Everything this screen shows, reloaded together; the notes from their first page.
-      onRefresh={() => {
-        tree.refetch();
-        void areaQuery.refetch();
-        // Only when this screen asked for them: TanStack refetches a disabled query too, and an
-        // active area must make no children request.
-        if (archivedRead) childrenQuery.refetch();
-        notes.refresh();
-        void media.refetch();
-      }}
-      refreshing={
-        tree.isFetching ||
-        areaQuery.isFetching ||
-        (archivedRead && childrenQuery.isFetching) ||
-        notes.isRefreshing
-      }
+      onRefresh={pull.onRefresh}
+      refreshing={pull.refreshing}
+      resources={notes}
       target={target}
       view={view}
     >
@@ -236,12 +239,7 @@ export function AreaScreen({ areaId }: AreaScreenProps) {
       {entity === undefined ? null : isEmpty ? (
         <EmptyContainer kind="area" />
       ) : (
-        <NoteSection
-          copy={CONTAINER_NOTES_COPY}
-          onOpen={openEditor}
-          testID="area-notes"
-          view={notes.view}
-        />
+        <ResourceSection {...notes.section} copy={CONTAINER_COPY} testID="area-resources" />
       )}
 
       <SessionMediaSection items={sessionMedia} testID="area-session-media" />

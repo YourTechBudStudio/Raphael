@@ -647,6 +647,12 @@ test('no throwaway mock surface survives', () => {
       'sync-mock',
       'Temporary: sync-states mock',
       'MockControls',
+      // Story #24's files mock: an invented Home and project, the create button, Add files and
+      // selection, their route and the Settings door to it.
+      'files-mock',
+      'HomeFilesMock',
+      'mock-home-files',
+      'Temporary: files mock',
     ]) {
       assert.ok(!source.includes(name), `${file}: still reaches the retired mock surface ${name}`);
     }
@@ -703,13 +709,11 @@ test('no throwaway preview survives', () => {
 });
 
 /**
- * Home draws no unfinished cards, and the machinery for them is gone rather than unused.
+ * Home draws no unfinished writing, and the machinery for it is gone rather than unused.
  *
- * Home carries one count beside the Notes heading and Recovery carries the list. The leading-card
- * mechanism that put unfinished notes into the server's grid is deleted end to end - the card, the
- * hook that selected for it, the projection field that answered "does this go on Home", and the grid
- * prop that drew it - because a published mechanism with no caller is a second way to build this
- * surface, waiting to be found.
+ * Files on their way to an area or project do lead the grid now, but as part of the one list its page
+ * hands it, never through a mechanism of the grid's own: `collections` lays them over the server's
+ * answer, and the grid draws what it is given. Unfinished writing stays in Unfinished.
  */
 test('nothing can lead the notes grid with local cards again', () => {
   for (const file of files) {

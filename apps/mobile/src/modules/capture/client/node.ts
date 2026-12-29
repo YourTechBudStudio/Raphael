@@ -13,6 +13,7 @@ import {
   useQueries,
   useQuery,
   useQueryClient,
+  type QueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
 import { useEffect } from 'react';
@@ -20,7 +21,7 @@ import { useEffect } from 'react';
 import { unwrap } from '../../../infrastructure/query/failure';
 import { invalidateActivation } from '../../../infrastructure/query/invalidate';
 import { nodeKey, scopeKey } from '../../../infrastructure/query/keys';
-import { useConnectionSession } from '../../connection';
+import { useConnectionSession, type ConnectionSession } from '../../connection';
 import { beginParentRead } from '../../unsent';
 
 /** What to call once a read's answer is the one on screen (`beginParentRead`). */
@@ -106,6 +107,46 @@ export const useNodeFacts = (ids: readonly number[]): ReadonlyMap<number, NodeFa
   });
 };
 
+/** Sends one move, and gives an editor's open node its new place and revision. Reads nothing again. */
+export const sendMove = async (
+  client: QueryClient,
+  session: ConnectionSession,
+  {
+    id,
+    revision,
+    parentId,
+    slug,
+    replaces,
+  }: MoveInput & { readonly slug?: string | undefined; readonly replaces?: number | undefined },
+): Promise<void> => {
+  const { node } = unwrap(
+    await move(session.transport, {
+      target: { id },
+      revision,
+      destination: {
+        parent: parentId === null ? { path: ROOT_PATH } : { id: parentId },
+        ...(slug === undefined ? {} : { slug }),
+      },
+      ...(replaces === undefined ? {} : { replaces }),
+    }),
+  );
+
+  client.setQueryData<NodeEntity>(nodeKey(session.activation, node.id), (entity) =>
+    entity === undefined
+      ? undefined
+      : {
+          ...entity,
+          parentId: node.parentId,
+          slug: node.slug,
+          revision: node.revision,
+          archived: node.archived,
+          // Moving somewhere active is the way out of an inherited archive; a move into an
+          // archived place is refused, so a node still archived kept its causes.
+          archiveCauses: node.archived ? entity.archiveCauses : [],
+        },
+  );
+};
+
 export interface MoveInput {
   readonly id: number;
   readonly revision: number;
@@ -119,32 +160,10 @@ export const useMoveNode = () => {
   const activation = session?.activation ?? -1;
 
   return useMutation({
-    mutationFn: async ({ id, revision, parentId }: MoveInput) => {
+    mutationFn: (input: MoveInput) => {
       if (session === null) throw new Error('No connection');
 
-      return unwrap(
-        await move(session.transport, {
-          target: { id },
-          revision,
-          destination: { parent: parentId === null ? { path: ROOT_PATH } : { id: parentId } },
-        }),
-      ).node;
-    },
-    onSuccess: (node) => {
-      client.setQueryData<NodeEntity>(nodeKey(activation, node.id), (entity) =>
-        entity === undefined
-          ? undefined
-          : {
-              ...entity,
-              parentId: node.parentId,
-              slug: node.slug,
-              revision: node.revision,
-              archived: node.archived,
-              // Moving somewhere active is the way out of an inherited archive; a move into an
-              // archived place is refused, so a node still archived kept its causes.
-              archiveCauses: node.archived ? entity.archiveCauses : [],
-            },
-      );
+      return sendMove(client, session, input);
     },
     onSettled: () => invalidateActivation(client, activation),
   });

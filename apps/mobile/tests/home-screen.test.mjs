@@ -28,7 +28,8 @@ const { announce } = await import('../src/modules/unsent/state/notice.ts');
 const { useConnectionStore } = await import('../src/modules/connection/state/connection.ts');
 const { queryClient } = await import('../src/infrastructure/query/query-client.ts');
 const { scopeKey } = await import('../src/infrastructure/query/keys.ts');
-const { feedDescriptor, noteListKey } = await import('../src/modules/resources/client/requests.ts');
+const { feedDescriptor, resourceListKey } =
+  await import('../src/modules/resources/client/requests.ts');
 
 queryClient.setDefaultOptions({ queries: { retry: false, gcTime: 0 } });
 
@@ -180,7 +181,7 @@ describe('Home’s one indicator for unfinished work', () => {
 
 describe('when Home is completely empty', () => {
   const seedEmptyNotes = () => {
-    queryClient.setQueryData(noteListKey(1, feedDescriptor(0)), {
+    queryClient.setQueryData(resourceListKey(1, feedDescriptor(0)), {
       pages: [{ items: [], hasMore: false, nextSkip: 0 }],
       pageParams: [0],
     });

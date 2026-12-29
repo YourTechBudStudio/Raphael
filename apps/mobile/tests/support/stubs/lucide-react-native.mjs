@@ -76,7 +76,6 @@ export const SquarePen = icon('SquarePen');
 export const Target = icon('Target');
 export const ArchiveRestore = icon('ArchiveRestore');
 export const File = icon('File');
-// Temporary: files mock for story #24.
 export const Camera = icon('Camera');
 export const Images = icon('Images');
 export const Paperclip = icon('Paperclip');

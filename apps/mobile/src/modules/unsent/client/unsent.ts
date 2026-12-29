@@ -364,6 +364,7 @@ const open = async (
           fileId: file.id,
           nodeId,
           parentId,
+          parentType: 'parent' in file.owner ? file.owner.parent.type : 'note',
           slug,
           fileName: file.fileName,
           mediaType: file.mediaType,
@@ -553,6 +554,49 @@ export const usePendingFiles = (owner: FileOwner | null): readonly PendingFile[]
     ),
   );
 
+/** One pending file, until it lands or is dropped. */
+export const useUnsentFile = (id: string | null): PendingFile | undefined =>
+  useUnsentState((state) => state.files.find((file) => file.id === id && !file.dropped));
+
+/** Every pending file going straight to an area or project, for a list that spans them. */
+export const usePendingContainerFiles = (): readonly PendingFile[] =>
+  useUnsentState(
+    useShallow((state) =>
+      state.files.filter(
+        (file) => !file.dropped && 'parent' in file.owner && file.owner.parent.type !== 'note',
+      ),
+    ),
+  );
+
+/** What this phone has done to one place's files, as of now. */
+export interface LocalFiles {
+  readonly pending: readonly PendingFile[];
+  readonly landed: readonly LandedFile[];
+  /** Removed, being removed, or being replaced. */
+  readonly hidden: ReadonlySet<number>;
+}
+
+/** `since` is when the read this is to be laid over started (`settledClock`). */
+export const localFilesIn = (parentId: number, since: number): LocalFiles => {
+  const { files, removals } = useUnsentState.getState();
+  const { landed, removed } = useSettledState.getState();
+  const pending = files.filter(
+    (file) => !file.dropped && 'parent' in file.owner && file.owner.parent.id === parentId,
+  );
+  const recent = landed.filter((it) => it.parentId === parentId && it.at > since);
+  const pendingIds = new Set(pending.map((file) => file.id));
+
+  return {
+    pending,
+    landed: recent.filter((it) => !pendingIds.has(it.fileId)),
+    hidden: new Set([
+      ...removed.filter((it) => it.parentId === parentId && it.at > since).map((it) => it.nodeId),
+      ...removals.filter((it) => it.parentId === parentId).map((it) => it.fileNodeId),
+      ...[...pending, ...recent].map((it) => it.replaces).filter((id) => id !== null),
+    ]),
+  };
+};
+
 /** Pending attachment removals for one parent note. */
 export const usePendingRemovals = (parentId: number | null): readonly PendingRemoval[] =>
   useUnsentState(
@@ -560,6 +604,29 @@ export const usePendingRemovals = (parentId: number | null): readonly PendingRem
       parentId === null ? [] : state.removals.filter((removal) => removal.parentId === parentId),
     ),
   );
+
+/**
+ * Every note with something the server does not have yet: writing, files on their way to it, or files
+ * being removed from it. Moving or archiving one would change it under what is still to be sent.
+ */
+export const useNotesWithLocalWork = (): ReadonlySet<number> => {
+  // The IDs alone are compared, so upload progress does not make a new set.
+  const ids = useUnsentState(
+    useShallow((state) => [
+      ...state.rows.flatMap((row) =>
+        row.op === 'edit' && row.nodeId !== null ? [row.nodeId] : [],
+      ),
+      ...state.files.flatMap((file) =>
+        !file.dropped && 'parent' in file.owner && file.owner.parent.type === 'note'
+          ? [file.owner.parent.id]
+          : [],
+      ),
+      ...state.removals.map((removal) => removal.parentId),
+    ]),
+  );
+
+  return useMemo(() => new Set(ids), [ids]);
+};
 
 /** What this phone knows about a parent's stored files that its last read of them may not show. */
 export interface StoredFileChanges {

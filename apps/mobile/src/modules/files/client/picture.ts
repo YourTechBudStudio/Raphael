@@ -17,10 +17,14 @@ export interface PictureSource {
   readonly stagingKey?: string | null | undefined;
   /** Where the picker left it, before it is copied. */
   readonly pickedUri?: string | null | undefined;
+  /** Near the screen. Otherwise nothing is asked for or drawn. */
+  readonly near?: boolean | undefined;
 }
 
 export interface FilePicture {
   readonly uri: string | null;
+  /** There is one, but not yet: keep its room. */
+  readonly loading: boolean;
   /** The picture could not be drawn: the type's icon takes its place. */
   readonly onError: () => void;
 }
@@ -34,14 +38,15 @@ export const useFilePicture = ({
   fileNodeId = null,
   stagingKey = null,
   pickedUri = null,
+  near = true,
 }: PictureSource): FilePicture => {
-  const preview = useFilePreview(fileNodeId, mediaType);
+  const preview = useFilePreview(fileNodeId, mediaType, near);
   const held = useRef<string | null>(null);
   const [broken, setBroken] = useState<string | null>(null);
 
   if (fileTypeOf(mediaType) === 'photo') {
     held.current =
-      preview ??
+      preview.uri ??
       (stagingKey === null
         ? (pickedUri ?? held.current)
         : stagingDirectory.resolveStagingUri(stagingKey));
@@ -54,5 +59,9 @@ export const useFilePicture = ({
     setBroken(uri);
   }, [uri]);
 
-  return { uri: uri === broken ? null : uri, onError };
+  if (uri !== null && uri === broken) return { uri: null, loading: false, onError };
+
+  return near
+    ? { uri, loading: uri === null && preview.loading, onError }
+    : { uri: null, loading: uri !== null || preview.loading, onError };
 };

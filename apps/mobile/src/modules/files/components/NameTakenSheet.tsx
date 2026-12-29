@@ -41,6 +41,8 @@ const CHOICES: readonly { readonly key: NameTakenChoice; readonly label: string 
 export interface NameTakenItem {
   readonly key: string;
   readonly fileName: string;
+  /** What the next free name is worked out from, when that is not the name it goes by. */
+  readonly renames?: string | undefined;
   readonly file: PictureSource;
   readonly holder: NameHolder;
 }
@@ -123,7 +125,7 @@ export function NameTakenSheet({
   const choiceFor = (item: NameTakenItem): NameTakenChoice => choices[item.key] ?? 'both';
   const kept = items.filter((item) => choiceFor(item) === 'both');
   const names = freeNames(
-    kept.map((item) => item.fileName),
+    kept.map((item) => item.renames ?? item.fileName),
     taken,
   );
   const nameFor = (item: NameTakenItem): string => names[kept.indexOf(item)] ?? item.fileName;
@@ -213,7 +215,7 @@ export function NameTakenSheet({
                     choice={choice}
                     holder={item.holder}
                     name={nameFor(item)}
-                    wraps={stacked}
+                    wraps={stacked || action === 'move'}
                   />
                 </View>
               </View>

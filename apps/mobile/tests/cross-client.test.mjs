@@ -37,7 +37,7 @@ import {
   favoritePagesOptions,
   flattenFavoritePages,
 } from '../src/modules/favorites/client/options.ts';
-import { notePagesOptions } from '../src/modules/resources/client/options.ts';
+import { resourcePagesOptions } from '../src/modules/resources/client/options.ts';
 import { containerDescriptor, feedDescriptor } from '../src/modules/resources/client/requests.ts';
 import { toNoteSummaryItem } from '../src/modules/resources/client/summary.ts';
 import {
@@ -259,18 +259,23 @@ describe('a note the CLI wrote, read by the phone', () => {
 
       const feed = await allPages(
         client,
-        notePagesOptions(1, transport, (skip) => feedDescriptor(skip), true),
+        resourcePagesOptions(1, transport, (skip) => feedDescriptor(skip), true),
       );
-      const feedTitles = feed.flatMap((page) => page.items.map((item) => item.title));
+      const feedTitles = feed.flatMap((page) => page.items.map((item) => item.note.title));
       for (const title of titles) {
         assert.ok(feedTitles.includes(title), `${title} is in the phone's feed`);
       }
 
       const inside = await allPages(
         client,
-        notePagesOptions(1, transport, (skip) => containerDescriptor(WORK.id, skip, false), true),
+        resourcePagesOptions(
+          1,
+          transport,
+          (skip) => containerDescriptor(WORK.id, skip, false),
+          true,
+        ),
       );
-      const insideTitles = inside.flatMap((page) => page.items.map((item) => item.title));
+      const insideTitles = inside.flatMap((page) => page.items.map((item) => item.note.title));
       for (const title of titles) {
         assert.ok(insideTitles.includes(title), `${title} is in the area's notes`);
       }
@@ -279,7 +284,7 @@ describe('a note the CLI wrote, read by the phone', () => {
       // the seeded areas are in the same tree and reach neither list.
       const everyItem = [...feed, ...inside].flatMap((page) => page.items);
       for (const item of everyItem) {
-        assert.equal(item.parentId, WORK.id);
+        assert.equal(item.note.parentId, WORK.id);
         assert.ok(Number.isInteger(item.id));
       }
       assert.equal(

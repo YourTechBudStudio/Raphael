@@ -55,7 +55,7 @@ export const nameTakenButton = (action: NameTakenAction, adding: number, of: num
 };
 
 export const keepBothText = (action: NameTakenAction, name: string): string =>
-  action === 'move' ? `Moves it as ${name}` : `Adds ${name}`;
+  action === 'move' ? `Both stay. This one’s ID becomes ${name}.` : `Adds ${name}`;
 export const skipText = (action: NameTakenAction): string =>
   action === 'move' ? 'This file stays where it is.' : 'The new file won’t be added.';
 export const REPLACE_STORED_TEXT = 'The old file is deleted for good.';

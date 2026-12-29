@@ -8,6 +8,7 @@
 import type { NodeType, ResourceKind } from '@raphael/contracts/nodes';
 
 import { TOP_LEVEL } from '../collections/hierarchy';
+import { itemCount } from '../lifecycle/copy.ts';
 
 export interface StatusLine {
   readonly text: string;
@@ -305,6 +306,16 @@ export const MOVE_TREE_FAILED =
   'Unable to load areas and projects. Where this is filed has not changed.';
 export const MOVE_TREE_NO_MATCH = 'Nothing here matches that. Try a shorter word.';
 export const MOVE_TREE_EMPTY = 'No area or project here can hold this.';
+
+const them = (count: number): string => (count === 1 ? 'it' : 'them');
+
+export const moveSeveralSubtitle = (count: number): string =>
+  `${itemCount(count)}. Tap a place to move ${them(count)} there.`;
+
+export const moveSeveralRowCopy = (count: number) => ({
+  hint: (title: string) => `Moves ${them(count)} into ${title}`,
+  chosen: (title: string) => `${title} is where ${count === 1 ? 'this goes' : 'these go'}`,
+});
 
 export const moveRowCopy = (word: string) => ({
   hint: (title: string) => `Moves this ${word} into ${title}`,

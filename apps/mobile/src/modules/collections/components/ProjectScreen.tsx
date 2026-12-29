@@ -4,16 +4,15 @@ import type { ContainerRef } from '../../../infrastructure/api/contracts';
 import { asClientFailure, isNotFound } from '../../../infrastructure/query/failure';
 import { ActiveButton } from '../../../ui';
 import { lifecycleView, UNAVAILABLE_WHILE_ARCHIVED_HINT } from '../../lifecycle';
-import { openEditor } from '../../navigation';
 import {
-  CONTAINER_NOTES_COPY,
-  NoteSection,
   SessionMediaSection,
-  useNotePages,
   useSessionMedia,
+  CONTAINER_COPY,
+  ResourceSection,
 } from '../../resources';
 import { useProjectActive } from '../client/active';
 import { useContainer, useHierarchy } from '../client/queries';
+import { useContainerResources, usePull } from '../client/resource-page';
 import { useLocation } from '../client/use-location';
 import { ActiveVerdict } from './ActiveVerdict';
 import { ContainerFailed, ContainerMissing, ContainerPage } from './ContainerPage';
@@ -28,9 +27,10 @@ export interface ProjectScreenProps {
 }
 
 /**
- * A project: whether it is active, and every note filed in it.
+ * A project: whether it is active, and every note and file in it.
  *
- * The notes are the server's, in its default order, paged as the scroll reaches the end. Media
+ * They are the server's, newest first, paged as the scroll reaches the end, led by files still on
+ * their way here. Media
  * recorded in this session has no server operation at all and keeps its own heading below them.
  *
  * Archived, Active stays where it is, drawn unavailable with its saved value, because archiving does
@@ -47,7 +47,7 @@ export function ProjectScreen({ projectId }: ProjectScreenProps) {
   const project = useContainer(target);
   const tree = useHierarchy();
   const entity = project.data?.entity;
-  const notes = useNotePages(target, { includeArchived: entity?.archived === true });
+  const notes = useContainerResources(target, entity?.archived === true);
   const media = useSessionMedia();
 
   const wrongType = entity !== undefined && entity.type !== 'project';
@@ -56,6 +56,13 @@ export function ProjectScreen({ projectId }: ProjectScreenProps) {
   const gone = project.isError && isNotFound(asClientFailure(project.error) ?? NO_FAILURE);
   const missing = target === null || wrongType || gone;
   const location = useLocation(missing ? null : target, tree);
+  // Everything this screen shows, reloaded together; the notes and files from their first page.
+  const pull = usePull(tree.isFetching || project.isFetching || notes.isFetching, () => {
+    tree.refetch();
+    void project.refetch();
+    notes.refresh();
+    void media.refetch();
+  });
 
   if (missing) {
     return (
@@ -98,9 +105,9 @@ export function ProjectScreen({ projectId }: ProjectScreenProps) {
   const sessionMedia = (media.data ?? []).filter(
     (resource) => resource.parent.type === 'project' && resource.parent.id === projectId,
   );
-  const holdsSomething = notes.view.items.length > 0 || sessionMedia.length > 0;
+  const holdsSomething = notes.section.cells.length > 0 || sessionMedia.length > 0;
   // Only a project that is known to be empty and can still be filled. An archived one stays quiet.
-  const isEmpty = view?.standing === 'active' && notes.view.isEmpty && !holdsSomething;
+  const isEmpty = view?.standing === 'active' && notes.isEmpty && !holdsSomething;
 
   return (
     <ContainerPage
@@ -108,14 +115,7 @@ export function ProjectScreen({ projectId }: ProjectScreenProps) {
       entity={entity}
       location={location}
       onEndReached={notes.loadMore}
-      // Everything this screen shows, reloaded together; the notes from their first page.
-      onRefresh={() => {
-        tree.refetch();
-        void project.refetch();
-        notes.refresh();
-        void media.refetch();
-      }}
-      refreshing={tree.isFetching || project.isFetching || notes.isRefreshing}
+      onRefresh={pull.onRefresh}
       control={
         entity === undefined || activeTarget === null ? undefined : (
           <ActiveButton
@@ -129,6 +129,8 @@ export function ProjectScreen({ projectId }: ProjectScreenProps) {
           />
         )
       }
+      refreshing={pull.refreshing}
+      resources={notes}
       target={target}
       view={view}
     >
@@ -137,12 +139,7 @@ export function ProjectScreen({ projectId }: ProjectScreenProps) {
       {entity === undefined ? null : isEmpty ? (
         <EmptyContainer kind="project" />
       ) : (
-        <NoteSection
-          copy={CONTAINER_NOTES_COPY}
-          onOpen={openEditor}
-          testID="project-notes"
-          view={notes.view}
-        />
+        <ResourceSection {...notes.section} copy={CONTAINER_COPY} testID="project-resources" />
       )}
       <SessionMediaSection items={sessionMedia} testID="project-session-media" />
     </ContainerPage>

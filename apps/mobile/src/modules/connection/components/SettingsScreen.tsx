@@ -1,5 +1,5 @@
-import { router, useIsFocused } from 'expo-router';
-import { ArrowLeftRight, Images, RotateCcw, Unplug } from 'lucide-react-native';
+import { useIsFocused } from 'expo-router';
+import { ArrowLeftRight, RotateCcw, Unplug } from 'lucide-react-native';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
@@ -117,17 +117,6 @@ export function SettingsScreen({ unsent = 0, onDiscardUnsent }: SettingsScreenPr
           </Text>
         ) : null}
       </View>
-
-      {/* Temporary: files mock for story #24. Delete with the mock route. */}
-      <ActionRow
-        detail="Home, a project, the create button and adding files."
-        icon={Images}
-        label="Mock: files on Home"
-        onPress={() => {
-          router.push('/mocks/home-files');
-        }}
-        testID="mock-home-files"
-      />
 
       <View className="flex-1 justify-end">
         <Text className="font-body text-[14px] leading-[20px] text-ink-soft">

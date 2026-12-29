@@ -36,10 +36,10 @@ const NATIVE_ONLY = new Set([
   'onAccessibilityAction',
   'onHoverIn',
   'onHoverOut',
-  'onLongPress',
   'onPressIn',
   'onPressOut',
   'onLayout',
+  'onContentSizeChange',
   'hitSlop',
   'numberOfLines',
   'pointerEvents',
@@ -115,7 +115,27 @@ const passThrough = (tag, marker) =>
     return createElement(tag, { [marker]: true, ...toDomProps(rest) }, children);
   };
 
-export const View = passThrough('div', 'data-view');
+/** Everything is on screen: there is no layout here to measure. */
+const measurable = (node) => {
+  if (node !== null) node.measureInWindow ??= (answer) => answer(0, 0, 100, 100);
+};
+
+/** `style` is dropped, so how faint a view is drawn is surfaced as `data-opacity`. */
+export const View = ({ children, ref, collapsable: _collapsable, ...rest }) =>
+  createElement(
+    'div',
+    {
+      'data-view': true,
+      'data-opacity': StyleSheet.flatten(rest.style)?.opacity,
+      ...toDomProps(rest),
+      ref: (node) => {
+        measurable(node);
+        if (typeof ref === 'function') ref(node);
+        else if (ref !== undefined && ref !== null) ref.current = node;
+      },
+    },
+    children,
+  );
 export const Text = passThrough('span', 'data-text');
 /**
  * A scroll view that renders its refresh control, so a test can pull to refresh (`pullToRefresh`).
@@ -218,10 +238,24 @@ export const Modal = ({ children, visible = true, onDismiss, ...rest }) => {
     : null;
 };
 
-export const Pressable = ({ children, onPress, disabled, ...rest }) =>
+/** A long press is the DOM's `contextmenu`; an accessibility action is `runAccessibilityAction`. */
+export const Pressable = ({
+  children,
+  onPress,
+  onLongPress,
+  disabled,
+  accessibilityActions,
+  onAccessibilityAction,
+  ...rest
+}) =>
   createElement(
     'button',
     {
+      onContextMenu: disabled === true ? undefined : onLongPress,
+      'data-actions': accessibilityActions?.map((it) => it.name).join(' '),
+      ref: (node) => {
+        if (node !== null) node.runAccessibilityAction = onAccessibilityAction;
+      },
       'data-pressable': true,
       disabled: disabled === true,
       onClick: disabled === true ? undefined : onPress,

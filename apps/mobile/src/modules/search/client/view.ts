@@ -1,7 +1,7 @@
 /**
  * The states a search can be in, told apart once.
  *
- * A pure function over what the query observed, for the same reason `deriveNoteFeed` is one: the
+ * A pure function over what the query observed, for the same reason `deriveResourceFeed` is one: the
  * distinctions are the product, and they can be tested without a server, a renderer or a clock. The
  * one this file exists to protect is that **"nothing matched" and "could not search" are different
  * answers**. One is a fact about someone's data, the other is a fact about the server, and they look

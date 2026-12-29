@@ -28,6 +28,7 @@ import {
   type FileType,
   type PictureSource,
 } from '../../files';
+import { selectAction } from './select-action';
 
 const TONES: Record<FileType, Tones> = {
   photo: periwinkle,
@@ -55,7 +56,10 @@ export type FileCardState =
   | { readonly kind: 'name_taken' };
 
 export interface FileCardProps extends PictureSource {
+  /** What it is opened and drawn by, whatever it is titled. */
   fileName: string;
+  /** What it is called on the server, once it is there. Left out, its file name. */
+  title?: string | undefined;
   sizeBytes: number;
   state: FileCardState;
   /** Left out on the place's own page. */
@@ -77,7 +81,8 @@ export interface FileCardProps extends PictureSource {
   testID?: string | undefined;
 }
 
-/** Tall and short pictures side by side, the way a phone's own are. Fixed by the name. */
+/** Tall and short pictures side by side, the way a phone's own are. Fixed by the file name, which
+ *  is the same before and after it uploads. */
 const photoHeight = (fileName: string): number =>
   [...fileName].reduce((sum, char) => sum + (char.codePointAt(0) ?? 0), 0) % 2 === 0 ? 176 : 212;
 
@@ -101,10 +106,12 @@ const stateWords = (state: FileCardState): string | null => {
  */
 export function FileCard({
   fileName,
+  title = fileName,
   mediaType,
   sizeBytes,
   fileNodeId,
   stagingKey,
+  near,
   state,
   parent,
   alwaysNameParent = false,
@@ -116,7 +123,7 @@ export function FileCard({
   onRemove,
   testID,
 }: FileCardProps) {
-  const { uri, onError } = useFilePicture({ mediaType, fileNodeId, stagingKey });
+  const { uri, loading, onError } = useFilePicture({ mediaType, fileNodeId, stagingKey, near });
   const type = fileTypeOf(mediaType);
   const word = FILE_TYPE_WORD[type];
   const size = formatFileSize(sizeBytes);
@@ -124,10 +131,10 @@ export function FileCard({
   const problem = state.kind === 'failed' || state.kind === 'name_taken';
   const message = state.kind === 'failed' ? state.message : undefined;
   const showParent = parent !== undefined && (words === null || alwaysNameParent);
-  const captionName = problem && alwaysNameParent ? fileName : null;
+  const captionName = problem && alwaysNameParent ? title : null;
   const spoken = [
     word,
-    fileName,
+    title,
     size,
     message ?? words,
     parent === undefined ? null : `In ${parent.title}`,
@@ -166,6 +173,7 @@ export function FileCard({
   return (
     <View>
       <Card
+        {...selectAction(onLongPress, selected)}
         accessibilityHint={
           state.kind === 'name_taken'
             ? RESOLVE_NAME_HINT
@@ -180,12 +188,12 @@ export function FileCard({
         selected={selected}
         testID={testID}
       >
-        {uri === null ? (
+        {uri === null && !loading ? (
           <>
             <Paper slides={type === 'slides'} tones={TONES[type]} />
             <View className="p-4" style={problem ? { paddingTop: CORNER_ROOM } : undefined}>
               <Text className="font-heading text-[16px] leading-[22px] text-ink" numberOfLines={3}>
-                {fileName}
+                {title}
               </Text>
               <Text className="mt-1 font-body text-[14px] leading-[20px] text-ink-soft">
                 {`${word} · ${size}`}
@@ -203,17 +211,23 @@ export function FileCard({
         ) : (
           <>
             <View>
-              <Image
-                accessible={false}
-                contentFit="cover"
-                onError={onError}
-                source={uri}
-                style={{
-                  width: '100%',
-                  height: photoHeight(fileName),
-                  opacity: state.kind === 'uploading' ? 0.7 : 1,
-                }}
-              />
+              {uri === null ? (
+                // Its room is kept, so nothing moves when the picture arrives.
+                <View style={{ height: photoHeight(fileName), backgroundColor: periwinkle.haze }} />
+              ) : (
+                <Image
+                  accessible={false}
+                  contentFit="cover"
+                  onError={onError}
+                  recyclingKey={uri}
+                  source={uri}
+                  style={{
+                    width: '100%',
+                    height: photoHeight(fileName),
+                    opacity: state.kind === 'uploading' ? 0.7 : 1,
+                  }}
+                />
+              )}
               <View className="absolute bottom-3 left-3 right-3">{foot}</View>
             </View>
             {captionName === null && message === undefined ? null : (
