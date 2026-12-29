@@ -104,6 +104,8 @@ export interface ComposerShellProps {
   barAbove?: ReactNode | undefined;
   /** The chip beside the place, for tags and the ID. */
   details: ReactNode;
+  /** Temporary: files mock for story #24. Leads the bar; told whether the toolbar is beside it. */
+  attachTrigger?: ((bodyActive: boolean) => ReactNode) | undefined;
   /**
    * The control at the end of the top bar, after the status line that speaks about it: Save for a new
    * note, the Archive toggle for something that saves itself.
@@ -149,6 +151,7 @@ export function ComposerShell({
   closeHint,
   barAbove,
   details,
+  attachTrigger,
   statusTrailing,
   editorRef,
   onCommand,
@@ -196,6 +199,16 @@ export function ComposerShell({
     };
   });
 
+  const toolbar =
+    bodyActive && !locked && !readOnly ? (
+      <EditorToolbar
+        active={selection.active}
+        available={selection.available}
+        locked={locked}
+        onCommand={onCommand}
+      />
+    ) : null;
+
   return (
     <ComposerFrame
       backdrop={
@@ -209,14 +222,14 @@ export function ComposerShell({
       bar={
         <View className="gap-2 px-3" testID={`${namespace}-bar`}>
           {barAbove}
-          {bodyActive && !locked && !readOnly ? (
-            <EditorToolbar
-              active={selection.active}
-              available={selection.available}
-              locked={locked}
-              onCommand={onCommand}
-            />
-          ) : null}
+          {attachTrigger === undefined || readOnly ? (
+            toolbar
+          ) : (
+            <View className="flex-row items-center gap-2">
+              {attachTrigger(toolbar !== null)}
+              {toolbar === null ? null : <View className="flex-1">{toolbar}</View>}
+            </View>
+          )}
         </View>
       }
       leading={
@@ -298,7 +311,7 @@ export function ComposerShell({
           }}
           onSnapshot={onSnapshot}
           ref={editorRef}
-          style={{ flex: 1, marginTop: 8 }}
+          style={{ flex: 1, marginTop: 16 }}
         />
       </View>
     </ComposerFrame>

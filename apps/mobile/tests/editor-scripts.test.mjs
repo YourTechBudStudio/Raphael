@@ -29,9 +29,9 @@ const rootManifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'u
 const PREPARE = 'pnpm editor:prepare';
 const ICONS_PREPARE = 'pnpm icons:prepare';
 
-/** Every script that hands work to Metro or to native packaging. */
+/** Every script that hands work to Metro or to native packaging, whatever it sets on the way. */
 const BUNDLING_SCRIPTS = Object.entries(manifest.scripts).filter(([, command]) =>
-  /(?:^|&&\s*)expo\s/u.test(command),
+  /(?:^|&&\s*)(?:[A-Z_]+=\S+\s+)*expo\s/u.test(command),
 );
 
 const workspaces = [];

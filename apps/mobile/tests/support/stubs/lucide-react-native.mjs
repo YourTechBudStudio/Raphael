@@ -75,3 +75,10 @@ export const Shapes = icon('Shapes');
 export const SquarePen = icon('SquarePen');
 export const Target = icon('Target');
 export const ArchiveRestore = icon('ArchiveRestore');
+// Temporary: files mock for story #24.
+export const Camera = icon('Camera');
+export const File = icon('File');
+export const Images = icon('Images');
+export const Paperclip = icon('Paperclip');
+export const Presentation = icon('Presentation');
+export const FolderInput = icon('FolderInput');

@@ -11,3 +11,6 @@ export { CaptureScreen, type CaptureScreenProps } from './components/CaptureScre
 export { EditScreen, type EditScreenProps } from './components/EditScreen';
 export { StorageGate } from './components/StorageGate';
 export { UnfinishedScreen } from './components/UnfinishedScreen';
+/** Temporary: files mock for story #24. */
+export { EditorFilesMock } from './components/files-mock/EditorFilesMock';
+export { HomeFilesMock } from './components/files-mock/HomeFilesMock';

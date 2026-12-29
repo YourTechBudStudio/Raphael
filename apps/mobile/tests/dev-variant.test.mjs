@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
+import appConfig from '../app.config.ts';
 import {
   DEV_ID_SUFFIX,
   DISPLAY_NAME_SETTING,
@@ -33,6 +34,35 @@ const GRADLE = `android {
     }
 }
 `;
+
+describe('the app `expo start` opens', () => {
+  const { expo } = readJson('../app.json');
+  const resolve = (value) => {
+    const before = process.env.EXPO_RUN_PREFER_APP_CONFIG_ID;
+
+    if (value === undefined) delete process.env.EXPO_RUN_PREFER_APP_CONFIG_ID;
+    else process.env.EXPO_RUN_PREFER_APP_CONFIG_ID = value;
+    try {
+      return appConfig({ config: expo });
+    } finally {
+      if (before === undefined) delete process.env.EXPO_RUN_PREFER_APP_CONFIG_ID;
+      else process.env.EXPO_RUN_PREFER_APP_CONFIG_ID = before;
+    }
+  };
+
+  it('is the development build, from `pnpm start`', () => {
+    const { scripts } = readJson('../package.json');
+    const config = resolve('1');
+
+    assert.match(scripts.start, /EXPO_RUN_PREFER_APP_CONFIG_ID=1 expo start$/u);
+    assert.equal(config.ios.bundleIdentifier, `${expo.ios.bundleIdentifier}${DEV_ID_SUFFIX}`);
+    assert.equal(config.android.package, `${expo.android.package}${DEV_ID_SUFFIX}`);
+  });
+
+  it('leaves app.json alone for prebuild and builds', () => {
+    assert.deepEqual(resolve(undefined), expo);
+  });
+});
 
 describe('Android build types', () => {
   it('labels the default build and gives the debug build type the development identity', () => {

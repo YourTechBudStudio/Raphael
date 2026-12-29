@@ -24,6 +24,9 @@ export interface NoteCardShellProps {
   className?: string | undefined;
   variant?: CardVariant | undefined;
   onPress?: (() => void) | undefined;
+  /** Temporary: files mock for story #24. Holding it selects it. */
+  onLongPress?: (() => void) | undefined;
+  selected?: boolean | undefined;
   testID?: string | undefined;
 }
 
@@ -42,13 +45,17 @@ export function NoteCardShell({
   className,
   variant = 'lilac',
   onPress,
+  onLongPress,
+  selected,
   testID,
 }: NoteCardShellProps) {
   return (
     <Card
       accessibilityLabel={accessibilityLabel}
       className={className}
+      onLongPress={onLongPress}
       onPress={onPress}
+      selected={selected}
       testID={testID}
       variant={variant}
     >
