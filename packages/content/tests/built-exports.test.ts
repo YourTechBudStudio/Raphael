@@ -31,7 +31,13 @@ describe('built exports', () => {
   });
 
   it('publishes JavaScript and declarations for every entry point', () => {
-    for (const entry of ['index', 'schema/index', 'validation/index', 'conversion/index']) {
+    for (const entry of [
+      'index',
+      'schema/index',
+      'validation/index',
+      'conversion/index',
+      'editing/index',
+    ]) {
       assert.ok(existsSync(join(DIST, `${entry}.js`)), `${entry}.js is missing`);
       assert.ok(existsSync(join(DIST, `${entry}.d.ts`)), `${entry}.d.ts is missing`);
     }
