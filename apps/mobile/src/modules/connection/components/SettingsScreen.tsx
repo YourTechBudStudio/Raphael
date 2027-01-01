@@ -1,4 +1,4 @@
-import { useIsFocused } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { ArrowLeftRight, RotateCcw, Unplug } from 'lucide-react-native';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
@@ -107,6 +107,17 @@ export function SettingsScreen({ unsent = 0, onDiscardUnsent }: SettingsScreenPr
             onPress={onDisconnect}
             danger
           />
+          {/* Temporary: the way into the Inbox mock, removed with it. */}
+          {typeof __DEV__ !== 'undefined' && __DEV__ ? (
+            <ActionRow
+              detail="Development only."
+              icon={ArrowLeftRight}
+              label="Inbox mock"
+              onPress={() => {
+                router.push('/inbox-mock');
+              }}
+            />
+          ) : null}
         </View>
         {notDiscarded ? (
           <Text

@@ -1,4 +1,5 @@
 import { Badge } from './Badge';
+import { InboxMark } from './InboxMark';
 import { areaInk, fileInk, noteInk, projectInk } from './inks';
 import { LANDMARKS } from './landmarks';
 import { fileLandmark } from './landmarks/file';
@@ -6,8 +7,8 @@ import { mill } from './landmarks/mill';
 import { page } from './landmarks/page';
 import { lobed } from './lobed';
 
-/** What a mark can stand for: areas, projects, notes, and files. */
-export type MarkKind = 'area' | 'project' | 'note' | 'file';
+/** What a mark can stand for: areas, projects, notes, files, and the one Inbox. */
+export type MarkKind = 'area' | 'project' | 'note' | 'file' | 'inbox';
 
 export interface NodeMarkProps {
   kind: MarkKind;
@@ -41,6 +42,9 @@ export function NodeMark({ kind, id, size = 54 }: NodeMarkProps) {
         tones={areaInk(id)}
       />
     );
+  }
+  if (kind === 'inbox') {
+    return <InboxMark size={size} />;
   }
   if (kind === 'note') {
     return <Badge {...page} outline={SQUARE} size={size} testID="mark-note" tones={noteInk(id)} />;

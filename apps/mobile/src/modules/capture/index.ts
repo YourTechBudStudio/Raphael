@@ -13,3 +13,5 @@ export { CaptureScreen, type CaptureScreenProps } from './components/CaptureScre
 export { EditScreen, type EditScreenProps } from './components/EditScreen';
 export { StorageGate } from './components/StorageGate';
 export { UnfinishedScreen } from './components/UnfinishedScreen';
+/** Temporary: removed with the Inbox mock. */
+export { CreateMock, type CreateMockKind } from './mock/CreateMock';

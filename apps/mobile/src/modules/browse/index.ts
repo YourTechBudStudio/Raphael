@@ -16,3 +16,5 @@ export {
 } from './components/SelectableTree';
 /** Pruning a tree to what matches, keeping ancestors visible. The picker filters the same way. */
 export { filterTree } from './components/tree';
+/** Temporary: removed with the Inbox mock. */
+export { BrowseMock } from './mock/BrowseMock';

@@ -26,6 +26,7 @@ import type {
   ListRequestInput,
   ListResponse,
   NodeSummary,
+  SystemRole,
 } from '@raphael/contracts/nodes';
 import {
   CONTAINER_TYPES,
@@ -67,6 +68,8 @@ export const MAX_CONTAINERS = 20_000;
 export interface HierarchyNode {
   readonly id: number;
   readonly type: ContainerType;
+  /** Set only on the area the server keeps for itself. */
+  readonly systemRole?: SystemRole | undefined;
   readonly parentId: number | null;
   readonly slug: string;
   /**

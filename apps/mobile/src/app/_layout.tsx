@@ -112,7 +112,9 @@ function Offline({ children }: { children: ReactNode }) {
   const exempt =
     pathname.startsWith('/capture/') ||
     pathname.startsWith('/edit/') ||
-    pathname === '/change-server';
+    pathname === '/change-server' ||
+    // Temporary: the mock reads nothing from the server. Removed with it.
+    pathname === '/inbox-mock';
 
   return <OfflineGate exempt={exempt}>{children}</OfflineGate>;
 }
