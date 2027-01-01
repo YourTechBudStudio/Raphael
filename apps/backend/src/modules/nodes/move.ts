@@ -31,6 +31,7 @@ import {
   lookupScope,
   resolveScope,
   placeableOf,
+  requireNotSystemNode,
   validatePlacement,
   withSlugHolder,
   type Selector,
@@ -46,8 +47,8 @@ const OPERATION = 'nodes.move';
  * Moves one entity, optionally renaming its slug, in one write transaction checked against the
  * caller's revision. Only the target row is written; paths are computed on request.
  *
- * Order is the contract: a stale revision first, then a cycle before a taken address or a type
- * mismatch, then lifecycle.
+ * Order is the contract: system-node protection first, then a stale revision, then a cycle before
+ * a taken address or a type mismatch, then lifecycle.
  * A target archived by its own cause must be restored first; one archived only through an ancestor may
  * move out. An unchanged location answers `changed: false` without writing.
  */
@@ -217,6 +218,7 @@ const commit = (
   const handle = orm(db);
 
   const target = loadSummary(handle, prepared.target, 'target', OPERATION);
+  requireNotSystemNode(target);
   if (target.revision !== prepared.revision) {
     return raise(new RevisionConflict({ current: target.revision }));
   }

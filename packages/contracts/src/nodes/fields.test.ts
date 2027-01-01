@@ -15,6 +15,8 @@ import {
   ORDER_DIRECTIONS,
   EMBEDDED_CHILDREN,
   PLACEMENT,
+  SYSTEM_ROLE_EXCLUDED_PLACEMENT,
+  SYSTEM_ROLES,
   canPlace,
   embeddedChildrenOf,
   placementClassOf,
@@ -214,6 +216,16 @@ test('the placement table covers the root and every class, and only names known 
   assert.equal(canPlace(file, file), false);
   assert.equal(placementClassOf(note), 'resource.note');
   assert.equal(placementClassOf(area), 'area');
+
+  const inbox = { type: 'area', kind: null, systemRole: 'inbox' } as const;
+  assert.deepEqual(Object.keys(SYSTEM_ROLE_EXCLUDED_PLACEMENT).sort(), [...SYSTEM_ROLES].sort());
+  for (const excluded of Object.values(SYSTEM_ROLE_EXCLUDED_PLACEMENT)) {
+    for (const child of excluded) assert.ok(classes.includes(child), child);
+  }
+  assert.equal(canPlace(inbox, area), false);
+  assert.equal(canPlace(inbox, project), true);
+  assert.equal(canPlace(inbox, note), true);
+  assert.equal(canPlace(inbox, file), true);
 });
 
 test('every embedded-children entry is a subset of what that class may hold', () => {

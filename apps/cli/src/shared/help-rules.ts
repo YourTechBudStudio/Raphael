@@ -20,6 +20,7 @@ import {
   PLACEMENT,
   RESOURCE_KINDS,
   SCOPES_MAX_COUNT,
+  SYSTEM_ROLE_EXCLUDED_PLACEMENT,
   SEARCH_PUNCTUATION_RULE,
   SEARCH_QUERIES_MAX_COUNT,
   SEARCH_QUERY_MAX_CODE_POINTS,
@@ -33,6 +34,7 @@ import {
   USER_ARCHIVE_OWNER,
   type NodeType,
   type PlacementClass,
+  type SystemRole,
 } from '@raphael/contracts/nodes';
 
 export const typeLabel = (type: NodeType): string =>
@@ -52,16 +54,25 @@ const HOLDERS = (Object.entries(PLACEMENT) as [string, readonly PlacementClass[]
 
 export const HELP_RULES = {
   types: `Types: ${NODE_TYPES.flatMap((type) => typeLabel(type).split(', ')).join(', ')}. Items that can hold children: ${HOLDERS.join(', ')}.`,
-  // One sentence per placement class, so each starts with its own article.
-  containment: (Object.entries(PLACEMENT) as [string, readonly PlacementClass[]][])
-    .map(([parent, children]) => {
-      const name =
-        parent === 'root' ? 'The root (/)' : `${/^[aeiou]/u.test(parent) ? 'An' : 'A'} ${parent}`;
-      return children.length === 0
-        ? `${name} cannot hold children.`
-        : `${name} can directly hold: ${children.join(', ')}.`;
-    })
-    .join('\n'),
+  // One sentence per placement class, so each starts with its own article, followed by any
+  // system-role containment restrictions from `SYSTEM_ROLE_EXCLUDED_PLACEMENT`.
+  containment: [
+    ...(Object.entries(PLACEMENT) as [string, readonly PlacementClass[]][]).map(
+      ([parent, children]) => {
+        const name =
+          parent === 'root' ? 'The root (/)' : `${/^[aeiou]/u.test(parent) ? 'An' : 'A'} ${parent}`;
+        return children.length === 0
+          ? `${name} cannot hold children.`
+          : `${name} can directly hold: ${children.join(', ')}.`;
+      },
+    ),
+    ...(Object.entries(SYSTEM_ROLE_EXCLUDED_PLACEMENT) as [SystemRole, readonly PlacementClass[]][])
+      .filter(([, excluded]) => excluded.length > 0)
+      .map(
+        ([role, excluded]) =>
+          `The built-in /${role} area cannot directly hold: ${excluded.join(', ')}.`,
+      ),
+  ].join('\n'),
   slug: `${SLUG_GRAMMAR_DESCRIPTION}. A slug may contain at most ${SLUG_MAX_CODE_POINTS} Unicode characters.`,
   fields: `Titles are required and may contain at most ${TITLE_MAX_CODE_POINTS} characters after trimming. Descriptions may contain at most ${DESCRIPTION_MAX_CODE_POINTS} characters. Give each tag its own --tag: ${TAG_MIN_CODE_POINTS}–${TAG_MAX_CODE_POINTS} characters per tag, at most ${TAGS_MAX_COUNT} tags. Tags are trimmed and NFC-normalized, are case-sensitive, and must not repeat or contain commas. Metadata is a JSON object set once at create: at most ${METADATA_MAX_TOP_LEVEL_KEYS} top-level keys, ${METADATA_MAX_DEPTH} levels deep, ${METADATA_MAX_KEY_CODE_POINTS} characters per key, and ${METADATA_MAX_SERIALIZED_BYTES} serialized UTF-8 bytes.`,
   paging: `The default page contains at most ${LIST_LIMIT_DEFAULT} results. --limit accepts ${LIST_LIMIT_MIN}–${LIST_LIMIT_MAX}; --skip skips results. At most ${SCOPES_MAX_COUNT} paths or ids may be searched or listed in one request.`,

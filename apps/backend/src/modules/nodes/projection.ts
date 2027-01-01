@@ -83,8 +83,8 @@ export const excerptProjection = (preview: string): string | undefined => {
 
 /** The columns a summary is read from, aliased as `StoredSummary` names them. */
 export const SUMMARY_COLUMNS: SQL = sql`n.id AS id, n.type AS type, n.kind AS kind,
-  n.parent_id AS parentId, n.slug AS slug, n.revision AS revision, n.title AS title,
-  n.description AS description, ${bodyPreviewExpression(sql`n.body_text`)} AS bodyPreview,
+  n.parent_id AS parentId, n.slug AS slug, n.system_role AS systemRole, n.revision AS revision,
+  n.title AS title, n.description AS description, ${bodyPreviewExpression(sql`n.body_text`)} AS bodyPreview,
   n.tags AS tags, n.active AS active, n.updated_at AS updatedAt,
   ${favoriteExpression(sql`n.id`)} AS isFavorite, ${PAGE_FILE.fileName} AS fileName,
   ${PAGE_FILE.mediaType} AS mediaType, ${PAGE_FILE.sizeBytes} AS sizeBytes,
@@ -123,6 +123,7 @@ const baseSummaryProjection = (
     ...(path === undefined ? {} : { path }),
     ...(excerpt === undefined ? {} : { excerpt }),
     ...(row.kind === 'file' ? { file: fileProjection(row) } : {}),
+    ...(row.systemRole === null ? {} : { systemRole: row.systemRole }),
   };
 };
 

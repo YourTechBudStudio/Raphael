@@ -13,7 +13,7 @@ import { RevisionConflict, type NodeError } from './errors.ts';
 import { archiveDirectly, effectiveCauses, removeDirectUserCause } from './lifecycle.ts';
 import { pathOf } from './paths.ts';
 import { causeProjection, summaryProjection } from './projection.ts';
-import { loadSummary, type Selector } from './resolve.ts';
+import { loadSummary, requireNotSystemNode, type Selector } from './resolve.ts';
 import { nodes } from './schema.ts';
 import { raise, unwrapFailure } from './storage-failures.ts';
 import { orm, sampleNow, writeTransaction } from './store.ts';
@@ -88,6 +88,7 @@ const commit = (
   const now = sampleNow(clock, operation);
 
   const target = loadSummary(handle, prepared.target, 'target', operation);
+  requireNotSystemNode(target);
   if (target.revision !== prepared.revision) {
     return raise(new RevisionConflict({ current: target.revision }));
   }

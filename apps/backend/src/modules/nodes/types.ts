@@ -3,9 +3,10 @@ import {
   type NodeType,
   type Placeable,
   type ResourceKind,
+  type SystemRole,
 } from '@raphael/contracts/nodes';
 
-export type { NodeType, Placeable, ResourceKind };
+export type { NodeType, Placeable, ResourceKind, SystemRole };
 
 const NODE_TYPE_SET: ReadonlySet<string> = new Set(NODE_TYPES);
 
@@ -20,11 +21,12 @@ export interface NodeIdentity {
 }
 
 /** A resolved node, as path resolution produces it, with the kind placement judges it by. */
-export type StoredNode = NodeIdentity & Placeable;
+export type StoredNode = NodeIdentity & Placeable & { readonly systemRole: SystemRole | null };
 
 /** What a list page needs. Bodies and metadata are deliberately not selected for a listing. */
 export interface StoredSummary extends NodeIdentity {
   readonly kind: string | null;
+  readonly systemRole: SystemRole | null;
   readonly revision: number;
   readonly title: string;
   readonly description: string;

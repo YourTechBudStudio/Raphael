@@ -106,6 +106,8 @@ export const describeInvalidInput = (issue: InvalidRequestIssue): string => {
       return 'only a project can be marked active';
     case 'favorite_requires_container':
       return `only ${CONTAINER_TYPES.map((type) => `${type}s`).join(' and ')} can be favorites`;
+    case 'system_node_protected':
+      return 'this built-in item is protected and cannot be changed';
     case 'query_malformed':
       return 'a query must be words or quoted phrases, with AND and OR only between two of them';
     case 'query_too_long':

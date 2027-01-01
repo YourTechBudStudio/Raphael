@@ -239,7 +239,13 @@ const commit = (
   }
 
   const id = safeRowId(inserted.lastInsertRowid, OPERATION);
-  const created = { id, parentId, slug: prepared.slug, ...prepared.node } as StoredNode;
+  const created = {
+    id,
+    parentId,
+    slug: prepared.slug,
+    systemRole: null,
+    ...prepared.node,
+  } as StoredNode;
 
   const attached = (prepared.attach ?? []).map((uploadId, index) =>
     createFileNode(handle, { parent: created, uploadId, now, field: 'attach', index }, OPERATION),

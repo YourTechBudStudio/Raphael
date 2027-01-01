@@ -36,10 +36,13 @@ let resource: number;
 
 describe('fixture hierarchy', () => {
   test('seeded root areas are present and addressable', () => {
-    const roots = db.prepare('SELECT id, type, slug, title FROM nodes ORDER BY id').all();
+    const roots = db
+      .prepare('SELECT id, type, slug, title, system_role FROM nodes ORDER BY id')
+      .all();
     assert.deepEqual(roots, [
-      { id: 1, type: 'area', slug: 'work', title: 'Work' },
-      { id: 2, type: 'area', slug: 'personal', title: 'Personal' },
+      { id: 1, type: 'area', slug: 'work', title: 'Work', system_role: null },
+      { id: 2, type: 'area', slug: 'personal', title: 'Personal', system_role: null },
+      { id: 3, type: 'area', slug: 'inbox', title: 'Inbox', system_role: 'inbox' },
     ]);
   });
 
@@ -51,7 +54,7 @@ describe('fixture hierarchy', () => {
     insertNode(db, { type: 'resource', parentId: project, parentType: 'project', slug: 'spec' });
     resource = one<{ id: number }>(db, 'SELECT id FROM nodes WHERE slug = ?', 'spec').id;
     insertNode(db, { type: 'resource', parentId: WORK, parentType: 'area', slug: 'link' });
-    assert.equal(count(db, 'SELECT count(*) AS c FROM nodes'), 6);
+    assert.equal(count(db, 'SELECT count(*) AS c FROM nodes'), 7);
   });
 });
 
@@ -556,6 +559,7 @@ describe('active selection', () => {
       'created_at',
       'updated_at',
       'body_text',
+      'system_role',
     ]);
   });
 });
@@ -669,6 +673,7 @@ describe('the migrated schema, stated explicitly', () => {
         'created_at:1',
         'updated_at:1',
         'body_text:1',
+        'system_role:0',
       ]);
     });
   });
@@ -727,6 +732,7 @@ describe('the migrated schema, stated explicitly', () => {
         'index:nodes_id_type',
         'index:nodes_root_slug',
         'index:nodes_sibling_slug',
+        'index:nodes_system_role',
         'table:__drizzle_migrations',
         // Archive causes, stored only at their origin. Its composite primary key is the only index it
         // needs, and it adds nothing to `nodes`.
@@ -750,6 +756,8 @@ describe('the migrated schema, stated explicitly', () => {
         'trigger:nodes_fts_after_insert',
         'trigger:nodes_fts_after_update',
         'trigger:nodes_identity_immutable',
+        'trigger:nodes_system_node_protected',
+        'trigger:nodes_system_role_immutable',
       ]);
     });
   });
@@ -821,12 +829,12 @@ describe('the migrated schema, stated explicitly', () => {
     });
   });
 
-  test('a fresh database holds exactly the two root areas, with an empty projection', () => {
+  test('a fresh database holds the three seeded root areas, with an empty projection', () => {
     withMigratedDb((fresh) => {
       assert.deepEqual(
         many(
           fresh,
-          'SELECT type, kind, parent_id, slug, title, body, body_text, active FROM nodes ORDER BY id',
+          'SELECT type, kind, parent_id, slug, title, system_role, body, body_text, active FROM nodes ORDER BY id',
         ),
         [
           {
@@ -835,6 +843,7 @@ describe('the migrated schema, stated explicitly', () => {
             parent_id: null,
             slug: 'work',
             title: 'Work',
+            system_role: null,
             body: EMPTY_BODY,
             body_text: '',
             active: 0,
@@ -845,6 +854,18 @@ describe('the migrated schema, stated explicitly', () => {
             parent_id: null,
             slug: 'personal',
             title: 'Personal',
+            system_role: null,
+            body: EMPTY_BODY,
+            body_text: '',
+            active: 0,
+          },
+          {
+            type: 'area',
+            kind: null,
+            parent_id: null,
+            slug: 'inbox',
+            title: 'Inbox',
+            system_role: 'inbox',
             body: EMPTY_BODY,
             body_text: '',
             active: 0,

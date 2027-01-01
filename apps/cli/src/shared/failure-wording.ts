@@ -35,6 +35,7 @@ import {
   CONTAINER_TYPES,
   PLACEMENT,
   ROOT_PATH,
+  SYSTEM_ROLE_EXCLUDED_PLACEMENT,
   asSentence,
   describeInvalidInput,
   type InvalidRequestIssue,
@@ -700,6 +701,19 @@ const PARENT_WORDING: Readonly<Record<InvalidParentReason, CodeWording>> = {
       hint: listHint(ROOT_PATH, 'to choose another place'),
     };
   },
+  inbox_rejects_area: (details, { context }) => {
+    const excluded = SYSTEM_ROLE_EXCLUDED_PLACEMENT.inbox;
+    const child = placementClassFrom(details.childType, details.childKind) ?? excluded[0] ?? 'area';
+    const allowedPlaces = `${capitalized(withArticle(classNoun(child)))} can go ${placesFor(child)}.`;
+    return {
+      code: 'invalid_parent',
+      message: `${placement(details, context)}: Inbox cannot contain ${listWith(
+        'or',
+        excluded.map((item) => classNoun(item, true)),
+      )}. ${allowedPlaces}`,
+      hint: listHint(ROOT_PATH, 'to choose another place'),
+    };
+  },
   cycle: (_details, { context }) => {
     const subject = context.subject === undefined ? 'This item' : label(context.subject);
     const destination =
@@ -784,10 +798,16 @@ const SERVER_CODES: Readonly<Record<ApiErrorCode, CodeWording>> = {
       reason === 'invalid_utf8' ||
       reason === 'incomplete_body' ||
       reason === 'content_length_required';
+    const hint =
+      reason === 'system_node_protected'
+        ? `${run(`raphael list ${context.subject === undefined ? '/inbox' : args(context.subject)}`)} to act on items inside it.`
+        : transport
+          ? versionHint
+          : helpHint(command);
     return {
       code: 'invalid_input',
       message,
-      hint: transport ? versionHint : helpHint(command),
+      hint,
       ...(flag === undefined ? {} : { field: flag }),
     };
   },
@@ -1197,6 +1217,8 @@ const INVALID_INPUT_SENTENCES: Readonly<
       'and',
       CONTAINER_TYPES.map((type) => noun(type, true)),
     )} can be favorites, and ${context.subject === undefined ? 'this' : label(context.subject)} is neither.`,
+  system_node_protected: (_flag, _details, context) =>
+    `${context.subject === undefined ? 'This built-in item' : label(context.subject)} is protected and cannot be changed.`,
   query_malformed: (flag, details) => ruleSentence(flag ?? '-q', 'query_malformed', details),
   query_too_long: (flag, details) => ruleSentence(flag ?? '-q', 'query_too_long', details),
   query_too_many_terms: (flag, details) =>

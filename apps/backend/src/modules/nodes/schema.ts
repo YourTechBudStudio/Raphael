@@ -59,6 +59,8 @@ export const nodes = sqliteTable(
     updatedAt: integer('updated_at').notNull(),
     /** The plain-text projection of `body`, derived at mutation time (ADR 0005). */
     bodyText: text('body_text').notNull(),
+    /** System-owned role for built-in containers (`'inbox'`), or null for ordinary nodes. */
+    systemRole: text('system_role'),
   },
   (t) => [
     // SQLite needs the pair indexed before the composite foreign key can reference it.
@@ -77,6 +79,9 @@ export const nodes = sqliteTable(
     uniqueIndex('nodes_root_slug')
       .on(t.slug)
       .where(sql`parent_id IS NULL`),
+    uniqueIndex('nodes_system_role')
+      .on(t.systemRole)
+      .where(sql`system_role IS NOT NULL`),
 
     check('nodes_type_supported', sql`type IN ('area', 'project', 'resource')`),
 
@@ -111,6 +116,10 @@ export const nodes = sqliteTable(
     check('nodes_body_json', sql`json_valid(body) AND json_type(body) = 'object'`),
     check('nodes_tags_json', sql`json_valid(tags) AND json_type(tags) = 'array'`),
     check('nodes_metadata_json', sql`json_valid(metadata) AND json_type(metadata) = 'object'`),
+    check(
+      'nodes_system_role_valid',
+      sql`system_role IS NULL OR (system_role = 'inbox' AND type = 'area' AND parent_id IS NULL)`,
+    ),
   ],
 );
 

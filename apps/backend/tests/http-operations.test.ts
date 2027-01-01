@@ -99,7 +99,7 @@ describe('operations over HTTP', () => {
       const items = (list.json as { items: { slug: string }[] }).items;
       assert.deepEqual(
         items.map((item) => item.slug),
-        ['personal', 'work'],
+        ['inbox', 'personal', 'work'],
       );
 
       const created = await call(server, '/api/nodes/create', {
@@ -412,12 +412,12 @@ describe('operations over HTTP', () => {
       const remaining = (listed.json as { items: { slug: string; type: string }[] }).items;
       assert.deepEqual(
         remaining.map((item) => item.slug),
-        ['personal', 'work'],
+        ['inbox', 'personal', 'work'],
       );
       assert.equal(
         remaining.every((item) => item.type === 'area'),
         true,
-        'the two seeded root areas, and nothing the refusals left behind',
+        'the three seeded root areas, and nothing the refusals left behind',
       );
     });
   });

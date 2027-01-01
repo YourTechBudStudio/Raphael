@@ -55,6 +55,7 @@ What things are:
   A project can directly hold: resource.note, resource.file.
   A resource.note can directly hold: resource.file.
   A resource.file cannot hold children.
+  The built-in /inbox area cannot directly hold: area.
   Address an item by absolute path or stable id; a revision protects a write
     from concurrent edits.
 

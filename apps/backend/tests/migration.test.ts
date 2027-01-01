@@ -60,6 +60,7 @@ describe('migration assets', () => {
         '0002_files',
         '0003_mutation_requests',
         '0004_file_previews',
+        '0005_inbox',
       ],
     );
     withMigrated('applied', ({ db }) => {
@@ -76,16 +77,20 @@ describe('migration assets', () => {
 });
 
 describe('initialization', () => {
-  test('a blank database reaches the bundled version with two root areas', () => {
+  test('a blank database reaches the bundled version with three root areas including Inbox', () => {
     withMigrated('init', ({ db }) => {
       const roots = db
-        .prepare('SELECT type, kind, slug, title, revision, body, body_text FROM nodes ORDER BY id')
+        .prepare(
+          'SELECT type, kind, slug, title, system_role, revision, body, body_text FROM nodes ORDER BY id',
+        )
         .all();
       const root = { type: 'area', kind: null, revision: 1, body: EMPTY_BODY, body_text: '' };
       assert.deepEqual(roots, [
-        { ...root, slug: 'work', title: 'Work' },
-        { ...root, slug: 'personal', title: 'Personal' },
+        { ...root, slug: 'work', title: 'Work', system_role: null },
+        { ...root, slug: 'personal', title: 'Personal', system_role: null },
+        { ...root, slug: 'inbox', title: 'Inbox', system_role: 'inbox' },
       ]);
+      db.exec(`INSERT INTO nodes_fts(nodes_fts) VALUES ('integrity-check')`);
     });
   });
 
@@ -103,17 +108,23 @@ describe('initialization', () => {
     });
   });
 
-  test('seed rows share one sampled instant taken during migration', () => {
+  test('seed rows carry sampled instants taken during migration', () => {
     const before = Date.now();
     withMigrated('clock', ({ db }) => {
+      const initial = many<{ created_at: number; updated_at: number }>(
+        db,
+        `SELECT DISTINCT created_at, updated_at FROM nodes WHERE slug IN ('work', 'personal')`,
+      );
+      assert.equal(initial.length, 1, 'initial seed rows must carry the same timestamp');
       const rows = many<{ created_at: number; updated_at: number }>(
         db,
-        'SELECT DISTINCT created_at, updated_at FROM nodes',
+        'SELECT created_at, updated_at FROM nodes',
       );
-      assert.equal(rows.length, 1, 'both seed rows must carry the same timestamp');
-      assert.equal(rows[0]!.created_at, rows[0]!.updated_at);
-      assert.ok(rows[0]!.created_at >= before, 'timestamp must come from migration execution');
-      assert.ok(rows[0]!.created_at <= Date.now());
+      for (const row of rows) {
+        assert.equal(row.created_at, row.updated_at);
+        assert.ok(row.created_at >= before, 'timestamp must come from migration execution');
+        assert.ok(row.created_at <= Date.now());
+      }
     });
   });
 
@@ -204,10 +215,10 @@ describe('initialization', () => {
       try {
         assert.equal(
           count(second.db, `SELECT count(*) AS c FROM nodes WHERE parent_id IS NULL`),
-          2,
+          3,
         );
         assert.equal(count(second.db, `SELECT count(*) AS c FROM nodes WHERE slug = 'kept'`), 1);
-        assert.equal(count(second.db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 5);
+        assert.equal(count(second.db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 6);
       } finally {
         second.close();
       }
@@ -276,7 +287,7 @@ describe('migration history guard', () => {
       migrateToLatest(connection.db, first);
       assert.equal(count(connection.db, 'SELECT count(*) AS c FROM nodes'), 0);
       migrateToLatest(connection.db);
-      assert.equal(count(connection.db, 'SELECT count(*) AS c FROM nodes'), 2);
+      assert.equal(count(connection.db, 'SELECT count(*) AS c FROM nodes'), 3);
     } finally {
       connection.close();
       temp.cleanup();
@@ -316,7 +327,7 @@ describe("another application's database", () => {
       writeFileSync(temp.file, '');
       const connection = openMigrated(temp.file);
       try {
-        assert.equal(count(connection.db, 'SELECT count(*) AS c FROM nodes'), 2);
+        assert.equal(count(connection.db, 'SELECT count(*) AS c FROM nodes'), 3);
       } finally {
         connection.close();
       }
@@ -338,15 +349,15 @@ describe('migration failure', () => {
       const journalPath = join(broken, 'meta', '_journal.json');
       const journal = JSON.parse(readFileSync(journalPath, 'utf8'));
       journal.entries.push({
-        idx: 4,
+        idx: 6,
         version: '6',
         when: Date.now(),
-        tag: '0004_broken',
+        tag: '0006_broken',
         breakpoints: true,
       });
       writeFileSync(journalPath, JSON.stringify(journal));
       writeFileSync(
-        join(broken, '0004_broken.sql'),
+        join(broken, '0006_broken.sql'),
         'ALTER TABLE nodes ADD COLUMN experiment TEXT;\n--> statement-breakpoint\nTHIS IS NOT VALID SQL;',
       );
 
@@ -357,7 +368,7 @@ describe('migration failure', () => {
       );
       assert.ok(!columns.includes('experiment'), 'partial DDL must not survive');
       assert.equal(count(connection.db, `SELECT count(*) AS c FROM nodes WHERE slug = 'live'`), 1);
-      assert.equal(count(connection.db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 5);
+      assert.equal(count(connection.db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 6);
     } finally {
       connection.close();
       temp.cleanup();
@@ -454,8 +465,11 @@ describe('the 0002 upgrade of a populated database', () => {
           'nodes_identity_immutable',
           'nodes_root_slug',
           'nodes_sibling_slug',
+          'nodes_system_node_protected',
+          'nodes_system_role',
+          'nodes_system_role_immutable',
         ]);
-        assert.equal(count(db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 5);
+        assert.equal(count(db, 'SELECT count(*) AS c FROM __drizzle_migrations'), 6);
         assert.equal(
           count(db, 'SELECT count(*) AS c FROM archive_causes WHERE node_id = ?', populated.note),
           1,
@@ -492,7 +506,7 @@ describe('the 0002 upgrade of a populated database', () => {
       const again = throughLayer(temp.file, (db) =>
         count(db, 'SELECT count(*) AS c FROM __drizzle_migrations'),
       );
-      assert.deepEqual(again, Exit.succeed(5));
+      assert.deepEqual(again, Exit.succeed(6));
     } finally {
       temp.cleanup();
     }

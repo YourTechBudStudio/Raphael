@@ -66,7 +66,7 @@ describe('acquisition', () => {
       // schema is not current.
       const list = await call(server, '/api/nodes/list', { body: '{"scopes":[{"path":"/"}]}' });
       assert.equal(list.status, 200);
-      assert.equal((list.json as { items: unknown[] }).items.length, 2);
+      assert.equal((list.json as { items: unknown[] }).items.length, 3);
     });
   });
 

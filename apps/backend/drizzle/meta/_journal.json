@@ -36,6 +36,13 @@
       "when": 1798519200000,
       "tag": "0004_file_previews",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798522800000,
+      "tag": "0005_inbox",
+      "breakpoints": true
     }
   ]
 }

@@ -29,7 +29,7 @@ describe('scoped database layer', () => {
           );
         }).pipe(Effect.provide(layer({ databasePath: temp.file }))),
       );
-      assert.deepEqual(roots, ['work', 'personal']);
+      assert.deepEqual(roots, ['work', 'personal', 'inbox']);
       assert.ok(isReleased(temp.file), 'ownership must be released with the scope');
     } finally {
       temp.cleanup();

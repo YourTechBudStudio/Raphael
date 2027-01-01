@@ -1,0 +1,8 @@
+==== exit ====
+4
+==== stdout ====
+==== stderr ====
+/work cannot move to /inbox: Inbox cannot contain areas. An area can go at the top level or inside an area.
+Nothing was changed.
+hint: Run "raphael list /" to choose another place.
+code: invalid_parent (422)

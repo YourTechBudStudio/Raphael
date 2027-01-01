@@ -206,6 +206,7 @@ describe('every invalid-input reason', () => {
       { field: 'active' },
     ],
     favorite_requires_container: [['favorite', '/work/note'], {}],
+    system_node_protected: [['archive', '/inbox', '--revision', '1'], { field: 'target' }],
     query_malformed: [['search', '/work', '-q', 'a'], { field: 'queries' }],
     query_too_long: [['search', '/work', '-q', 'a'], { field: 'queries', limit: 1000 }],
     query_too_many_terms: [['search', '/work', '-q', 'a'], { field: 'queries', limit: 32 }],
@@ -490,6 +491,28 @@ describe('containment, stated from the rule', () => {
           parentKind: 'file',
           childType: 'resource',
           childKind: 'note',
+        },
+      ],
+    ],
+    inbox_rejects_area: [
+      [
+        'inbox-rejects-area-create',
+        ['create', 'area', '/inbox/sub', '--title', 'Sub'],
+        {
+          field: 'parent',
+          reason: 'inbox_rejects_area',
+          parentType: 'area',
+          childType: 'area',
+        },
+      ],
+      [
+        'inbox-rejects-area-move',
+        ['move', '/work', '/inbox', '--revision', '1'],
+        {
+          field: 'destination',
+          reason: 'inbox_rejects_area',
+          parentType: 'area',
+          childType: 'area',
         },
       ],
     ],

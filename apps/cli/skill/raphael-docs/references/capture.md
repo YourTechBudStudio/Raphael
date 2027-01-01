@@ -3,7 +3,7 @@
 ## Choose the home
 
 - A finishable outcome is a project, an ongoing responsibility is an area, and content is a note in the area or project it serves most directly. The root holds only areas; projects hold notes and files, and a note holds only files.
-- File into what exists. Create an area or project only when the user names a new responsibility or outcome; otherwise, when no home clearly fits, ask with a concrete suggested path. Raphael has no inbox to fall back on.
+- File into what exists. Create an area or project only when the user names a new responsibility or outcome. When no home is specified or none clearly fits, ask when helpful, or default to `/inbox/<slug>` for projects, notes and files (and `/<slug>` at the root for areas); `/inbox` is a built-in area that holds projects, notes and files until organized and cannot hold sub-areas.
 - Check for an existing note first (`raphael search <area> -q <words> --json`, syntax in [Find](find.md)); when one exists, extend it instead ([Change](change.md)).
 
 [Method: placement](method.md#placement) covers harder choices.

@@ -22,7 +22,14 @@ import { requireActive } from './lifecycle.ts';
 import { pathOf } from './paths.ts';
 import { bodyProjection, entityProjection, storedBody } from './projection.ts';
 import { checkRequestId, recordLandedRequest } from './requests.ts';
-import { loadEntity, lookupScope, placeableOf, withSlugHolder, type Selector } from './resolve.ts';
+import {
+  loadEntity,
+  lookupScope,
+  placeableOf,
+  requireNotSystemNode,
+  withSlugHolder,
+  type Selector,
+} from './resolve.ts';
 import { nodes } from './schema.ts';
 import { classifyFailure, raise, unwrapFailure } from './storage-failures.ts';
 import { orm, sampleNow, writeTransaction } from './store.ts';
@@ -39,17 +46,18 @@ const OPERATION = 'nodes.update';
  *
  * An update whose every submitted value equals the stored one writes nothing: the revision and update
  * time stay, and the answer says `changed: false`. The body is compared in its stored canonical form,
- * after conversion, so Markdown that converts to the stored document is no change. The revision is
- * still checked first, and an archived target is still refused, so a no-op is never an answer about a
- * state the caller did not read. A title change never re-derives the slug (ADR 0004).
+ * after conversion, so Markdown that converts to the stored document is no change. System-node
+ * protection and the revision are still checked first, and an archived target is still refused, so a
+ * no-op is never an answer about a protected node or a state the caller did not read. A title change
+ * never re-derives the slug (ADR 0004).
  *
  * A note may also gain files (`attach`) and lose them (`removeAttachments`, which deletes each
  * permanently and marks its bytes for collection). Attachment changes do not advance the note's
  * revision or update time unless the note's own fields also change; the submitted revision is still
- * checked. The refusal order is: request ID, revision, then the `active` and archived checks, then
- * the attachment and body guards (the body's content after the file guard), then removals in order,
- * then attachments in order, then the note's own slug clash, because the note's own field write
- * comes last and happens once.
+ * checked. The refusal order is: request ID, system-node protection, revision, then the `active` and
+ * archived checks, then the attachment and body guards (the body's content after the file guard),
+ * then removals in order, then attachments in order, then the note's own slug clash, because the
+ * note's own field write comes last and happens once.
  */
 export const updateNode = (input: unknown): Effect.Effect<UpdateResponse, NodeError, Db> =>
   Effect.clockWith((clock) =>
@@ -180,6 +188,7 @@ const commit = (
   const now = sampleNow(clock, OPERATION);
 
   const row = loadEntity(handle, prepared.target, 'target', OPERATION);
+  requireNotSystemNode(row);
   if (row.revision !== prepared.revision) {
     return raise(new RevisionConflict({ current: row.revision }));
   }
@@ -235,7 +244,13 @@ const commit = (
     removed = true;
   }
 
-  const parent = { ...node, id: row.id, parentId: row.parentId, slug: row.slug } as StoredNode;
+  const parent = {
+    ...node,
+    id: row.id,
+    parentId: row.parentId,
+    slug: row.slug,
+    systemRole: row.systemRole,
+  } as StoredNode;
   const attached = (attach ?? []).map((uploadId, index) =>
     createFileNode(handle, { parent, uploadId, now, field: 'attach', index }, OPERATION),
   );
