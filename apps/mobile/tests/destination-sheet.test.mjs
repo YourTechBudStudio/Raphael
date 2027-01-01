@@ -20,11 +20,8 @@ import { installNativeStubs } from './support/native-stub-loader.mjs';
 import { nodeDriver } from './support/node-sqlite.mjs';
 
 const hooks = installNativeStubs();
-after(() => hooks.deregister());
-
 const dom = installDom();
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-after(() => dom.teardown());
 
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
@@ -39,9 +36,14 @@ const { discardAllUnsent, resumeUnsent, startUnsent, stopUnsent } =
 
 await startUnsent(nodeDriver());
 
-after(() => {
+after(async () => {
   stopUnsent();
   queryClient.clear();
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+  dom.teardown();
+  hooks.deregister();
 });
 
 const KEY = `test-${'k'.repeat(40)}`;
@@ -505,6 +507,65 @@ describe('dismissing the sheet', () => {
       assert.equal(sheet.selected[0].type, 'area');
       assert.equal(sheet.selected[0].id, 1);
       assert.equal(sheet.sent.length, 0, 'nothing is created by choosing somewhere that exists');
+    } finally {
+      sheet.unmount();
+    }
+  });
+});
+
+describe('creating a new area when Inbox is selected', () => {
+  const inboxHierarchy = () => {
+    const unfiled = { ...node(100, 'project', 'Unfiled'), parentId: 99 };
+    const inbox = { ...node(99, 'area', 'Inbox', [unfiled]), systemRole: 'inbox' };
+    const work = node(1, 'area', 'Work');
+
+    return {
+      roots: [inbox, work],
+      byId: new Map([
+        [99, inbox],
+        [100, unfiled],
+        [1, work],
+      ]),
+    };
+  };
+
+  it('targets Top level when Inbox itself is selected', async () => {
+    const sheet = open({
+      tree: inboxHierarchy(),
+      selected: { type: 'area', id: 99 },
+      answers: [{ status: 201, body: { entity: entity({ id: 12, parentId: null }) } }],
+    });
+
+    try {
+      sheet.press('New area');
+      assert.ok(sheet.text().includes('at the top level'));
+      sheet.type('Area title', 'Health');
+      sheet.press('Create');
+      await sheet.settle();
+
+      assert.equal(sheet.sent.length, 1);
+      assert.deepEqual(sheet.sent[0].parent, { path: '/' });
+    } finally {
+      sheet.unmount();
+    }
+  });
+
+  it('targets Top level when a project inside Inbox is selected', async () => {
+    const sheet = open({
+      tree: inboxHierarchy(),
+      selected: { type: 'project', id: 100 },
+      answers: [{ status: 201, body: { entity: entity({ id: 13, parentId: null }) } }],
+    });
+
+    try {
+      sheet.press('New area');
+      assert.ok(sheet.text().includes('at the top level'));
+      sheet.type('Area title', 'Finance');
+      sheet.press('Create');
+      await sheet.settle();
+
+      assert.equal(sheet.sent.length, 1);
+      assert.deepEqual(sheet.sent[0].parent, { path: '/' });
     } finally {
       sheet.unmount();
     }

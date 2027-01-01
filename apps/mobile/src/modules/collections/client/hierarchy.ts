@@ -286,6 +286,7 @@ const assemble = (items: readonly NodeSummary[]): Hierarchy => {
     const node: HierarchyNode = {
       id: summary.id,
       type: summary.type,
+      ...(summary.systemRole === undefined ? {} : { systemRole: summary.systemRole }),
       parentId: summary.parentId,
       slug: summary.slug,
       revision: summary.revision,
@@ -299,7 +300,14 @@ const assemble = (items: readonly NodeSummary[]): Hierarchy => {
     return node;
   };
 
-  return { roots: roots.slice().sort(compareNodeOrder).map(build), byId };
+  const compareRootOrder = (left: ContainerSummary, right: ContainerSummary): number => {
+    if (left.systemRole === 'inbox' && right.systemRole !== 'inbox') return -1;
+    if (left.systemRole !== 'inbox' && right.systemRole === 'inbox') return 1;
+
+    return compareNodeOrder(left, right);
+  };
+
+  return { roots: roots.slice().sort(compareRootOrder).map(build), byId };
 };
 
 /** The whole hierarchy, or a throw. Never anything in between. */
@@ -314,6 +322,7 @@ export interface ContainerChildren {
 const toLeaf = (summary: ContainerSummary): HierarchyNode => ({
   id: summary.id,
   type: summary.type,
+  ...(summary.systemRole === undefined ? {} : { systemRole: summary.systemRole }),
   parentId: summary.parentId,
   slug: summary.slug,
   revision: summary.revision,
@@ -376,6 +385,10 @@ export const fetchChildren = async (
 };
 
 /* ------------------------------------------------------------------ reading an assembled tree */
+
+/** The server-owned Inbox area, identified by role rather than id or mutable title. */
+export const inboxOf = (hierarchy: Hierarchy | undefined): HierarchyNode | undefined =>
+  hierarchy?.roots.find((node) => node.systemRole === 'inbox');
 
 /** Ancestors from the top-level area down to and including `id`, or empty when it is not here. */
 export const pathTo = (hierarchy: Hierarchy, id: number): readonly HierarchyNode[] => {
@@ -475,6 +488,7 @@ export const subtreeIds = (hierarchy: Hierarchy, id: number): ReadonlySet<number
 export interface AreaOption {
   readonly id: number;
   readonly title: string;
+  readonly systemRole?: SystemRole | undefined;
   /** Ancestor titles, top down, joined. Empty for a top-level area. */
   readonly context: string;
   /** Title and context together, lowercased, so filtering matches what is on screen. */
@@ -491,6 +505,7 @@ export const areaOptions = (hierarchy: Hierarchy): readonly AreaOption[] =>
     return {
       id: area.id,
       title: area.title,
+      ...(area.systemRole === undefined ? {} : { systemRole: area.systemRole }),
       context,
       haystack: `${area.title} ${context}`.toLowerCase(),
     };

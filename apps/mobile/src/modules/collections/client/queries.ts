@@ -1,5 +1,5 @@
 import { get as getNode, getPath, list } from '@raphael/client/nodes';
-import type { GetResponse } from '@raphael/contracts/nodes';
+import type { GetResponse, SystemRole } from '@raphael/contracts/nodes';
 import { useQuery, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 
 import type { ContainerRef, ContainerType } from '../../../infrastructure/api/contracts';
@@ -310,6 +310,7 @@ export const ancestorsOf = (
 /** A container as a parent pill draws it: its kind for the tiny mark, its id, and its title. */
 export interface ContainerPill {
   readonly type: ContainerType;
+  readonly systemRole?: SystemRole | undefined;
   readonly id: number;
   readonly title: string;
 }
@@ -331,6 +332,13 @@ export const containerLookup = (
   return (id: number) => {
     const node = hierarchy.byId.get(id);
 
-    return node === undefined ? undefined : { type: node.type, id: node.id, title: node.title };
+    return node === undefined
+      ? undefined
+      : {
+          type: node.type,
+          ...(node.systemRole === undefined ? {} : { systemRole: node.systemRole }),
+          id: node.id,
+          title: node.title,
+        };
   };
 };

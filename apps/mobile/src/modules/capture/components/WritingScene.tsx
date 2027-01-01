@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 
 import { areaInk, projectInk } from '../../../ui';
-import { SceneHeader, violet, type Tones } from '../../../ui/illustration';
+import { rose, SceneHeader, violet, type Tones } from '../../../ui/illustration';
 import { Campsite, Windmill } from '../../collections';
 import { NoteArt } from '../../resources';
 import type { ComposerPlace } from './ComposerShell';
@@ -19,6 +19,7 @@ const inkOf = (subject: Exclude<WritingSubject, { kind: 'note' }>): Tones => {
   const owner = subject.kind === 'new' ? subject.place : subject;
 
   if (owner === undefined) return violet;
+  if (owner.kind === 'inbox') return rose;
 
   return owner.kind === 'area' ? areaInk(owner.id) : projectInk(owner.id);
 };

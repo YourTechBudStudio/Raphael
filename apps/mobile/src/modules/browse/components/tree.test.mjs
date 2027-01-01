@@ -57,3 +57,16 @@ test('a matching branch keeps its whole subtree, so you can still walk below it'
 test('no match is no match, not a partially loaded tree', () => {
   assert.deepEqual(filterTree(tree, 'nothing here'), []);
 });
+
+test('Inbox never expands in a tree, so filtering does not match projects inside it', () => {
+  const withInbox = [
+    { ...node(99, 'Inbox', [node(100, 'Hidden Project')]), type: 'area', systemRole: 'inbox' },
+    ...tree,
+  ];
+
+  assert.deepEqual(filterTree(withInbox, 'hidden'), []);
+  assert.deepEqual(
+    filterTree(withInbox, 'inbox').map((branch) => branch.id),
+    [99],
+  );
+});

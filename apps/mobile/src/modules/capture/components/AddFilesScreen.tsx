@@ -22,7 +22,7 @@ import {
 } from '../../../ui';
 import { FileFace, fileTypeOf, NameTakenSheet, type FileSource } from '../../files';
 import { useAddFiles, type ChosenFile } from '../client/add-files.ts';
-import { useDestinationName } from '../client/destinations.ts';
+import { useDestinationName, useInboxRef, usePlaceMark } from '../client/destinations.ts';
 import { DestinationSheet } from './DestinationSheet';
 import {
   ADD_FILES_INTRO,
@@ -67,7 +67,11 @@ export function AddFilesScreen({ visible, startIn, onClose }: AddFilesScreenProp
   const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
   const nameOf = useDestinationName();
-  const [place, setPlace] = useState<ContainerRef | null>(startIn);
+  const markOf = usePlaceMark();
+  const inbox = useInboxRef();
+  const [picked, setPicked] = useState<ContainerRef | null>(null);
+  const place = picked ?? startIn ?? inbox;
+  const placeMark = markOf(place);
   const [choosing, setChoosing] = useState(false);
   const [opening, setOpening] = useState(0);
   const name = nameOf(place);
@@ -117,7 +121,7 @@ export function AddFilesScreen({ visible, startIn, onClose }: AddFilesScreenProp
               height={insets.top + COMPOSER_HEADER_HEIGHT + PLACE_ROOM + radii.sheet}
               subject={{
                 kind: 'new',
-                place: place === null ? undefined : { kind: place.type, id: place.id },
+                place: placeMark,
               }}
             />
           </View>
@@ -189,7 +193,7 @@ export function AddFilesScreen({ visible, startIn, onClose }: AddFilesScreenProp
             }
             icon={place === null ? MapPin : undefined}
             label={name.chip ?? CHOOSE_PLACE}
-            mark={place === null ? undefined : { kind: place.type, id: place.id }}
+            mark={placeMark}
             onPress={() => {
               if (busy) return;
               setOpening((value) => value + 1);
@@ -238,7 +242,7 @@ export function AddFilesScreen({ visible, startIn, onClose }: AddFilesScreenProp
           setChoosing(false);
         }}
         onSelect={(chosen) => {
-          setPlace(chosen);
+          setPicked(chosen);
           setChoosing(false);
         }}
         selected={place}

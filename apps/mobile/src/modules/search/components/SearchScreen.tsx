@@ -26,7 +26,7 @@ import {
   INCLUDE_ARCHIVED_HINT,
   INCLUDE_ARCHIVED_LABEL,
 } from '../../lifecycle';
-import { goBack, leaveSearchFor, leaveSearchForNote } from '../../navigation';
+import { goBack, leaveSearchFor, leaveSearchForInbox, leaveSearchForNote } from '../../navigation';
 import type { SearchDescriptor, SearchResultItem, SearchTypeFilter } from '../client/requests.ts';
 import { useSearchResults } from '../client/results.ts';
 import { describeTagsRejection } from './filter-copy';
@@ -68,10 +68,15 @@ export interface SearchScreenProps {
 }
 
 /** Leaves search for the row's own screen: a container where it lives, a note in the editor. */
-const openNonFileResult = (item: SearchResultItem): void => {
+const openNonFileResult = (item: SearchResultItem, isInbox: boolean): void => {
   if (item.type === 'file') return;
   if (item.type === 'note') {
     leaveSearchForNote(item.id);
+
+    return;
+  }
+  if (isInbox) {
+    leaveSearchForInbox();
 
     return;
   }
@@ -222,13 +227,14 @@ export function SearchScreen({ scope = null }: SearchScreenProps) {
 
   const tree = useHierarchy();
   const containerOf = containerLookup(tree);
-  const scopeTitle = effectiveScope === null ? undefined : containerOf(effectiveScope.id)?.title;
+  const scopeContainer = effectiveScope === null ? undefined : containerOf(effectiveScope.id);
+  const scopeTitle = scopeContainer?.title;
   const parentOf = (parentId: number | null): ListRowParent | undefined => {
     const parent = parentId === null ? undefined : containerOf(parentId);
 
     return parent === undefined
       ? undefined
-      : { kind: parent.type, id: parent.id, title: parent.title };
+      : { kind: parent.systemRole ?? parent.type, id: parent.id, title: parent.title };
   };
 
   const placeholder =
@@ -311,7 +317,10 @@ export function SearchScreen({ scope = null }: SearchScreenProps) {
               accessibilityHint="Searches everything instead"
               accessibilityLabel={`Only in ${scopeName}`}
               label={`In ${scopeName}`}
-              mark={{ kind: effectiveScope.type, id: effectiveScope.id }}
+              mark={{
+                kind: scopeContainer?.systemRole ?? effectiveScope.type,
+                id: effectiveScope.id,
+              }}
               onPress={() => {
                 setScopeCleared(true);
               }}
@@ -421,15 +430,18 @@ export function SearchScreen({ scope = null }: SearchScreenProps) {
                   );
                 }
 
+                const isInbox =
+                  item.type === 'area' && containerOf(item.id)?.systemRole === 'inbox';
+
                 return (
                   <ListRow
-                    accessibilityHint={OPEN_HINTS[item.type]}
+                    accessibilityHint={isInbox ? 'Opens Inbox' : OPEN_HINTS[item.type]}
                     detail={item.type === 'note' ? attachmentHint(item.attachmentCount) : undefined}
                     key={item.id}
                     kindLabel={KIND_LABELS[item.type]}
-                    mark={{ kind: item.type, id: item.id }}
+                    mark={{ kind: isInbox ? 'inbox' : item.type, id: item.id }}
                     onPress={() => {
-                      openNonFileResult(item);
+                      openNonFileResult(item, isInbox);
                     }}
                     parent={parentOf(item.parentId)}
                     status={item.archived ? { icon: Archive, label: ARCHIVED_LABEL } : undefined}

@@ -24,6 +24,9 @@ export function filterTree(
       continue;
     }
 
+    // Inbox never expands in a tree, so its projects are never matched or revealed by filtering.
+    if (node.systemRole === 'inbox') continue;
+
     const children = filterTree(node.children, query);
 
     if (children.length > 0) result.push({ ...node, children });

@@ -57,6 +57,16 @@ export function openBrowse(current: ContainerRef | null = null): void {
   });
 }
 
+/** Opens Inbox: everything captured without a home yet. */
+export function openInbox(): void {
+  router.push('/inbox');
+}
+
+/** Replaces the current screen with Inbox (used when a generic area route targets Inbox). */
+export function replaceWithInbox(): void {
+  router.replace('/inbox');
+}
+
 /** Opens settings, where the server connection lives. */
 export function openSettings(): void {
   router.push('/settings');
@@ -121,6 +131,13 @@ export function leaveSearchFor(ref: ContainerRef): void {
   if (router.canDismiss()) router.dismissTo('/');
 
   openContainer(ref);
+}
+
+/** Closes the search modal and lands on Inbox, so the stack ends Home -> Inbox. */
+export function leaveSearchForInbox(): void {
+  if (router.canDismiss()) router.dismissTo('/');
+
+  openInbox();
 }
 
 /**

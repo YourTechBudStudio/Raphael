@@ -67,6 +67,7 @@ const open = ({
   draftId = null,
   containerType = 'area',
   parentAreaId = null,
+  defaultToInbox,
 } = {}) => {
   const sent = [];
   const transport = createTransport({
@@ -129,6 +130,7 @@ const open = ({
           draftId,
           containerType,
           parentAreaId,
+          ...(defaultToInbox === undefined ? {} : { defaultToInbox }),
           onClose: () => closed.push(true),
           onCreated: (container) => created.push(container),
         }),
@@ -298,6 +300,90 @@ describe('the area and project sheet', () => {
       assert.ok(sheet.text().includes('Not saved: The parent is inside something archived.'));
       assert.deepEqual(sheet.created, []);
       assert.equal(rows()[0].status, 'refused');
+    } finally {
+      sheet.unmount();
+    }
+  });
+
+  it('defaults an unplaced project to Inbox and saves it there', async () => {
+    queryClient.clear();
+    const inbox = entity({ id: 99, title: 'Inbox', slug: 'inbox', systemRole: 'inbox' });
+    const work = entity({ id: 4, title: 'Work', slug: 'work' });
+    const sheet = open({
+      containerType: 'project',
+      areas: [work, inbox],
+      answers: [
+        { status: 201, body: { entity: entity({ id: 5, type: 'project', parentId: 99 }) } },
+      ],
+    });
+
+    try {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      });
+      await sheet.settle();
+      assert.ok(sheet.text().includes('Inbox'));
+      await sheet.type('Project title', 'Quick project');
+      await sheet.press('Save');
+
+      assert.equal(sheet.sent.length, 1);
+      assert.deepEqual(sheet.sent[0].parent, { id: 99 });
+      assert.deepEqual(sheet.created, [{ type: 'project', id: 5 }]);
+    } finally {
+      sheet.unmount();
+    }
+  });
+
+  it('keeps an unplaced area at Top level and excludes Inbox from its place list', async () => {
+    queryClient.clear();
+    const inbox = entity({ id: 99, title: 'Inbox', slug: 'inbox', systemRole: 'inbox' });
+    const work = entity({ id: 4, title: 'Work', slug: 'work' });
+    const sheet = open({
+      containerType: 'area',
+      areas: [work, inbox],
+      answers: [
+        { status: 201, body: { entity: entity({ id: 10, type: 'area', parentId: null }) } },
+      ],
+    });
+
+    try {
+      await sheet.settle();
+      assert.ok(sheet.text().includes('Top level'));
+
+      await sheet.press('Goes at the top level');
+      assert.ok(sheet.text().includes('Work'));
+      assert.ok(!sheet.text().includes('Inbox'), 'Inbox is never offered as a parent for an area');
+
+      await sheet.press('Top level. Beside your other areas.');
+      await sheet.type('Area title', 'Health');
+      await sheet.press('Save');
+      assert.deepEqual(sheet.sent[0].parent, { path: '/' });
+    } finally {
+      sheet.unmount();
+    }
+  });
+
+  it('asks instead of choosing Inbox when defaultToInbox is false', async () => {
+    queryClient.clear();
+    const inbox = entity({ id: 99, title: 'Inbox', slug: 'inbox', systemRole: 'inbox' });
+    const sheet = open({
+      containerType: 'project',
+      parentAreaId: null,
+      defaultToInbox: false,
+      areas: [inbox],
+    });
+
+    try {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      });
+      await sheet.settle();
+      assert.ok(sheet.text().includes('Where does it go?'));
+      assert.ok(!sheet.text().includes('Inbox'));
     } finally {
       sheet.unmount();
     }

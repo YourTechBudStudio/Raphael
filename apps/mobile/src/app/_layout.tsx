@@ -81,6 +81,7 @@ export default function RootLayout() {
                   >
                     <Stack.Screen name="index" />
                     <Stack.Screen name="browse" />
+                    <Stack.Screen name="inbox" />
                     <Stack.Screen name="capture/[draftId]" />
                     <Stack.Screen name="edit/[id]" />
                     <Stack.Screen name="unfinished" />
@@ -112,9 +113,7 @@ function Offline({ children }: { children: ReactNode }) {
   const exempt =
     pathname.startsWith('/capture/') ||
     pathname.startsWith('/edit/') ||
-    pathname === '/change-server' ||
-    // Temporary: the mock reads nothing from the server. Removed with it.
-    pathname === '/inbox-mock';
+    pathname === '/change-server';
 
   return <OfflineGate exempt={exempt}>{children}</OfflineGate>;
 }

@@ -11,10 +11,11 @@
  * says so rather than reverting to the question, which would invite someone to pick again.
  */
 
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 
 import type { ContainerRef } from '../../../infrastructure/api/contracts';
-import { ancestorsOf, useHierarchy } from '../../collections';
+import { ancestorsOf, inboxOf, useHierarchy } from '../../collections/hierarchy';
+import type { ComposerPlace } from '../components/ComposerShell';
 import type { DestinationName } from '../copy.ts';
 
 // Chosen, and not nameable here and now. `spoken` is null because there is no path to speak; the
@@ -23,6 +24,31 @@ import type { DestinationName } from '../copy.ts';
 const NOT_NAMEABLE: DestinationName = { chip: 'Chosen place', spoken: null, leaf: null };
 
 const NOTHING_CHOSEN: DestinationName = { chip: null, spoken: null, leaf: null };
+
+/** The server-owned Inbox as a `ContainerRef`, or null until the hierarchy has loaded. */
+export const useInboxRef = (): ContainerRef | null => {
+  const inbox = inboxOf(useHierarchy().hierarchy);
+
+  return useMemo(() => (inbox === undefined ? null : { type: 'area', id: inbox.id }), [inbox]);
+};
+
+/** The mark kind for a destination, resolving Inbox by `systemRole` rather than id. */
+export const usePlaceMark = (): ((
+  destination: ContainerRef | null,
+) => ComposerPlace | undefined) => {
+  const hierarchy = useHierarchy().hierarchy;
+
+  return useCallback(
+    (destination) => {
+      if (destination === null) return undefined;
+
+      const node = hierarchy?.byId.get(destination.id);
+
+      return { kind: node?.systemRole ?? destination.type, id: destination.id };
+    },
+    [hierarchy],
+  );
+};
 
 export const useDestinationName = (): ((destination: ContainerRef | null) => DestinationName) => {
   const tree = useHierarchy();

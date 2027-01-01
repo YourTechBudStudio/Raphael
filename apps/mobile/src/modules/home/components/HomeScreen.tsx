@@ -12,7 +12,15 @@ import {
   usePull,
 } from '../../collections';
 import { RejectionNotice } from '../../connection';
-import { openBrowse, openSearch, openSettings, openUnfinished, HomeTopBar } from '../../navigation';
+import { InboxChip, useInboxCount } from '../../inbox';
+import {
+  openBrowse,
+  openInbox,
+  openSearch,
+  openSettings,
+  openUnfinished,
+  HomeTopBar,
+} from '../../navigation';
 import {
   HOME_COPY,
   ResourceSection,
@@ -34,6 +42,7 @@ import { ActiveSkeleton } from './Skeletons';
  */
 export function HomeScreen() {
   const tree = useHierarchy();
+  const inbox = useInboxCount();
   const feed = useHomeResources();
   const media = useSessionMedia();
   const hierarchy = tree.hierarchy;
@@ -52,8 +61,9 @@ export function HomeScreen() {
   // Pull down reloads everything Home shows: the hierarchy the project shelf is named and selected
   // from, and the notes and files from their first page, not by re-reading every page that happens to
   // be held. It is not a way to confirm a save; Retry is.
-  const pull = usePull(feed.isFetching || tree.isFetching, () => {
+  const pull = usePull(feed.isFetching || tree.isFetching || inbox.isFetching, () => {
     tree.refetch();
+    inbox.refresh();
     feed.refresh();
     void media.refetch();
   });
@@ -84,17 +94,22 @@ export function HomeScreen() {
         <View className={isCompletelyEmpty ? 'flex-1' : 'gap-7'}>
           <RejectionNotice />
           <HierarchyStale tree={tree} />
-          {unfinished === 0 ? null : (
-            <View className="flex-row">
-              <Chip
-                accessibilityHint="Opens everything not yet on your server"
-                icon={CloudOff}
-                label={`${String(unfinished)} unfinished`}
-                onPress={openUnfinished}
-                testID="home-unfinished-chip"
-                trailingIcon={ChevronRight}
-                variant="warm"
-              />
+          {unfinished === 0 && inbox.count === 0 ? null : (
+            <View className="flex-row flex-wrap gap-2">
+              {unfinished === 0 ? null : (
+                <Chip
+                  accessibilityHint="Opens everything not yet on your server"
+                  icon={CloudOff}
+                  label={`${String(unfinished)} unfinished`}
+                  onPress={openUnfinished}
+                  testID="home-unfinished-chip"
+                  trailingIcon={ChevronRight}
+                  variant="warm"
+                />
+              )}
+              {inbox.count === 0 ? null : (
+                <InboxChip count={inbox.count} hasMore={inbox.hasMore} onPress={openInbox} />
+              )}
             </View>
           )}
           {isCompletelyEmpty ? (

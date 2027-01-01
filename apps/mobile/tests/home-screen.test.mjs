@@ -30,6 +30,7 @@ const { queryClient } = await import('../src/infrastructure/query/query-client.t
 const { scopeKey } = await import('../src/infrastructure/query/keys.ts');
 const { feedDescriptor, resourceListKey } =
   await import('../src/modules/resources/client/requests.ts');
+const { inboxListKey } = await import('../src/modules/inbox/client/queries.ts');
 
 queryClient.setDefaultOptions({ queries: { retry: false, gcTime: 0 } });
 
@@ -64,6 +65,7 @@ const render = () => {
     host,
     text: () => host.textContent ?? '',
     chip: () => host.querySelector('[data-testid="home-unfinished-chip"]'),
+    inboxChip: () => host.querySelector('[data-testid="home-inbox-chip"]'),
     unmount: () => {
       act(() => {
         root.unmount();
@@ -214,6 +216,89 @@ describe('when Home is completely empty', () => {
       assert.ok(!screen.text().includes('Active projects'));
       assert.ok(!screen.text().includes('Notes'));
       assert.equal(screen.chip()?.textContent, '1 unfinished');
+    } finally {
+      screen.unmount();
+    }
+  });
+});
+
+describe('Home’s Inbox chip', () => {
+  const inboxNode = {
+    id: 99,
+    type: 'area',
+    systemRole: 'inbox',
+    parentId: null,
+    slug: 'inbox',
+    revision: 1,
+    title: 'Inbox',
+    description: '',
+    active: false,
+    children: [],
+  };
+
+  const seedInbox = (items, hasMore = false) => {
+    queryClient.setQueryData(scopeKey(1, 'hierarchy'), {
+      roots: [inboxNode],
+      byId: new Map([[inboxNode.id, inboxNode]]),
+    });
+    queryClient.setQueryData(inboxListKey(1, inboxNode.id), {
+      pages: [{ items, skip: 0, limit: 50, hasMore }],
+      pageParams: [0],
+    });
+  };
+
+  it('is hidden when Inbox is empty', () => {
+    seedInbox([]);
+    const screen = render();
+
+    try {
+      assert.equal(screen.inboxChip(), null);
+    } finally {
+      screen.unmount();
+    }
+  });
+
+  it('shows the exact count and opens Inbox when pressed', () => {
+    seedInbox([
+      { id: 10, kind: 'note', title: 'A', slug: 'a', revision: 1, parentId: 99, file: null },
+      { id: 11, kind: 'project', title: 'B', slug: 'b', revision: 1, parentId: 99, file: null },
+    ]);
+    const screen = render();
+
+    try {
+      const chip = screen.inboxChip();
+      assert.ok(chip !== null);
+      assert.equal(chip.textContent, '2 in Inbox');
+
+      act(() => {
+        chip.click();
+      });
+      assert.deepEqual(navigations, [{ method: 'push', target: '/inbox' }]);
+    } finally {
+      screen.unmount();
+    }
+  });
+
+  it('appends + when more pages exist', () => {
+    seedInbox(
+      Array.from({ length: 50 }, (_, index) => ({
+        id: index + 1,
+        kind: 'note',
+        title: `Note ${String(index + 1)}`,
+        slug: `note-${String(index + 1)}`,
+        revision: 1,
+        parentId: 99,
+        file: null,
+      })),
+      true,
+    );
+    const screen = render();
+
+    try {
+      const chip = screen.inboxChip();
+      assert.ok(chip !== null);
+      assert.equal(chip.textContent, '50+ in Inbox');
+      assert.equal(chip.getAttribute('aria-label'), 'More than 50 in Inbox');
     } finally {
       screen.unmount();
     }

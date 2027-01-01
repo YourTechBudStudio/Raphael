@@ -26,6 +26,7 @@ export {
   ancestorsOf,
   childrenOf,
   containerLookup,
+  inboxOf,
   pathSegments,
   TOP_LEVEL,
   useContainerPath,

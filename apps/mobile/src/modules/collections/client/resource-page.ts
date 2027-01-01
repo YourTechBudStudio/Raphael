@@ -16,7 +16,7 @@ import {
   stagedFileKey,
   useFileOpener,
 } from '../../files';
-import { useArchiveMany } from '../../lifecycle';
+import { archivedSentence, useArchiveMany } from '../../lifecycle';
 import { openEditor, useSheetsStore, type MovingItem } from '../../navigation';
 import {
   isSelectable,
@@ -40,7 +40,6 @@ import {
   useUploadProgress,
 } from '../../unsent';
 import { pendingCells, storedCells } from '../page-cells.ts';
-import { archivedSentence } from '../page-copy.ts';
 
 const CLOCK = { clock: settledClock };
 

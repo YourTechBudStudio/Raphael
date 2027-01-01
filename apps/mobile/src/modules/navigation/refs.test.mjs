@@ -47,6 +47,7 @@ test('a pathname says which screen is in front, and which container', () => {
 
   assert.deepEqual(placeOf('/'), at('home'));
   assert.deepEqual(placeOf('/browse'), at('browse'));
+  assert.deepEqual(placeOf('/inbox'), at('inbox'));
   assert.deepEqual(placeOf('/unfinished'), at('unfinished'));
   assert.deepEqual(placeOf('/area/7'), at('container', { type: 'area', id: 7 }));
   assert.deepEqual(placeOf('/project/12'), at('container', { type: 'project', id: 12 }));

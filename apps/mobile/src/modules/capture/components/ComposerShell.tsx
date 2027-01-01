@@ -41,7 +41,7 @@ const PLACE_ROOM = 64;
 const PLACE_ROOM_WRITING = 8;
 /** The container a location ends in, for the mark drawn beside its name. */
 export interface ComposerPlace {
-  readonly kind: 'area' | 'project';
+  readonly kind: 'area' | 'project' | 'inbox';
   readonly id: number;
 }
 

@@ -19,12 +19,13 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
+const { QueryClientProvider } = await import('@tanstack/react-query');
 const { useNewNote } = await import('../src/modules/capture/client/new-note.ts');
 const { useRowWriting } = await import('../src/modules/capture/client/writing.ts');
 const { discardAllUnsent, resumeUnsent, startUnsent, useUnsentState, writeEdit } =
   await import('../src/modules/unsent/client/unsent.ts');
 const { queryClient } = await import('../src/infrastructure/query/query-client.ts');
-const { nodeKey } = await import('../src/infrastructure/query/keys.ts');
+const { nodeKey, scopeKey } = await import('../src/infrastructure/query/keys.ts');
 const { useConnectionStore } = await import('../src/modules/connection/state/connection.ts');
 const { setAppState } = await import('./support/stubs/react-native.mjs');
 const { navigations, resetNavigations } = await import('expo-router');
@@ -45,7 +46,7 @@ const mount = (element) => {
   const root = createRoot(host);
 
   act(() => {
-    root.render(element);
+    root.render(createElement(QueryClientProvider, { client: queryClient }, element));
   });
 
   return {
@@ -67,6 +68,8 @@ const settle = () =>
 
 beforeEach(async () => {
   resetNavigations();
+  queryClient.clear();
+  useConnectionStore.setState({ phase: { kind: 'disconnected' } });
   await discardAllUnsent();
   // The wipe seals writes for a server switch; a test's reset is not one.
   resumeUnsent();
@@ -127,6 +130,66 @@ describe('pressing New note', () => {
       assert.equal(places.length, 2);
       assert.ok(places.some((place) => place?.type === 'project' && place.id === 7));
       assert.ok(places.includes(null));
+    } finally {
+      probe.unmount();
+    }
+  });
+
+  it('defaults to Inbox when started without a container and hierarchy is loaded', async () => {
+    const inbox = {
+      id: 99,
+      type: 'area',
+      systemRole: 'inbox',
+      parentId: null,
+      slug: 'inbox',
+      revision: 1,
+      title: 'Inbox',
+      description: '',
+      active: false,
+      children: [],
+    };
+    useConnectionStore.setState({
+      phase: {
+        kind: 'active',
+        rejection: null,
+        session: {
+          activation: 5,
+          transport: () => Promise.reject(new Error('no server in this test')),
+          connection: {
+            connectionId: 'c1',
+            base: 'https://raphael.example',
+            origin: 'https://raphael.example',
+            protocolVersion: '2026-09-24',
+          },
+        },
+      },
+    });
+    queryClient.setQueryData(scopeKey(5, 'hierarchy'), {
+      roots: [inbox],
+      byId: new Map([[inbox.id, inbox]]),
+    });
+
+    const handle = {};
+
+    function Probe() {
+      Object.assign(handle, useNewNote());
+
+      return null;
+    }
+
+    const probe = mount(createElement(Probe));
+
+    try {
+      handle.start();
+      await settle();
+      handle.start({ type: 'project', id: 7 });
+      await settle();
+
+      const places = useUnsentState.getState().rows.map((row) => row.destination);
+
+      assert.equal(places.length, 2);
+      assert.ok(places.some((place) => place?.type === 'area' && place.id === 99));
+      assert.ok(places.some((place) => place?.type === 'project' && place.id === 7));
     } finally {
       probe.unmount();
     }

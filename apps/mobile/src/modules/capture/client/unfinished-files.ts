@@ -10,7 +10,7 @@ import { OPEN_IN_LABEL, stagedFileKey, useFileOpener } from '../../files';
 import { useSheetsStore } from '../../navigation';
 import { removePendingFile, retryFile, useUnfinishedFiles, type PendingFile } from '../../unsent';
 import { IN_A_NOTE, NOT_KEPT_STATUS, removedFile } from '../copy.ts';
-import { useDestinationName } from './destinations.ts';
+import { useDestinationName, usePlaceMark } from './destinations.ts';
 import { useNodeFacts } from './node.ts';
 
 const parentOf = (file: PendingFile) => ('parent' in file.owner ? file.owner.parent : null);
@@ -33,6 +33,7 @@ export interface FilesToFix {
 export const useFilesToFix = (): FilesToFix => {
   const files = useUnfinishedFiles();
   const nameOf = useDestinationName();
+  const markOf = usePlaceMark();
   const opener = useFileOpener();
   const opening = useSheetsStore((state) => state.open);
   const openLateClash = useSheetsStore((state) => state.openLateClash);
@@ -53,9 +54,13 @@ export const useFilesToFix = (): FilesToFix => {
     if (at.type === 'note') {
       return { kind: 'note', id: at.id, title: facts.get(at.id)?.title ?? IN_A_NOTE };
     }
-    const { leaf } = nameOf({ type: at.type, id: at.id });
+    const ref = { type: at.type, id: at.id } as const;
+    const { leaf } = nameOf(ref);
+    const mark = markOf(ref);
 
-    return leaf === null ? undefined : { kind: at.type, id: at.id, title: leaf };
+    return leaf === null || mark === undefined
+      ? undefined
+      : { kind: mark.kind, id: at.id, title: leaf };
   };
 
   const error =

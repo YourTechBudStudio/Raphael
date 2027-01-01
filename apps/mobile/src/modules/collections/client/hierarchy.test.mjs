@@ -19,6 +19,7 @@ import {
   fetchChildren,
   fetchHierarchy,
   HierarchyRefusedError,
+  inboxOf,
   MAX_CONTAINERS,
   PAGE_LIMIT,
   pathTo,
@@ -337,6 +338,27 @@ describe('the assembled tree', () => {
     );
     // The filter matches what is on screen, both halves of it.
     assert.equal(options.filter((option) => option.haystack.includes('work')).length, 2);
+  });
+
+  it('pins Inbox first in roots and areaOptions and finds it by systemRole', async () => {
+    const withInbox = [
+      node(1, 'area', null, 'Alpha', 'alpha'),
+      { ...node(99, 'area', null, 'Inbox', 'inbox'), systemRole: 'inbox' },
+      node(2, 'area', null, 'Work', 'work'),
+    ];
+    const hierarchy = await fetchHierarchy(server(withInbox).list);
+
+    assert.equal(inboxOf(hierarchy)?.id, 99);
+    assert.equal(inboxOf(hierarchy)?.systemRole, 'inbox');
+    assert.deepEqual(
+      hierarchy.roots.map((root) => root.title),
+      ['Inbox', 'Alpha', 'Work'],
+    );
+    assert.deepEqual(
+      areaOptions(hierarchy).map((option) => option.title),
+      ['Inbox', 'Alpha', 'Work'],
+    );
+    assert.equal(areaOptions(hierarchy)[0]?.systemRole, 'inbox');
   });
 });
 

@@ -17,7 +17,7 @@ import type { ContainerRef, ContainerType } from '../../infrastructure/api/contr
 
 export interface Place {
   /** Which kind of screen is in front. `other` is any that is not for finding or listing things. */
-  readonly screen: 'home' | 'browse' | 'container' | 'unfinished' | 'other';
+  readonly screen: 'home' | 'browse' | 'container' | 'inbox' | 'unfinished' | 'other';
   /** The area or project in front, when that is what it is and its id could be one. */
   readonly container: ContainerRef | null;
 }
@@ -27,7 +27,9 @@ export function placeOf(pathname: string): Place {
   const [first, id] = pathname.split('/').filter((part) => part !== '');
 
   if (first === undefined) return { screen: 'home', container: null };
-  if (first === 'browse' || first === 'unfinished') return { screen: first, container: null };
+  if (first === 'browse' || first === 'inbox' || first === 'unfinished') {
+    return { screen: first, container: null };
+  }
   if (isContainerType(first)) {
     return { screen: 'container', container: parseContainerRef(first, id) };
   }

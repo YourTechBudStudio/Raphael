@@ -16,6 +16,7 @@ import {
 } from '../../../ui';
 import { announce, type CreateProblem, type UnsentRow } from '../../unsent';
 import { destinationFor, useContainerDraft } from '../client/container-creation';
+import { inboxOf } from '../client/hierarchy';
 import { containerLookup, useHierarchy } from '../client/queries';
 import { TOP_LEVEL } from './place-copy';
 import { PlaceList } from './PlaceList';
@@ -41,10 +42,12 @@ export interface NewContainerSheetProps {
   draftId: string | null;
   containerType: ContainerType;
   /**
-   * The area it starts in. Null is the top level for an area; a project cannot sit there, so for one
-   * null means nobody has said yet, and it is asked for before Save.
+   * The area it starts in. Null is the top level for an area; for a project, null defaults to Inbox
+   * when `defaultToInbox` is true, or asks before Save when false.
    */
   parentAreaId: number | null;
+  /** True when opened with no implied container; false when started on a project whose parent area is unknown. */
+  defaultToInbox?: boolean | undefined;
   onClose: () => void;
   onCreated: (container: ContainerRef) => void;
   /** Closes this one, keeping what was written, and starts an area. */
@@ -66,15 +69,20 @@ export function NewContainerSheet({
   draftId,
   containerType,
   parentAreaId,
+  defaultToInbox = true,
   onClose,
   onCreated,
   onNewArea,
 }: NewContainerSheetProps) {
+  const tree = useHierarchy();
+  const defaultAreaId =
+    parentAreaId ??
+    (containerType === 'project' && defaultToInbox ? (inboxOf(tree.hierarchy)?.id ?? null) : null);
   const [picked, setPicked] = useState<{ readonly areaId: number | null } | null>(null);
   const draft = useContainerDraft({
     draftId,
     containerType,
-    parentAreaId: picked === null ? parentAreaId : picked.areaId,
+    parentAreaId: picked === null ? defaultAreaId : picked.areaId,
   });
   const [title, setTitle] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
@@ -88,11 +96,11 @@ export function NewContainerSheet({
     picked !== null
       ? picked.areaId
       : kept === undefined || kept === null
-        ? parentAreaId
+        ? defaultAreaId
         : 'root' in kept
           ? null
           : kept.id;
-  const place = containerLookup(useHierarchy())(placeId ?? 0);
+  const place = containerLookup(tree)(placeId ?? 0);
   const placed = placeId !== null || containerType === 'area';
 
   useSettledFocus(titleInput, visible && !choosing);
@@ -241,7 +249,11 @@ export function NewContainerSheet({
                     place?.title ??
                     (placeId !== null ? 'Chosen area' : placed ? TOP_LEVEL : 'Where does it go?')
                   }
-                  mark={place === undefined ? undefined : { kind: place.type, id: place.id }}
+                  mark={
+                    place === undefined
+                      ? undefined
+                      : { kind: place.systemRole ?? place.type, id: place.id }
+                  }
                   onPress={() => {
                     Keyboard.dismiss();
                     setChoosing(true);

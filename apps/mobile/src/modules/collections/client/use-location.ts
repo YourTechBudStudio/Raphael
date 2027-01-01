@@ -6,7 +6,7 @@ export interface ContainerLocation {
   /** Titles from the top down, ending at the parent. Empty when nobody could say. */
   readonly path: readonly string[];
   /** The parent itself, while the hierarchy can name it. */
-  readonly parent: { readonly kind: 'area' | 'project'; readonly id: number } | undefined;
+  readonly parent: { readonly kind: 'area' | 'project' | 'inbox'; readonly id: number } | undefined;
 }
 
 /**
@@ -33,6 +33,7 @@ export const useLocation = (
 
   return {
     path: above ?? [],
-    parent: parent === undefined ? undefined : { kind: parent.type, id: parent.id },
+    parent:
+      parent === undefined ? undefined : { kind: parent.systemRole ?? parent.type, id: parent.id },
   };
 };
