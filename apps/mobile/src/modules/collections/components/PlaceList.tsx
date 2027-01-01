@@ -1,3 +1,4 @@
+import { canPlace } from '@raphael/contracts/nodes';
 import { Check, Layers } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
@@ -31,7 +32,15 @@ export interface PlaceListProps {
 /** Every area something new could go in, flat, with what each sits under. */
 export function PlaceList({ containerType, selected, onPick, onNewArea }: PlaceListProps) {
   const tree = useHierarchy();
-  const options = tree.hierarchy === undefined ? undefined : areaOptions(tree.hierarchy);
+  const options =
+    tree.hierarchy === undefined
+      ? undefined
+      : areaOptions(tree.hierarchy).filter((area) =>
+          canPlace(
+            { type: 'area', kind: null, systemRole: area.systemRole ?? null },
+            { type: containerType, kind: null },
+          ),
+        );
 
   return (
     <SheetBody>
@@ -59,7 +68,7 @@ export function PlaceList({ containerType, selected, onPick, onNewArea }: PlaceL
           key={area.id}
           label={area.title}
           selected={selected === area.id}
-          leading={<NodeMark id={area.id} kind="area" size={32} />}
+          leading={<NodeMark id={area.id} kind={area.systemRole ?? 'area'} size={32} />}
           onPress={() => {
             onPick(area.id);
           }}

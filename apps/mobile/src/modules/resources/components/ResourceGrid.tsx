@@ -158,7 +158,10 @@ interface CellProps {
 }
 
 const sameLocation = (a: NoteLocation | undefined, b: NoteLocation | undefined): boolean =>
-  a?.id === b?.id && a?.title === b?.title && a?.type === b?.type;
+  a?.id === b?.id &&
+  a?.title === b?.title &&
+  a?.type === b?.type &&
+  a?.systemRole === b?.systemRole;
 
 const Cell = memo(
   function Cell({ cell, actions, location, canSelect, selecting, chosen, opening }: CellProps) {
@@ -201,7 +204,11 @@ const Cell = memo(
           parent={
             location === undefined
               ? undefined
-              : { kind: location.type, id: location.id, title: location.title }
+              : {
+                  kind: location.systemRole ?? location.type,
+                  id: location.id,
+                  title: location.title,
+                }
           }
           sizeBytes={cell.sizeBytes}
           {...(cell.kind === 'file'

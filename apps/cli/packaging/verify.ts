@@ -91,7 +91,7 @@ const STARTUP_TIMEOUT_MS = 30_000;
 const SHUTDOWN_TIMEOUT_MS = 15_000;
 
 /** Seeded by the first migration into every fresh database. */
-const SEED_AREAS = ['personal', 'work'];
+const SEED_AREAS = ['inbox', 'personal', 'work'];
 
 const libc = (): 'glibc' | 'musl' | undefined => {
   if (process.platform !== 'linux') return undefined;

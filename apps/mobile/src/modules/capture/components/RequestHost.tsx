@@ -107,6 +107,7 @@ function MoveHost(props: HostProps) {
   if (request === null) return null;
 
   const { items } = request;
+  const hasProject = items.some((item) => item.kind === 'project');
   const places = new Set(items.map((item) => item.parentId));
   const shared = places.size === 1 ? ([...places][0] ?? null) : null;
 
@@ -206,7 +207,7 @@ function MoveHost(props: HostProps) {
       <MoveSheet
         count={items.length}
         currentName=""
-        entity={{ id: 0, type: 'resource', kind: null }}
+        entity={{ id: 0, type: hasProject ? 'project' : 'resource', kind: null }}
         onClose={() => {
           setChoosing(false);
           close();

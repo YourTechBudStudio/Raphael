@@ -183,8 +183,8 @@ describe('reading the seeded hierarchy', () => {
     assert.equal(ran.code, 0, ran.stderr);
     const page = jsonOf(ran);
     const slugs = page.items.map((item: { slug: string }) => item.slug).sort();
-    // A fresh database is seeded with these two ordinary areas.
-    assert.deepEqual(slugs, ['personal', 'work']);
+    // A fresh database is seeded with these three root areas.
+    assert.deepEqual(slugs, ['inbox', 'personal', 'work']);
   });
 
   it('gets an entity by path and by id, and they agree', async () => {

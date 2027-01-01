@@ -17,7 +17,7 @@
  * capability's business and stays behind `index.ts`.
  */
 
-export { pathSegments, type Hierarchy, type HierarchyNode } from './client/hierarchy';
+export { inboxOf, pathSegments, type Hierarchy, type HierarchyNode } from './client/hierarchy';
 export {
   ancestorsOf,
   childrenOf,

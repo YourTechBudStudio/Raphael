@@ -81,6 +81,7 @@ export default function RootLayout() {
                   >
                     <Stack.Screen name="index" />
                     <Stack.Screen name="browse" />
+                    <Stack.Screen name="inbox" />
                     <Stack.Screen name="capture/[draftId]" />
                     <Stack.Screen name="edit/[id]" />
                     <Stack.Screen name="unfinished" />

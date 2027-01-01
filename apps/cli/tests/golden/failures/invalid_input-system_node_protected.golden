@@ -1,0 +1,8 @@
+==== exit ====
+2
+==== stdout ====
+==== stderr ====
+/inbox is protected and cannot be changed.
+Nothing was changed.
+hint: Run "raphael list /inbox" to act on items inside it.
+code: invalid_input (400)

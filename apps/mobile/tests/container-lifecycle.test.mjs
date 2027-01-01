@@ -714,21 +714,37 @@ describe('the create dock', () => {
     }
   });
 
-  it('leaves the place open when the hierarchy cannot say', async () => {
+  it('keeps the route area for a project on an area page, and asks on a project page when hierarchy cannot say', async () => {
     server.hold('traversal');
-    const screen = await openArea();
+    const areaScreen = await openArea();
 
     try {
-      await screen.press(screen.byLabel('Create'));
-      await screen.press(screen.byLabel('New project'));
+      await areaScreen.press(areaScreen.byLabel('Create'));
+      await areaScreen.press(areaScreen.byLabel('New project'));
+      assert.deepEqual(creating(), {
+        kind: 'new-container',
+        containerType: 'project',
+        parentAreaId: WORK,
+        draftId: null,
+      });
+    } finally {
+      areaScreen.unmount();
+    }
+
+    const projectScreen = await openProject();
+
+    try {
+      await projectScreen.press(projectScreen.byLabel('Create'));
+      await projectScreen.press(projectScreen.byLabel('New project'));
       assert.deepEqual(creating(), {
         kind: 'new-container',
         containerType: 'project',
         parentAreaId: null,
+        defaultToInbox: false,
         draftId: null,
       });
     } finally {
-      screen.unmount();
+      projectScreen.unmount();
     }
   });
 });

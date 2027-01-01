@@ -2,8 +2,8 @@ import { ChevronLeft, ListTree, Search, Settings } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import type { ContainerRef } from '../../../infrastructure/api/contracts';
 import { Chip, IconButton, type ChipProps } from '../../../ui';
+import type { ParentTarget } from '../use-open-parent';
 
 /** How many trailing path segments the location chip shows before it elides the head. */
 const VISIBLE_PATH_SEGMENTS = 2;
@@ -125,10 +125,10 @@ export interface LocationTopBarProps {
   /** Where this screen sits, ending at its parent: `['Creative work']` for the area "Design". */
   path: readonly string[];
   /** The parent itself, when known, so the chip carries its mark. */
-  parent?: { readonly kind: ContainerRef['type']; readonly id: number } | undefined;
+  parent?: ParentTarget | undefined;
   onBack: () => void;
   /** The pill names the parent, so it goes there. */
-  onOpenParent?: ((parent: ContainerRef) => void) | undefined;
+  onOpenParent?: ((parent: ParentTarget) => void) | undefined;
   /** And where there is none to name, it says Browse and opens that. */
   onOpenBrowse: () => void;
   onSearch: () => void;
@@ -151,8 +151,6 @@ export function LocationTopBar({
 }: LocationTopBarProps) {
   // With its mark, the parent's own name is enough; the spoken label keeps the whole way there.
   const label = parent === undefined ? formatPath(path) : (path.at(-1) ?? formatPath(path));
-  const up: ContainerRef | undefined =
-    parent === undefined ? undefined : { type: parent.kind, id: parent.id };
 
   return (
     <View className="-mx-2.5 h-14 flex-row items-center" testID={testID}>
@@ -164,14 +162,20 @@ export function LocationTopBar({
         <View className="flex-1 flex-row">
           <BrowseChip
             accessibilityLabel={path.length === 0 ? 'Browse' : `Location: ${path.join(', ')}`}
-            accessibilityHint={up === undefined ? undefined : `Opens this ${up.type}`}
+            accessibilityHint={
+              parent === undefined
+                ? undefined
+                : parent.kind === 'inbox'
+                  ? 'Opens Inbox'
+                  : `Opens this ${parent.kind}`
+            }
             mark={parent}
             label={label}
             onPress={
-              up === undefined || onOpenParent === undefined
+              parent === undefined || onOpenParent === undefined
                 ? onOpenBrowse
                 : () => {
-                    onOpenParent(up);
+                    onOpenParent(parent);
                   }
             }
           />

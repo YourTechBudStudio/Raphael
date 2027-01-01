@@ -23,6 +23,7 @@ export const ChevronDown = icon('ChevronDown');
 export const ChevronLeft = icon('ChevronLeft');
 export const ChevronRight = icon('ChevronRight');
 export const CloudOff = icon('CloudOff');
+export const Mailbox = icon('Mailbox');
 export const Code = icon('Code');
 export const Ellipsis = icon('Ellipsis');
 export const Eye = icon('Eye');

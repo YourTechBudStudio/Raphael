@@ -23,6 +23,7 @@ export {
   READ_ONLY_DETAILS_HINT,
   UNAVAILABLE_WHILE_ARCHIVED_HINT,
   archivedAlongside,
+  archivedSentence,
   failedActionSentence,
   iconToggleSpokenLabel,
   inheritedLine,

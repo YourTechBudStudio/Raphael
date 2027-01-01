@@ -10,7 +10,7 @@ import { describe, it } from 'node:test';
 
 import { eligibleDestinations, offersRoot } from '../src/modules/capture/move-eligibility.ts';
 
-const node = (id, type, title, children = []) => ({
+const node = (id, type, title, children = [], extra = {}) => ({
   id,
   type,
   parentId: null,
@@ -18,10 +18,13 @@ const node = (id, type, title, children = []) => ({
   title,
   description: '',
   children,
+  ...extra,
 });
 
-/** Work { Raphael (project), Research { Papers (project), Deep { } } }, Personal { Garden (project) } */
+/** Inbox { Unfiled (project) }, Work { Raphael (project), Research { Papers (project), Deep { } } }, Personal { Garden (project) } */
+const inbox = node(99, 'area', 'Inbox', [node(100, 'project', 'Unfiled')], { systemRole: 'inbox' });
 const roots = [
+  inbox,
   node(1, 'area', 'Work', [
     node(2, 'project', 'Raphael'),
     node(3, 'area', 'Research', [node(4, 'project', 'Papers'), node(6, 'area', 'Deep')]),
@@ -33,18 +36,21 @@ const roots = [
 const ids = (nodes) => nodes.flatMap((each) => [each.id, ...ids(each.children)]);
 
 describe('eligibleDestinations', () => {
-  it('offers a note every area and project', () => {
+  it('offers a note every area and project, including Inbox', () => {
     assert.deepEqual(
       ids(eligibleDestinations(roots, { type: 'resource', id: 42 })),
-      [1, 2, 3, 4, 6, 5, 7],
+      [99, 100, 1, 2, 3, 4, 6, 5, 7],
     );
   });
 
-  it('offers a project areas only', () => {
-    assert.deepEqual(ids(eligibleDestinations(roots, { type: 'project', id: 2 })), [1, 3, 6, 5]);
+  it('offers a project areas only, including Inbox', () => {
+    assert.deepEqual(
+      ids(eligibleDestinations(roots, { type: 'project', id: 2 })),
+      [99, 1, 3, 6, 5],
+    );
   });
 
-  it('offers an area every area except itself and everything beneath it', () => {
+  it('offers an area every area except Inbox, itself, and everything beneath it', () => {
     assert.deepEqual(ids(eligibleDestinations(roots, { type: 'area', id: 3 })), [1, 5]);
     assert.deepEqual(ids(eligibleDestinations(roots, { type: 'area', id: 1 })), [5]);
   });
@@ -52,7 +58,7 @@ describe('eligibleDestinations', () => {
   it('leaves the tree it was given alone', () => {
     eligibleDestinations(roots, { type: 'area', id: 3 });
 
-    assert.equal(roots[0].children.length, 2);
+    assert.equal(roots[1].children.length, 2);
   });
 });
 

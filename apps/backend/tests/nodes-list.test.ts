@@ -42,7 +42,7 @@ const slugsOf = (response: { items: readonly { slug: string }[] }) =>
 test('the root scope lists top-level areas, and defaults are materialized', () => {
   withMigrated('list-root', (connection) => {
     const response = expectRight(list(connection, { scopes: [{ path: '/' }] }));
-    assert.deepEqual(slugsOf(response), ['personal', 'work']);
+    assert.deepEqual(slugsOf(response), ['inbox', 'personal', 'work']);
     assert.equal(response.skip, 0);
     assert.equal(response.limit, 50);
     assert.equal(response.hasMore, false);
@@ -203,7 +203,7 @@ test('recursion from the root reaches every supported descendant', () => {
     make(connection, 'project', { id: nested.id }, 'Deep');
 
     const response = expectRight(list(connection, { scopes: [{ path: '/' }], recursive: true }));
-    assert.deepEqual(slugsOf(response), ['deep', 'nested', 'personal', 'work']);
+    assert.deepEqual(slugsOf(response), ['deep', 'inbox', 'nested', 'personal', 'work']);
   });
 });
 
@@ -829,17 +829,21 @@ test('an active root area and everything active under it stay listed while anoth
   withMigrated('list-archived-root-guard', (connection) => {
     const f = archivedFixture(connection);
     const work = 1;
+    const inbox = one<{ id: number }>(
+      connection.db,
+      `SELECT id FROM nodes WHERE system_role = 'inbox'`,
+    ).id;
 
-    // Shape 2: the root's children. The active root area is there; the archived one is not.
+    // Shape 2: the root's children. The active root areas are there; the archived one is not.
     const top = expectRight(list(connection, { scopes: [{ path: '/' }] }));
-    assert.deepEqual(slugsOf(top), ['work']);
-    assert.equal(top.items[0]?.id, work);
+    assert.deepEqual(slugsOf(top), ['inbox', 'work']);
+    assert.equal(top.items[1]?.id, work);
 
     // Shape 1: everything under the root. Every active node, and nothing archived.
     const everything = expectRight(list(connection, { scopes: [{ path: '/' }], recursive: true }));
     assert.deepEqual(
       idsOf(everything),
-      [work, f.live.id, f.draft.id].sort((a, b) => a - b),
+      [inbox, work, f.live.id, f.draft.id].sort((a, b) => a - b),
     );
     assert.ok(everything.items.every((item) => !item.archived));
   });

@@ -51,8 +51,7 @@ const KEPT_NOTE = 'Couldn’t save it yet. It’s kept in Unfinished and will ke
  * Where does this go?
  *
  * The same tree Browse draws, as radios. A note started inside an area or a project arrives with that
- * place already checked; one started anywhere else has nothing checked, because there is no inbox and
- * no default area to fall back on.
+ * place already checked; one started without an implied container defaults to Inbox.
  *
  * Because the draft is durable, this sheet can no longer lose writing. Cancelling, a failed create
  * and a refused create all leave the earlier selection and everything written exactly where they
@@ -112,13 +111,16 @@ export function DestinationSheet({
    * Where a new container goes, from what is selected and nothing else.
    *
    * The selected area, or the area a selected project lives in, the same as the create buttons on
-   * that project's page. With nothing selected, a new area goes to the top level.
+   * that project's page. With nothing selected (or when Inbox is selected, since Inbox cannot hold
+   * sub-areas), a new area goes to the top level.
    *
    * New project needs an area to sit in either way, because the root holds only areas.
    */
   const area =
     within ?? ancestorsOf(hierarchy, selected?.id ?? null).findLast((step) => step.type === 'area');
-  const insideArea = area?.id ?? null;
+  const areaForNewArea = area?.systemRole === 'inbox' ? undefined : area;
+  const targetArea = creating === 'area' ? areaForNewArea : area;
+  const insideArea = targetArea?.id ?? null;
 
   const startCreating = (type: ContainerType) => {
     setForm((value) => value + 1);
@@ -201,9 +203,9 @@ export function DestinationSheet({
             // The hint names where it will actually go. Saying "inside the chosen one" while a
             // project is selected would describe a placement this sheet does not make.
             accessibilityHint={
-              insideArea === null
+              areaForNewArea === undefined
                 ? 'Creates an area at the top level'
-                : `Creates an area inside ${area?.title ?? 'the chosen area'}`
+                : `Creates an area inside ${areaForNewArea.title}`
             }
             label="New area"
             icon={KIND_ICONS.area}
@@ -235,7 +237,7 @@ export function DestinationSheet({
           }}
           onHeld={setHeld}
           parentAreaId={insideArea}
-          place={area?.title ?? null}
+          place={targetArea?.title ?? null}
         />
       )}
     </Sheet>

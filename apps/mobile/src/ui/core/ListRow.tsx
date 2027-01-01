@@ -1,4 +1,4 @@
-import type { LucideIcon } from 'lucide-react-native';
+import { Check, type LucideIcon } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import Animated, {
@@ -9,6 +9,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { NodeMark, type MarkKind } from '../marks';
+import { colors } from '../theme';
 import { ParentPill, type ListRowParent } from './ParentPill';
 import { PressableFeedback } from './PressableFeedback';
 import { StatePill } from './StatePill';
@@ -59,6 +60,11 @@ export interface ListRowProps {
   /** Optional action button below the failure sentence, as its own accessible touch target. */
   failureAction?: ListRowFailureAction | undefined;
   onPress: () => void;
+  onLongPress?: (() => void) | undefined;
+  /** Whether the row is chosen, while rows are being selected. Leave it out the rest of the time. */
+  selected?: boolean | undefined;
+  /** Offered to a screen reader by name, for what holding the row does. */
+  longPressLabel?: string | undefined;
   accessibilityHint?: string | undefined;
   testID?: string | undefined;
 }
@@ -102,6 +108,9 @@ export function ListRow({
   failure,
   failureAction,
   onPress,
+  onLongPress,
+  selected,
+  longPressLabel,
   accessibilityHint,
   testID,
 }: ListRowProps) {
@@ -128,12 +137,27 @@ export function ListRow({
       <View className="flex-row items-center">
         <PressableFeedback
           accessibilityHint={accessibilityHint}
+          accessibilityActions={
+            longPressLabel === undefined
+              ? undefined
+              : [{ name: 'longpress', label: longPressLabel }]
+          }
           accessibilityLabel={spoken}
-          className="flex-row items-center gap-4 rounded-card py-2.5 pl-1 pr-2"
+          accessibilityState={selected === undefined ? undefined : { selected }}
+          className={`flex-row items-center gap-4 rounded-card py-2.5 pl-1 pr-2 ${selected === true ? 'bg-wave' : ''}`}
+          onAccessibilityAction={longPressLabel === undefined ? undefined : onLongPress}
+          onLongPress={onLongPress}
           onPress={onPress}
           style={{ flex: 1 }}
         >
-          <NodeMark id={mark.id} kind={mark.kind} size={MARK_SIZE} />
+          <View>
+            <NodeMark id={mark.id} kind={mark.kind} size={MARK_SIZE} />
+            {selected === true ? (
+              <View className="absolute bottom-0 right-0 h-6 w-6 items-center justify-center rounded-full border-2 border-wave bg-primary">
+                <Check color={colors.onPrimary} size={13} strokeWidth={3} />
+              </View>
+            ) : null}
+          </View>
           <View className="flex-1 gap-1.5">
             <Text className="font-heading text-[16px] leading-[22px] text-ink" numberOfLines={2}>
               {title}

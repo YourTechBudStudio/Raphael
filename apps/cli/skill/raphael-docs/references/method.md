@@ -5,7 +5,7 @@ Raphael organizes by where information will be used next (PARA) and moves it tow
 ## Placement
 
 - Sort by actionability, not topic: give an item the most actionable home that fits, a project over its area when it serves that outcome, an area when it outlives any single project.
-- A resource is not a top-level bucket; each note lives in the area or project it serves. For a topic of interest with no responsibility attached, suggest a new area for the topic and ask, unless the user already has a convention for interests.
+- A resource is not a top-level bucket; each note lives in the area or project it serves, or in `/inbox` when a quick capture has no clear home yet and will be filed later. For a topic of interest with no responsibility attached, suggest a new area for the topic and ask, unless the user already has a convention for interests.
 - Each item has one home. When a note serves several places, file it where it serves most directly and tag it for the rest; recursive list and search of an area already include everything below it.
 - Archive is a state, not a place: archived items keep their data and can be restored.
 

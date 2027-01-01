@@ -11,6 +11,7 @@ import type {
 } from '@raphael/contracts';
 import {
   PLACEMENT,
+  SYSTEM_ROLE_EXCLUDED_PLACEMENT,
   asSentence,
   describeInvalidInput,
   type PlacementClass,
@@ -261,6 +262,9 @@ const parentMessage = ({
   childKind,
 }: InvalidParent): string => {
   if (reason === 'cycle') return 'Something cannot be moved inside itself.';
+  if (reason === 'inbox_rejects_area') {
+    return `Inbox cannot contain ${SYSTEM_ROLE_EXCLUDED_PLACEMENT.inbox.map(plural).join(' or ')}.`;
+  }
   if (parentType === 'root') {
     return `Only ${PLACEMENT.root.map(plural).join(' and ')} can exist at the root.`;
   }

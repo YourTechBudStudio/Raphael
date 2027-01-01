@@ -11,7 +11,7 @@
  * since become invalid gets the server's refusal, shown in the sheet.
  */
 
-import type { NodeType } from '@raphael/contracts/nodes';
+import { canPlace, type NodeType } from '@raphael/contracts/nodes';
 
 import type { HierarchyNode } from '../collections/hierarchy';
 
@@ -19,12 +19,18 @@ export const eligibleDestinations = (
   roots: readonly HierarchyNode[],
   entity: { readonly type: NodeType; readonly id: number },
 ): readonly HierarchyNode[] => {
-  if (entity.type === 'resource') return roots;
+  const { type, id } = entity;
+
+  if (type === 'resource') return roots;
 
   // An area's own subtree goes with the area itself: nothing beneath a pruned node is visited.
   const prune = (nodes: readonly HierarchyNode[]): HierarchyNode[] =>
     nodes.flatMap((node) =>
-      node.type !== 'area' || node.id === entity.id
+      node.id === id ||
+      !canPlace(
+        { type: node.type, kind: null, systemRole: node.systemRole ?? null },
+        { type, kind: null },
+      )
         ? []
         : [{ ...node, children: prune(node.children) }],
     );

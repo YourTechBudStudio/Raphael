@@ -61,7 +61,8 @@ export function Badge({
             <Scene id={id} tones={tones} />
           </G>
         )}
-        <G clipPath={`url(#${id}-rise)`}>
+        {/* The two shapes overlap. Android cuts the overlap out unless told to keep it. */}
+        <G clipPath={`url(#${id}-rise)`} clipRule="nonzero">
           <Subject id={id} tones={tones} />
         </G>
         <G clipPath={`url(#${id}-in)`}>

@@ -36,11 +36,9 @@ const DISCARD_PROMPT = {
  * Voice capture: recording starts as soon as the sheet opens, stops into a review state where the
  * take can be played back, redone, filed in an area, and saved.
  *
- * The destination is chosen in the review step, and nothing chooses it for anyone. The same rule as
- * the note sheet, for the same reason and by the same removal: there is no inbox to fall back to
- * and no current screen to infer from, so Save is off until an area is tapped. It is asked after
- * the recording rather than before because a thought worth recording should never wait on a list
- * loading - you speak first, then decide where it goes.
+ * The destination is chosen in the review step, after the recording rather than before, because a
+ * thought worth recording should never wait on a list loading - you speak first, then decide where
+ * it goes.
  *
  * Nothing here is a real recording. The levels come from a mock generator, and the sheet is honest
  * about what it holds: it says where the note will be saved, it asks before throwing a take away,

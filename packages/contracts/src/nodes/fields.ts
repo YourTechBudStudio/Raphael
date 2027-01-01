@@ -75,6 +75,14 @@ export type NodeType = (typeof NODE_TYPES)[number];
 export const NodeTypeSchema = Schema.Literal(...NODE_TYPES);
 
 /**
+ * Built-in system roles owned by core. Identified explicitly rather than by hardcoded id or mutable
+ * title/slug so clients can specialize system containers without guessing.
+ */
+export const SYSTEM_ROLES = ['inbox'] as const;
+export type SystemRole = (typeof SYSTEM_ROLES)[number];
+export const SystemRoleSchema = Schema.Literal(...SYSTEM_ROLES);
+
+/**
  * The resource kinds core admits: notes, and files whose bytes core stores. This is deliberately not
  * an extension registry.
  *
@@ -121,14 +129,36 @@ export const PLACEMENT: Readonly<Record<'root' | PlacementClass, readonly Placem
   'resource.file': [],
 };
 
+/**
+ * Containment restrictions that narrow `PLACEMENT` for system-owned containers. Keyed by
+ * `SystemRole`, so enforcement (`canPlace`), server errors, CLI help, and mobile pickers all
+ * derive from this one constant rather than restating the exception.
+ */
+export const SYSTEM_ROLE_EXCLUDED_PLACEMENT: Readonly<
+  Record<SystemRole, readonly PlacementClass[]>
+> = {
+  inbox: ['area'],
+};
+
 export const placementClassOf = (node: Placeable): PlacementClass =>
   node.type === 'resource' ? `resource.${node.kind}` : node.type;
 
 /** Whether `parent` may directly hold `child`. */
-export const canPlace = (parent: 'root' | Placeable, child: Placeable): boolean =>
-  PLACEMENT[parent === 'root' ? 'root' : placementClassOf(parent)].includes(
-    placementClassOf(child),
-  );
+export const canPlace = (
+  parent: 'root' | (Placeable & { readonly systemRole?: SystemRole | null }),
+  child: Placeable,
+): boolean => {
+  const childClass = placementClassOf(child);
+  if (parent === 'root') return PLACEMENT.root.includes(childClass);
+  if (
+    parent.systemRole !== undefined &&
+    parent.systemRole !== null &&
+    SYSTEM_ROLE_EXCLUDED_PLACEMENT[parent.systemRole].includes(childClass)
+  ) {
+    return false;
+  }
+  return PLACEMENT[placementClassOf(parent)].includes(childClass);
+};
 
 /**
  * Which children an entity of a placement class carries in `attachments`. Code, not data: it is

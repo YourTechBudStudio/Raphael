@@ -26,7 +26,12 @@ import {
   useBackPress,
   useSnackbarLift,
 } from '../../../ui';
-import { ancestorsOf, useContainerArchived, useHierarchy } from '../../collections/hierarchy';
+import {
+  ancestorsOf,
+  inboxOf,
+  useContainerArchived,
+  useHierarchy,
+} from '../../collections/hierarchy';
 import { UNAVAILABLE_WHILE_ARCHIVED_HINT } from '../../lifecycle';
 import { usePlace, useSheetsStore } from '../../navigation';
 import { useNotice } from '../../unsent';
@@ -121,25 +126,45 @@ export function CreateDock() {
     if (!visible) setAsked(false);
   }, [visible]);
 
-  // Only a current reading may decide this without asking.
+  // Only a current reading may resolve a project's parent area without asking.
   const area =
     container === null || tree.isStale
       ? undefined
       : ancestorsOf(tree.hierarchy, container.id).findLast((step) => step.type === 'area');
-  // Only a place the server has just confirmed is there and open to new things.
-  const startIn = standing === false ? container : null;
+  // Inbox cannot hold sub-areas, so starting a new area from Inbox (or a project in Inbox) targets Top level.
+  const inboxId = inboxOf(tree.hierarchy)?.id;
+  const areaForNewArea = area?.systemRole === 'inbox' ? undefined : area;
+  // Pass the route's container unless it is known to be archived, so a slow Get never drops context to Inbox.
+  const startIn = container;
+  // On an area page the route already gives the area id; on a project page we need its parent area from the hierarchy.
+  const projectAreaId = container?.type === 'area' ? container.id : (area?.id ?? null);
+  const areaParentId =
+    container?.type === 'area'
+      ? container.id === inboxId
+        ? null
+        : container.id
+      : (areaForNewArea?.id ?? null);
+  const projectContextUnknown = container?.type === 'project' && area === undefined;
 
   const hintFor = (kind: CreateKind): string => {
     if (kind === 'note') return 'Opens a new note to write';
     if (kind === 'files') return 'Takes or chooses files, all for one place';
 
-    return area === undefined ? `Opens a new ${kind}` : `Adds it inside ${area.title}`;
+    const parent = kind === 'area' ? areaForNewArea : area;
+
+    return parent === undefined ? `Opens a new ${kind}` : `Adds it inside ${parent.title}`;
   };
   const make = (kind: CreateKind) => {
     close();
     if (kind === 'note') newNote.start(startIn);
     else if (kind === 'files') openAddFiles(startIn);
-    else openNewContainer(kind satisfies ContainerType, area?.id ?? null);
+    else if (kind === 'project') {
+      openNewContainer(
+        'project',
+        projectAreaId,
+        projectContextUnknown ? { defaultToInbox: false } : undefined,
+      );
+    } else openNewContainer('area' satisfies ContainerType, areaParentId);
   };
 
   const dock = useAnimatedStyle(() => ({

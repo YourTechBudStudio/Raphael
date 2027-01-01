@@ -1,17 +1,18 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Text, View } from 'react-native';
 
 import type { ContainerRef } from '../../../infrastructure/api/contracts';
 import { asClientFailure, isNotFound } from '../../../infrastructure/query/failure';
 import { Chip, SectionError, SectionHeading, WaitingLine } from '../../../ui';
 import { lifecycleView } from '../../lifecycle';
-import { openArea } from '../../navigation';
+import { openArea, replaceWithInbox } from '../../navigation';
 import {
   SessionMediaSection,
   useSessionMedia,
   CONTAINER_COPY,
   ResourceSection,
 } from '../../resources';
+import { inboxOf } from '../client/hierarchy';
 import {
   childrenOf,
   useContainer,
@@ -67,6 +68,15 @@ export function AreaScreen({ areaId }: AreaScreenProps) {
   const media = useSessionMedia();
 
   const entity = areaQuery.data?.entity;
+  const isInbox =
+    entity?.systemRole === 'inbox' || (areaId !== null && inboxOf(tree.hierarchy)?.id === areaId);
+
+  useEffect(() => {
+    if (isInbox) replaceWithInbox();
+  }, [isInbox]);
+
+  if (isInbox) return null;
+
   // A route can name a real container of the wrong kind. Rendering a project as an area would
   // describe it with the wrong vocabulary and offer the wrong actions, so it is refused.
   const wrongType = entity !== undefined && entity.type !== 'area';

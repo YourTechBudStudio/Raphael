@@ -19,13 +19,14 @@ import {
   ancestorsOf,
   HierarchyError,
   HierarchyStale,
+  inboxOf,
   useHierarchy,
   type HierarchyNode,
   type HierarchyQuery,
 } from '../../collections';
 import { RejectionNotice } from '../../connection';
 import { useFavoriteToggle } from '../../favorites';
-import { goBack, openContainer, openSearch, BackTopBar } from '../../navigation';
+import { goBack, openContainer, openInbox, openSearch, BackTopBar } from '../../navigation';
 import { useBrowseStore } from '../state/tree';
 import { BrowseTree } from './BrowseTree';
 import { FavoritesList } from './FavoritesList';
@@ -87,9 +88,15 @@ export function BrowseScreen({ current }: BrowseScreenProps) {
   const roots = tree.hierarchy?.roots ?? [];
   const nodes = useMemo(() => filterTree(roots, query), [roots, query]);
 
+  const inboxId = inboxOf(tree.hierarchy)?.id;
   const select = (node: ContainerRef) => {
     if (current !== null && current.type === node.type && current.id === node.id) {
       goBack();
+
+      return;
+    }
+    if (node.type === 'area' && node.id === inboxId) {
+      openInbox();
 
       return;
     }

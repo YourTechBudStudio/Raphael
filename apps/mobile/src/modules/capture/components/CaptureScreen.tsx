@@ -18,7 +18,7 @@ import {
   type UnsentRow,
 } from '../../unsent';
 import { createStanding, isSavingFiles } from '../attachments.ts';
-import { useDestinationName } from '../client/destinations.ts';
+import { useDestinationName, useInboxRef, usePlaceMark } from '../client/destinations.ts';
 import { useNoteFiles } from '../client/note-files.ts';
 import { useRowWriting } from '../client/writing.ts';
 import {
@@ -119,6 +119,8 @@ function Composer({
 }) {
   const id = row.id;
   const nameOf = useDestinationName();
+  const markOf = usePlaceMark();
+  const inbox = useInboxRef();
   const port = useRef<EditorPort>(null);
   const [title, setTitle] = useState(row.title);
   const description = row.description;
@@ -126,12 +128,22 @@ function Composer({
   // did not land is written again before Save or Close rather than lost.
   const [tags, setTags] = useState(row.tags);
   const [chosen, setChosen] = useState(row.destination);
+  const pickedByUser = useRef(row.destination !== null);
   const writing = useRowWriting(
     // Nothing here can change while it is being sent, so nothing is written over what is on its way.
     (patch) => (sending ? Promise.resolve(true) : writeDraft(id, patch)),
     port,
     () => ({ title, description, tags, destination: chosen }),
   );
+
+  // If the note opened before the hierarchy finished loading, default to Inbox once it arrives
+  // without overwriting an explicit pick.
+  useEffect(() => {
+    if (sending || pickedByUser.current || chosen !== null || inbox === null) return;
+
+    setChosen(inbox);
+    writing.write({ destination: inbox });
+  }, [chosen, inbox, sending, writing]);
   const [document] = useState<unknown>(() => row.body);
   const [selection, setSelection] = useState<EditorSelectionState>({ active: [], available: [] });
   const [unwritable, setUnwritable] = useState(false);
@@ -154,6 +166,7 @@ function Composer({
   const name = nameOf(destination);
 
   const choose = (place: ContainerRef) => {
+    pickedByUser.current = true;
     setChosen(place);
     writing.write({ destination: place });
   };
@@ -285,9 +298,7 @@ function Composer({
         closeUnavailable={waiting ? COPYING_STATUS.text : undefined}
         // Its mark is beside it, so its own name is enough; the way there is spoken.
         destination={destinationEyebrow({ ...name, chip: name.leaf ?? name.chip })}
-        destinationMark={
-          destination === null ? undefined : { kind: destination.type, id: destination.id }
-        }
+        destinationMark={markOf(destination)}
         details={detailsChip({
           nodeType: 'resource',
           kind: 'note',

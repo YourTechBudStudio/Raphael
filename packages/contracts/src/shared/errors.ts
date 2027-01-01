@@ -82,6 +82,7 @@ export const INVALID_INPUT_REASONS = [
   'slug_too_long',
   'active_requires_project',
   'favorite_requires_container',
+  'system_node_protected',
   'query_malformed',
   'query_too_long',
   'query_too_many_terms',
@@ -104,9 +105,10 @@ export type InvalidInputReason = (typeof INVALID_INPUT_REASONS)[number];
 
 /**
  * Why an `invalid_parent` failure happened: the containment rule (`parentage`, where `root` is the top
- * level), or a move destination inside the item being moved (`cycle`).
+ * level), Inbox refusing a sub-area (`inbox_rejects_area`), or a move destination inside the item
+ * being moved (`cycle`).
  */
-export const INVALID_PARENT_REASONS = ['parentage', 'cycle'] as const;
+export const INVALID_PARENT_REASONS = ['parentage', 'inbox_rejects_area', 'cycle'] as const;
 
 export type InvalidParentReason = (typeof INVALID_PARENT_REASONS)[number];
 

@@ -720,7 +720,7 @@ describe('attachmentCount, includeAttachments, GET downloads, and 102 heartbeat'
       assert.equal(rootFlat.status, 200, rootFlat.text);
       assert.deepEqual(
         (rootFlat.json as { items: { slug: string }[] }).items.map((item) => item.slug),
-        ['personal', 'work'],
+        ['inbox', 'personal', 'work'],
       );
 
       // Recursive root list keeps top-level areas and notes, leaving out note attachments.
@@ -734,7 +734,7 @@ describe('attachmentCount, includeAttachments, GET downloads, and 102 heartbeat'
       assert.equal(rootRecursive.status, 200, rootRecursive.text);
       assert.deepEqual(
         (rootRecursive.json as { items: { slug: string }[] }).items.map((item) => item.slug),
-        ['personal', 'root-holder', 'work'],
+        ['inbox', 'personal', 'root-holder', 'work'],
       );
 
       // Recursive root search finds the top-level 'work' area and skips the note attachment.
@@ -781,7 +781,7 @@ describe('attachmentCount, includeAttachments, GET downloads, and 102 heartbeat'
         (
           rootAfterArchive.json as { items: { slug: string }[]; archivedLeftOut: boolean }
         ).items.map((item) => item.slug),
-        ['work'],
+        ['inbox', 'work'],
       );
       assert.equal((rootAfterArchive.json as { archivedLeftOut: boolean }).archivedLeftOut, true);
     }));

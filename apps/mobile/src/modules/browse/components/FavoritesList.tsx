@@ -118,7 +118,7 @@ export function FavoritesList({ query, onSelect, favorite }: FavoritesListProps)
 
     return parent === undefined
       ? undefined
-      : { kind: parent.type, id: parent.id, title: parent.title };
+      : { kind: parent.systemRole ?? parent.type, id: parent.id, title: parent.title };
   };
 
   if (pages.isError) {

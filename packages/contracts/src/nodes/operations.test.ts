@@ -753,6 +753,28 @@ test('a response that marks a non-project active is refused, not believed', () =
   assert.equal(Either.isRight(page([entity({ active: true }), entity({ type: 'area' })])), true);
 });
 
+test('a system role decodes only on a root area and rejects unknown roles', () => {
+  const inbox = entity({ type: 'area', parentId: null, slug: 'inbox', systemRole: 'inbox' });
+  const decoded = right(decodeCreateResponse({ entity: inbox }));
+  assert.equal(decoded.entity.systemRole, 'inbox');
+
+  const page = (items: unknown[]) =>
+    decodeListResponse({ items, skip: 0, limit: 10, hasMore: false, archivedLeftOut: false });
+  assert.equal(Either.isRight(page([inbox])), true);
+  assert.equal(
+    Either.isLeft(page([entity({ type: 'area', parentId: 1, systemRole: 'inbox' })])),
+    true,
+  );
+  assert.equal(
+    Either.isLeft(page([entity({ type: 'project', parentId: 1, systemRole: 'inbox' })])),
+    true,
+  );
+  assert.equal(
+    Either.isLeft(page([entity({ type: 'area', parentId: null, systemRole: 'archive' })])),
+    true,
+  );
+});
+
 test('selection carries no count, ordinal, timestamp or expiry on the wire either', () => {
   // Criterion 4 of story #5 is an absence - no cap, no ordering position, no timestamp, no expiry -
   // so it is held by enumeration rather than by a behavioural test. `updatedAt` is the node's own

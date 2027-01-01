@@ -44,6 +44,7 @@ export {
 } from './components/ResourceGrid';
 export { ResourceSection, type ResourceSectionProps } from './components/ResourceSection';
 export { SelectionBar, type SelectionBarProps } from './components/SelectionBar';
+export { SELECT_ACTION } from './components/selection-copy';
 export { CONTAINER_COPY, HOME_COPY, type SectionCopy } from './components/files-copy';
 export { SessionMediaSection } from './components/SessionMediaSection';
 export { MediaGrid, type MediaGridItem } from './components/MediaGrid';

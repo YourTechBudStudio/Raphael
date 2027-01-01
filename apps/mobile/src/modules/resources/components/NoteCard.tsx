@@ -1,3 +1,4 @@
+import type { SystemRole } from '@raphael/contracts/nodes';
 import { Paperclip } from 'lucide-react-native';
 import { Text, View } from 'react-native';
 
@@ -11,6 +12,7 @@ import { NoteCardShell } from './NoteCardShell';
 /** The container a note sits in, as the hierarchy names it. */
 export interface NoteLocation {
   readonly type: ContainerType;
+  readonly systemRole?: SystemRole | undefined;
   readonly id: number;
   readonly title: string;
 }
@@ -69,7 +71,11 @@ export function NoteCard({ note, location, onOpen, onLongPress, selected, testID
           <View className="flex-row items-center gap-1.5">
             <ParentPill
               frosted
-              parent={{ kind: location.type, id: location.id, title: location.title }}
+              parent={{
+                kind: location.systemRole ?? location.type,
+                id: location.id,
+                title: location.title,
+              }}
             />
             {files}
           </View>

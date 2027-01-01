@@ -5,7 +5,7 @@ import { colors } from '../theme';
 
 /** The container something lives in. */
 export interface ListRowParent {
-  readonly kind: 'area' | 'project';
+  readonly kind: 'area' | 'project' | 'inbox';
   readonly id: number;
   readonly title: string;
 }

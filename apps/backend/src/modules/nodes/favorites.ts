@@ -15,7 +15,13 @@ import { InvalidInput, type NodeError } from './errors.ts';
 import { ARCHIVED_CONTAINERS, IS_ARCHIVED, effectiveCauses } from './lifecycle.ts';
 import { pathOf, pathsOf } from './paths.ts';
 import { SUMMARY_COLUMNS, summaryProjection } from './projection.ts';
-import { loadSummary, lookupScope, resolveEntity, type Selector } from './resolve.ts';
+import {
+  loadSummary,
+  lookupScope,
+  requireNotSystemNode,
+  resolveEntity,
+  type Selector,
+} from './resolve.ts';
 import { favorites } from './schema.ts';
 import { windowFragment } from './scope-page.ts';
 import { raise, unwrapFailure } from './storage-failures.ts';
@@ -44,6 +50,7 @@ export const addFavorite = (input: unknown): Effect.Effect<AddFavoriteResponse, 
         return writeTransaction(db, () => {
           const handle = orm(db);
           const node = resolveEntity(handle, target, 'target', ADD);
+          requireNotSystemNode(node);
           if (!FAVORABLE_TYPES.has(node.type)) {
             return raise(
               new InvalidInput({ field: 'target', reason: 'favorite_requires_container' }),

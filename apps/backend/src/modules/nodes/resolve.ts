@@ -1,9 +1,13 @@
 import {
   RESOURCE_KINDS,
+  SYSTEM_ROLES,
+  SYSTEM_ROLE_EXCLUDED_PLACEMENT,
   canPlace,
   describePathRejection,
   parsePath,
+  placementClassOf,
   type ResourceKind,
+  type SystemRole,
 } from '@raphael/contracts/nodes';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { Either } from 'effect';
@@ -48,6 +52,7 @@ const NODE_COLUMNS = {
   kind: nodes.kind,
   parentId: nodes.parentId,
   slug: nodes.slug,
+  systemRole: nodes.systemRole,
 } as const;
 
 type NodeRow = {
@@ -56,10 +61,14 @@ type NodeRow = {
   kind: string | null;
   parentId: number | null;
   slug: string;
+  systemRole: string | null;
 };
 
 const isResourceKind = (value: string): value is ResourceKind =>
   (RESOURCE_KINDS as readonly string[]).includes(value);
+
+const isSystemRole = (value: string): value is SystemRole =>
+  (SYSTEM_ROLES as readonly string[]).includes(value);
 
 /** A stored type or kind outside the schema's set, or a pairing it forbids, is an integrity failure. */
 const storedNode = (row: NodeRow, operation: string): StoredNode => {
@@ -73,7 +82,20 @@ const storedNode = (row: NodeRow, operation: string): StoredNode => {
       new InternalFailure({ operation, detail: 'a stored node carries an unusable identity' }),
     );
   }
-  const identity = { id: row.id, parentId: row.parentId, slug: row.slug };
+  if (row.systemRole !== null && !isSystemRole(row.systemRole)) {
+    return raise(
+      new InternalFailure({
+        operation,
+        detail: 'a stored node carries an unrecognized system role',
+      }),
+    );
+  }
+  const identity = {
+    id: row.id,
+    parentId: row.parentId,
+    slug: row.slug,
+    systemRole: row.systemRole,
+  };
   if (row.type === 'resource') {
     if (row.kind === null || !isResourceKind(row.kind)) {
       return raise(
@@ -205,6 +227,7 @@ export const SUMMARY_COLUMNS_OF_NODES = {
   kind: nodes.kind,
   parentId: nodes.parentId,
   slug: nodes.slug,
+  systemRole: nodes.systemRole,
   revision: nodes.revision,
   title: nodes.title,
   description: nodes.description,
@@ -298,9 +321,17 @@ export const placeableOf = (row: {
     ? { type: 'resource', kind: row.kind as ResourceKind }
     : ({ type: row.type as Placeable['type'], kind: null } as Placeable);
 
+/** Refuses mutating a built-in system container (such as `/inbox`). */
+export const requireNotSystemNode = (node: { readonly systemRole: SystemRole | null }): void => {
+  if (node.systemRole !== null) {
+    raise(new InvalidInput({ field: 'target', reason: 'system_node_protected' }));
+  }
+};
+
 /**
  * Checked before the write, because SQLite's foreign-key errors cannot say which parent was wrong.
- * The rule is the contract's `PLACEMENT` table, the same one clients describe it from.
+ * The rule is the contract's `PLACEMENT` and `SYSTEM_ROLE_EXCLUDED_PLACEMENT` tables, the same ones
+ * clients describe it from.
  */
 export const validatePlacement = (
   scope: ResolvedScope,
@@ -309,10 +340,16 @@ export const validatePlacement = (
 ): void => {
   const parent = scope.kind === 'root' ? 'root' : scope.node;
   if (canPlace(parent, child)) return;
+  const reason =
+    parent !== 'root' &&
+    parent.systemRole === 'inbox' &&
+    SYSTEM_ROLE_EXCLUDED_PLACEMENT.inbox.includes(placementClassOf(child))
+      ? 'inbox_rejects_area'
+      : 'parentage';
   raise(
     new InvalidParent({
       field,
-      reason: 'parentage',
+      reason,
       parentType: parent === 'root' ? 'root' : parent.type,
       parentKind: parent === 'root' ? null : parent.kind,
       childType: child.type,

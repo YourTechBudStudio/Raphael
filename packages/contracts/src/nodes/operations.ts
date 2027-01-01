@@ -25,10 +25,12 @@ import {
   OrderDirectionSchema,
   ResourceKindSchema,
   SCOPES_MAX_COUNT,
+  SystemRoleSchema,
   embeddedChildrenOf,
   placementClassOf,
   type NodeType,
   type ResourceKind,
+  type SystemRole,
   SlugInput,
   TagsInput,
   TitleInput,
@@ -523,6 +525,8 @@ const NodeSummaryFields = {
   excerpt: Schema.optionalWith(Schema.String, { exact: true }),
   /** What a file holds: its original name, media type and size. Present exactly on a file. */
   file: Schema.optionalWith(FileDescriptor, { exact: true }),
+  /** System-owned role for built-in containers such as Inbox; omitted on ordinary nodes. */
+  systemRole: Schema.optionalWith(SystemRoleSchema, { exact: true }),
 };
 
 /**
@@ -639,6 +643,16 @@ const attachmentCountMatchesKind = (value: {
   (value.kind === 'note') === (value.attachmentCount !== undefined) ||
   'a note summary must carry its attachment count and nothing else may';
 
+/** A system role belongs only to a built-in root area. */
+const systemRoleMatchesNode = (value: {
+  readonly type: NodeType;
+  readonly parentId: number | null;
+  readonly systemRole?: SystemRole | undefined;
+}): true | string =>
+  value.systemRole === undefined ||
+  (value.type === 'area' && value.parentId === null) ||
+  'a system role may appear only on a root area';
+
 export const NodeSummary = Schema.Struct({
   ...NodeSummaryFields,
   /** Number of attachments a note currently holds. Present on note summaries only. */
@@ -648,6 +662,7 @@ export const NodeSummary = Schema.Struct({
   Schema.filter(activeMatchesType),
   Schema.filter(fileMatchesKind),
   Schema.filter(attachmentCountMatchesKind),
+  Schema.filter(systemRoleMatchesNode),
 );
 
 export const NodeEntity = Schema.Struct({
@@ -672,6 +687,7 @@ export const NodeEntity = Schema.Struct({
   Schema.filter(fileMatchesKind),
   Schema.filter(attachmentsMatchKind),
   Schema.filter(archivedMatchesCauses),
+  Schema.filter(systemRoleMatchesNode),
 );
 
 export type NodeSummary = Schema.Schema.Type<typeof NodeSummary>;

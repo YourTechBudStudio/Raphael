@@ -97,7 +97,8 @@ function TreeBranch({
   onSelect,
   stateFor,
 }: TreeBranchProps) {
-  const hasChildren = node.children.length > 0;
+  // Inbox never opens out: what is waiting in it is for its own page.
+  const hasChildren = node.systemRole !== 'inbox' && node.children.length > 0;
   const expanded = hasChildren && (forceExpanded || expandedIds.has(node.id));
   const row = stateFor(node);
 
@@ -130,7 +131,7 @@ function TreeBranch({
           }}
           style={{ flex: 1, justifyContent: 'center', minHeight: TREE_ROW }}
         >
-          <NodeMark id={node.id} kind={node.type} size={32} />
+          <NodeMark id={node.id} kind={node.systemRole ?? node.type} size={32} />
           <Text
             className={clsx(
               'flex-1 font-body-semibold text-[16px]',

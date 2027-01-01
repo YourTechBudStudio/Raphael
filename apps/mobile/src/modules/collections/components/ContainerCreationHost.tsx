@@ -26,6 +26,7 @@ export function ContainerCreationHost() {
   return (
     <NewContainerSheet
       containerType={target?.containerType ?? 'area'}
+      defaultToInbox={target?.defaultToInbox ?? true}
       draftId={target?.draftId ?? null}
       // Each opening is its own form and its own draft. Kept mounted while closed so the sheet can
       // animate out.

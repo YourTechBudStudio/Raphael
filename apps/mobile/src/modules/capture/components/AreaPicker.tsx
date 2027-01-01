@@ -19,22 +19,12 @@ export interface AreaPickerProps {
 }
 
 /**
- * Choosing where a note goes.
+ * Choosing an area for voice capture.
  *
- * There is no default, and this is the reason the picker exists. The app used to write to a hidden
- * "inbox" area when nothing was chosen, and to the area you happened to be looking at when
- * something was. Both are the same mistake in different clothes: a note filed somewhere the person
- * did not pick is a note they will not find, and a second brain that quietly decides where your
- * thinking lives is not one you can trust. So nothing is preselected, opening this from inside an
- * area preselects nothing either, and Save stays disabled until a row here is tapped.
- *
- * Areas only. A project is a thing with an end, and this release has no note-in-project story worth
- * committing to; offering it here would be inventing one.
- *
- * Every row shows where its area sits, because two areas called "Notes" under different parents are
- * an ordinary thing to have and a list of bare names cannot be used correctly. That context comes
- * from the complete hierarchy, which is also why this waits for the whole thing rather than showing
- * the areas that have arrived so far.
+ * Areas only, with Inbox pinned first alongside other areas. Every row shows where its area sits,
+ * because two areas called "Notes" under different parents are an ordinary thing to have and a list
+ * of bare names cannot be used correctly. That context comes from the complete hierarchy, which is
+ * also why this waits for the whole thing rather than showing the areas that have arrived so far.
  */
 export function AreaPicker({ selectedId, onSelect, disabled = false }: AreaPickerProps) {
   const [filter, setFilter] = useState('');
@@ -148,7 +138,7 @@ function AreaRow({ option, selected, disabled, onPress }: AreaRowProps) {
       onPress={onPress}
       style={{ minHeight: 52 }}
     >
-      <NodeMark id={option.id} kind="area" size={36} />
+      <NodeMark id={option.id} kind={option.systemRole ?? 'area'} size={36} />
       <View className="flex-1 justify-center py-2">
         <Text
           className={`font-body-semibold text-[16px] leading-[22px] ${selected ? 'text-primary' : 'text-ink'}`}

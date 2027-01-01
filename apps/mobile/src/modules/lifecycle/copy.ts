@@ -192,6 +192,17 @@ export const statusSentence = (
 export const itemCount = (count: number): string =>
   `${String(count)} item${count === 1 ? '' : 's'}`;
 
+/** What a page says after archiving several items; the first failure says why. */
+export const archivedSentence = (done: number, failures: readonly ClientFailure[]): string => {
+  const first = failures[0];
+
+  if (first === undefined) return `Archived ${itemCount(done)}.`;
+
+  const why = failedActionSentence(`Couldn’t archive ${itemCount(failures.length)}`, first);
+
+  return done === 0 ? why : `Archived ${itemCount(done)}. ${why}`;
+};
+
 /**
  * One sentence for a plain action that failed - favorite, archive, restore, move - said in the
  * snackbar or under the toggle: "Couldn’t archive. Can’t reach your server."

@@ -653,6 +653,13 @@ test('no throwaway mock surface survives', () => {
       'HomeFilesMock',
       'mock-home-files',
       'Temporary: files mock',
+      // Inbox Phase 02 presentation mock: invented Home, Browse, Inbox and create sheets, their
+      // route and the Settings door to it.
+      'inbox-mock',
+      'InboxMockScreen',
+      'HomeMock',
+      'BrowseMock',
+      'CreateMock',
     ]) {
       assert.ok(!source.includes(name), `${file}: still reaches the retired mock surface ${name}`);
     }
@@ -685,6 +692,10 @@ test('no throwaway mock surface survives', () => {
     !existsSync(path.join(root, 'modules', 'browse', 'components', 'favorites-mock')),
     'the favorites mock components are gone',
   );
+  assert.ok(!existsSync(path.join(root, 'app', 'inbox-mock.tsx')), 'the inbox mock route is gone');
+  assert.ok(!existsSync(path.join(root, 'modules', 'inbox', 'mock')), 'the inbox mock is gone');
+  assert.ok(!existsSync(path.join(root, 'modules', 'browse', 'mock')), 'the browse mock is gone');
+  assert.ok(!existsSync(path.join(root, 'modules', 'capture', 'mock')), 'the capture mock is gone');
 });
 
 /**

@@ -206,7 +206,8 @@ const useLocation = (parentId: number | null) => {
   return {
     segments: namedHere ? ancestors.map((step) => step.title) : pathSegments(canonical.data),
     /** Known only from the hierarchy: a path names the parent but not what kind it is. */
-    mark: parent === undefined ? undefined : { kind: parent.type, id: parent.id },
+    mark:
+      parent === undefined ? undefined : { kind: parent.systemRole ?? parent.type, id: parent.id },
   };
 };
 
