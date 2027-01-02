@@ -42,7 +42,7 @@ const ROOT = {
   private: true,
   description: 'An actionable second brain.',
   author: 'YourTechBud',
-  engines: { node: '>=26 <27' },
+  engines: { node: '>=24.5 <27' },
 };
 /** Deliberately different: the root, not the CLI manifest, is the release version. */
 const CLI = {

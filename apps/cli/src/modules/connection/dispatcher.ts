@@ -43,7 +43,8 @@ const loadUndici = (): Promise<Undici> =>
  * that only Node resolves exactly. Node sets `http.globalAgent.options.proxyEnv` when the support is
  * on and leaves it unset otherwise.
  *
- * On Node 26 the value is the live `process.env`, not a copy. The dispatcher reads it once, when it
+ * Node added `proxyEnv` in 24.5, which is why that is the oldest version the CLI supports. The value
+ * is the live `process.env`, not a copy. The dispatcher reads it once, when it
  * is built for the first request, so the effective snapshot is the environment at that moment. The
  * CLI never changes its own environment, so that is the environment it started with.
  */

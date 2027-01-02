@@ -92,7 +92,7 @@ const ROOT = {
   private: true,
   description: 'An actionable second brain.',
   author: 'YourTechBud',
-  engines: { node: '>=26 <27' },
+  engines: { node: '>=24.5 <27' },
   scripts: { check: 'pnpm lint' },
 };
 
@@ -117,7 +117,7 @@ describe('the release manifest', () => {
       type: 'module',
       bin: { raphael: BIN_PATH },
       files: ['dist', NOTICES_FILE],
-      engines: { node: '>=26 <27' },
+      engines: { node: '>=24.5 <27' },
       publishConfig: { access: 'public' },
     });
   });
@@ -152,7 +152,7 @@ describe('the release manifest', () => {
 
 describe('the packaged manifest contract', () => {
   const generated = releaseManifest(ROOT, CLI);
-  const expected = { version: '1.2.3', engines: '>=26 <27' };
+  const expected = { version: '1.2.3', engines: '>=24.5 <27' };
 
   it('accepts exactly what packaging generates', () => {
     assert.deepEqual(

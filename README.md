@@ -6,7 +6,7 @@ Raphael is a second brain for agents. It combines PARA for organizing knowledge 
 
 ## Prerequisites
 
-- Node.js 26.8.1
+- Node.js 24.5 or newer (below 27)
 - pnpm 12.3.4 through Corepack
 
 ## Setup

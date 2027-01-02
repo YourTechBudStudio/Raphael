@@ -67,7 +67,7 @@ export const bundle = async (repoRoot: string, outdir: string): Promise<Metafile
     splitting: true,
     format: 'esm',
     platform: 'node',
-    target: 'node26',
+    target: 'node24.5',
     chunkNames: '[name]-[hash]',
     banner: { js: BANNER },
     legalComments: 'eof',
