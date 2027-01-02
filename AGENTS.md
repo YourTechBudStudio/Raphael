@@ -23,7 +23,7 @@ Raphael is a second brain for agents. It combines PARA and CODE to organize info
 - Never hard-wrap prose in Markdown files. Keep each paragraph and list item on one source line.
 - When a change adds or alters a CLI capability or a concept agents reason about, update the `raphael-docs` skill in `apps/cli/skill/` as [ADR 0010](docs/adrs/0010-agent-skill-scope.md) describes. Treat the skill content as documentation so skip any updates when the user asks to skip documentation.
 - After code changes, run `pnpm check`. Each package has its own `check` command. Use `pnpm fix` to fix formatting issues.
-- Never start persistent processes such as servers, `pnpm run dev`, or `pnpm run start`. Instead, suggest that the user run those commands. Finite automated tests and probes may start temporary listeners they own, and must tear them down before finishing.
+- Run long-lived processes such as servers, Metro, and emulators as Isagi commands: `isagi commands run <name>` for the ones in `.isagi/config.yaml`, or `isagi commands spawn` for anything else. Stop the ones you started before finishing. To test the mobile app by hand, follow `docs/agent-manual-testing.md`.
 - Do not run state-changing Git commands unless the user explicitly asks. Read-only Git commands such as diffs, status, and commit history are allowed.
 - We have not launched yet, so prefer bold refactors for better maintainability and correctness over backwards compatibility.
 - Never modify docs or AGENTS.md files unless explicitly instructed to by a human.

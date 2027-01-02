@@ -8,6 +8,7 @@
     "android": "pnpm editor:prepare && pnpm icons:prepare && expo prebuild --platform android --no-install && expo run:android --app-id studio.yourtechbud.raphael.dev",
     "build": "pnpm editor:prepare && pnpm icons:prepare && expo export --platform all",
     "check": "pnpm lint && pnpm build && pnpm typecheck && pnpm test && pnpm format:check",
+    "dev:android": "emulator=$(android-emulator start --owner $$) && pnpm android --device ${emulator##* }",
     "editor:prepare": "pnpm --filter \"@raphael/content...\" build && node scripts/build-editor.mjs",
     "fix": "oxlint . --fix && oxfmt --write .",
     "format:check": "oxfmt --check .",

@@ -21,3 +21,7 @@ Read [Extensions](./extensions/README.md) for the trust model, optional capabili
 ## Apply engineering guidance
 
 [Engineering guidance](./engineering-guidance/README.md) provides questions for designing and reviewing changes. It is not the product specification or a record of architectural commitments. Follow its own reading order when doing engineering work.
+
+## Test the mobile app by hand
+
+[Agent manual testing](./agent-manual-testing.md) covers running the app on a device against a temporary backend, and what to clean up afterwards.

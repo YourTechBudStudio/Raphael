@@ -18,3 +18,30 @@ worktrees:
       - type: copy
         src: data/.env
         dest: data/.env
+
+commands:
+  - name: backend
+    command: pnpm backend:start --port $BACKEND_PORT
+    ports:
+      - envVar: BACKEND_PORT
+    lifecycle:
+      deactivate:
+        stop: false
+
+  - name: mobile android
+    command: pnpm --filter @raphael/mobile dev:android --port $METRO_PORT
+    ports:
+      - envVar: METRO_PORT
+    gracePeriod: 1m
+    lifecycle:
+      deactivate:
+        stop: false
+
+  - name: mobile ios
+    command: pnpm --filter @raphael/mobile ios --port $METRO_PORT
+    ports:
+      - envVar: METRO_PORT
+    gracePeriod: 1m
+    lifecycle:
+      deactivate:
+        stop: false
